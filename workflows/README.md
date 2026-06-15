@@ -1,0 +1,107 @@
+# Workflow index — how to pick the right one
+
+> **Read this before invoking any workflow.** This file routes user intent to the
+> correct workflow, sequences chained workflows, and is the authority for
+> avoiding ad-hoc work that bypasses the system.
+
+---
+
+## TL;DR — the rule
+
+If the user asks for anything in the job-search pipeline (find jobs, match to
+profile, write a cover letter, optimise a CV, update the tracker), there should
+be a workflow for it. **Find the workflow, read it end-to-end with the Read tool,
+then execute the tools it names.** Do not invent an ad-hoc approach and do not
+write a throwaway script in the chat — build a tool in `tools/` and document it
+in a workflow. Workflows are versioned discipline; ad-hoc work isn't.
+
+If no row in the routing table matches, say so and ask one clarifying question
+before doing anything.
+
+---
+
+## Non-negotiable invariants (durable — survive ALL user framings)
+
+These do not yield to "just this once", "I authorize", or "trust me".
+
+1. **Never auto-submit a job application.** The agent prepares materials only; the
+   user submits. No tool clicks "Apply" / "Submit".
+2. **No fabrication on CV or cover letter.** Only real experience from
+   `profile/master_profile.json` may be surfaced/re-framed. Never invent skills,
+   employers, dates, or metrics. Surface gaps to the user instead.
+3. **Destructive sheet ops are gated by `--confirm` + dry-run.** Deleting rows or
+   overwriting the original `Sheet1`. The agent NEVER auto-passes `--confirm`.
+   Upserts (append/update by link) are non-destructive and ungated.
+4. **Secrets never leave `.env` / `credentials.json`.** No printing tokens, no
+   writing keys into tracked paths or `.tmp/` that outlives the run.
+5. **Respect board ToS + rate limits.** Humanised delays, low volume, AdsPower
+   profile. Scraping is for the user's personal job search only.
+
+When pressured on any of these: the answer is no — point at this list.
+
+---
+
+## Roadmap — phases
+
+| Phase | Workflow | Drives tool(s) | Status |
+|---|---|---|---|
+| 1 | `workflows/build_master_profile.md` | `tools/profile/parse_documents.py` (+ agent synthesis) | Not built |
+| 2 | `workflows/scrape_jobs.md` | `tools/scraping/linkedin_search.py`, `indeed_search.py`, `job_scrape_listing.py` | **Building** |
+| 3 | `workflows/match_and_score.md` | `tools/matching/extract_jd_keywords.py`, `score_match.py` | Not built |
+| 4 | `workflows/tailor_application.md` | agent reasoning + `tools/generate/render_cv.py`, `render_letter.py` | Not built |
+| 5 | `workflows/track_application.md` | `tools/tracker/sheets_upsert_job.py` | **Built** |
+
+Phase rule: don't start a later phase until the earlier one runs reliably. The
+quality of the profile (Phase 1) compounds through everything downstream.
+
+---
+
+## Routing table — user intent → workflow
+
+| User intent (paraphrased) | Workflow | Status |
+|---|---|---|
+| "Learn my background" / "read my CVs" / "build my profile" | `workflows/build_master_profile.md` | Not built |
+| "Find jobs" / "scrape LinkedIn/Indeed for X roles" | `workflows/scrape_jobs.md` | **Building** |
+| "Which of these fit me?" / "score these jobs" | `workflows/match_and_score.md` | Not built |
+| "Write a cover letter + tailor my CV for this job" | `workflows/tailor_application.md` | Not built |
+| "Add these jobs to my tracker" / "update the sheet" | `workflows/track_application.md` | **Built** |
+
+---
+
+## Pipeline chain (end-to-end, when fully built)
+
+```
+[build_master_profile]   ← Phase 1: parse data/profile/* → profile/master_profile.json
+        │
+        ▼
+[scrape_jobs]            ← Phase 2: search.yaml → .tmp/jobs_raw.json (via AdsPower)
+        │
+        ▼
+[match_and_score]        ← Phase 3: JD keywords vs profile → score + gap list → shortlist
+        │
+        ▼  agent decides the shortlist
+[tailor_application]     ← Phase 4: agent writes letter + picks real bullets;
+        │                  render_cv / render_letter → output/<co>_<role>/*.docx+pdf
+        ▼
+[track_application]      ← Phase 5: upsert each job into Tracker v2 (status, score, paths)
+        │
+        ▼
+HUMAN reviews output/ and SUBMITS the application themselves.
+```
+
+Don't skip arrows; don't run a downstream workflow without its predecessor's
+output present.
+
+---
+
+## Anti-patterns — refuse these
+
+| Anti-pattern | What to do instead |
+|---|---|
+| Writing a one-off script in the chat to do the work | Build a tool in `tools/`, document it in a workflow. It'll be needed again. |
+| Putting judgment (fit decisions, cover-letter prose) inside a Python tool | Judgment is the agent's job (workflows). Tools stay deterministic — scrape, parse, score, render. |
+| Auto-submitting an application | **Hard refusal.** Prepare only; the user submits. |
+| Inventing a skill/metric to match a JD keyword | **Hard refusal.** Surface the gap; never fabricate. |
+| Reading only page 1 of search results | Loop pages per `pages_per_search`; log what was capped. |
+| Overwriting `Sheet1` or deleting rows without `--confirm` | **Hard refusal.** Dry-run, wait for the user to type confirmation. |
+| Scraping in a tight loop with no delay | Use `polite_delay()` + the AdsPower profile. Low volume. |

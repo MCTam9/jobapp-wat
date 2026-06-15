@@ -1,0 +1,31 @@
+# Secrets — NEVER commit
+.env
+credentials.json
+token.json
+
+# Personal data & generated deliverables
+data/profile/
+output/
+# Your real synthesised profile (a redacted sample is committed; keep the real one local)
+profile/master_profile.json
+# Your private session-to-session notes
+HANDOFF.local.md
+
+# Disposable intermediates
+.tmp/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# IDE
+.idea/workspace.xml
+
+# OS junk
+.DS_Store
+**/.DS_Store
+
+# Claude Code runtime artifacts
+.claude/scheduled_tasks.lock

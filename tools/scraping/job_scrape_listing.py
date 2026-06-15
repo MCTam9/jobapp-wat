@@ -1,0 +1,244 @@
+"""Fetch one job listing URL → full job-description JSON.
+
+Board-agnostic: tries a ladder of common JD containers (LinkedIn, Indeed,
+Greenhouse, Lever, Workday, generic) and falls back to the largest text block.
+Runs through AdsPower for boards that block datacenter IPs. Pure extractor
+(`extract_description`) is offline-testable via --html-file.
+
+Usage:
+    python tools/scraping/job_scrape_listing.py --url "<listing-url>" \
+        --output .tmp/jd.json
+    python tools/scraping/job_scrape_listing.py --html-file fixture.html
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+from bs4 import BeautifulSoup
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _browser import open_browser, polite_delay, settle  # noqa: E402
+
+# Container selectors in priority order — first non-trivial hit wins.
+JD_SELECTORS = [
+    "div.jobs-description__content",            # LinkedIn logged-in
+    "div.jobs-description-content__text",       # LinkedIn logged-in
+    "div#job-details",                          # LinkedIn logged-in
+    "article.jobs-description__container",      # LinkedIn logged-in
+    "div.show-more-less-html__markup",          # LinkedIn guest
+    "div.description__text",                    # LinkedIn guest
+    "div#jobDescriptionText",                   # Indeed
+    "div#content .opening",                     # Lever
+    "div#grnhse_app, div.job__description",     # Greenhouse
+    "div[data-automation-id='jobPostingDescription']",  # Workday
+    "div.job-description, section.job-description",
+    "article",
+]
+
+# When we fall back to a whole-page text block (logged-in LinkedIn DOM drift), the
+# real JD is bracketed by a start marker and a footer marker; everything else is
+# nav + language-selector chrome. clean_description() recovers the body.
+# Dezeen Jobs wraps the body between "Share this" (after the title/company header,
+# preceded by "Your application has been submitted / Browse more jobs" chrome) and
+# a "Browse more jobs / Dezeen Jobs Daily" footer.
+_JD_START_MARKERS = ["About the job", "Share this"]
+_JD_FOOTER_MARKERS = [
+    "Set alert", "People also viewed", "Similar jobs", "Show more jobs",
+    "More jobs", "Recommended for you", "Recommended Content", "Select language",
+    "See who you know", "Referrals increase", "Get notified about new",
+    # Dezeen Jobs footer chrome
+    "Browse more jobs", "Dezeen Jobs Daily", "Apply for this job",
+    "Sign up to our newsletter", "Share this job", "Save job", "Subscribe",
+]
+# Exact standalone nav/boilerplate lines to drop (case-insensitive, whole-line).
+_CHROME_LINES = {
+    "skip to search", "skip to main content", "skip to primary content",
+    "skip to aside", "skip to footer", "home", "my network", "jobs", "messaging",
+    "notifications", "me", "for business", "apply", "save", "easy apply",
+    "promoted by hirer", "promoted by hirer ·", "responses managed off linkedin",
+    "hybrid", "full-time", "on-site", "remote", "use ai to assess how you fit",
+    "show match details", "tailor my resume", "help me stand out", "show all",
+    "people you can reach out to", "·",
+}
+
+
+def clean_description(text: str) -> str:
+    """Strip LinkedIn page chrome from an extracted description. No-op for clean
+    Indeed/ATS text (markers simply absent)."""
+    if not text:
+        return text
+    # 1) Slice from the JD start marker if present.
+    for m in _JD_START_MARKERS:
+        i = text.find(m)
+        if i != -1:
+            text = text[i + len(m):]
+            break
+    # 2) Cut at the earliest footer marker.
+    cut = len(text)
+    for m in _JD_FOOTER_MARKERS:
+        k = text.find(m)
+        if k != -1:
+            cut = min(cut, k)
+    text = text[:cut]
+    # 3) Drop standalone nav lines + counter lines like "0 notifications" / "16".
+    out = []
+    for ln in text.splitlines():
+        s = ln.strip()
+        low = s.lower()
+        if low in _CHROME_LINES:
+            continue
+        if re.fullmatch(r"\d+", s) or re.fullmatch(r"\d+\s+notifications?", low):
+            continue
+        if low.startswith("retry ") and ("premium" in low or "£0" in low):
+            continue
+        out.append(ln)
+    return "\n".join(out).strip()
+
+
+def _clean(text: str) -> str:
+    lines = [ln.strip() for ln in text.splitlines()]
+    return "\n".join(ln for ln in lines if ln)
+
+
+def extract_description(html: str) -> dict:
+    """Return {title, company, description} best-effort from a listing page."""
+    soup = BeautifulSoup(html, "html.parser")
+    for tag in soup(["script", "style", "noscript"]):
+        tag.decompose()
+
+    title = ""
+    for sel in ["h1.top-card-layout__title", "h1.jobsearch-JobInfoHeader-title",
+                "h1[data-testid='jobTitle']", "h1"]:
+        node = soup.select_one(sel)
+        if node:
+            title = node.get_text(" ", strip=True)
+            break
+
+    company = ""
+    for sel in ["a.topcard__org-name-link", "span.topcard__flavor",
+                "div[data-testid='inlineHeader-companyName']", "span.companyName"]:
+        node = soup.select_one(sel)
+        if node:
+            company = node.get_text(" ", strip=True)
+            break
+
+    description = ""
+    for sel in JD_SELECTORS:
+        node = soup.select_one(sel)
+        if node:
+            txt = _clean(node.get_text("\n", strip=True))
+            if len(txt) > 200:  # ignore stub containers
+                description = txt
+                break
+    if not description:
+        # Fallback: the single largest text block on the page.
+        blocks = [(_clean(d.get_text("\n", strip=True))) for d in soup.find_all(["div", "section"])]
+        description = max(blocks, key=len, default="")
+
+    description = clean_description(description)
+    # Many boards (Dezeen especially) print a "Salary: £x - £y" / "Salary:
+    # Undisclosed" line in the body. Capture it so it reaches the tracker.
+    salary = ""
+    m = re.search(r"Salary:\s*([^\n]+)", description)
+    if m:
+        salary = m.group(1).strip()
+    return {"title": title, "company": company, "salary": salary,
+            "description": description}
+
+
+def _grab_html(page, url: str) -> str:
+    """Navigate an already-open page to a listing and return its HTML."""
+    page.goto(url, wait_until="load", timeout=60_000)
+    settle(page)
+    # LinkedIn guest pages hide the full JD behind a "show more" button.
+    try:
+        btn = page.query_selector("button.show-more-less-html__button")
+        if btn:
+            btn.click()
+            page.wait_for_timeout(800)
+    except Exception:
+        pass
+    return page.content()
+
+
+def fetch_html(url: str) -> str:
+    with open_browser() as page:
+        return _grab_html(page, url)
+
+
+def fetch_batch(jobs: list[dict]) -> list[dict]:
+    """Fetch full JDs for many stubs in ONE browser session (fewer AdsPower
+    attaches, more human-like), merging `description` back into each stub keyed
+    by its existing `link`. Polite delay between listings; a single failure is
+    logged and skipped, never aborts the batch."""
+    out = []
+    with open_browser() as page:
+        for i, job in enumerate(jobs, 1):
+            url = job.get("link", "")
+            label = f"[{i}/{len(jobs)}] {job.get('position','?')[:38]} @ {job.get('company','?')[:18]}"
+            if not url:
+                print(f"  {label} — no link, skipped", flush=True)
+                out.append(job)
+                continue
+            try:
+                parsed = extract_description(_grab_html(page, url))
+                merged = dict(job)
+                merged["description"] = parsed.get("description", "")
+                # Backfill salary from the JD only if the stub didn't already have one.
+                if parsed.get("salary") and not merged.get("salary"):
+                    merged["salary"] = parsed["salary"]
+                out.append(merged)
+                print(f"  {label} — {len(merged['description'])} chars", flush=True)
+            except Exception as e:
+                print(f"  {label} — FETCH FAILED: {e}", flush=True)
+                out.append(job)
+            if i < len(jobs):
+                polite_delay()
+    return out
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--url", help="listing URL to fetch")
+    ap.add_argument("--input", type=Path, help="batch: jobs JSON of stubs to enrich with JDs")
+    ap.add_argument("--html-file", type=Path, help="parse cached HTML instead of fetching")
+    ap.add_argument("--output", type=Path, help="write JSON result here")
+    args = ap.parse_args()
+
+    # Batch mode: one session, many listings → enriched jobs list.
+    if args.input:
+        data = json.loads(args.input.read_text(encoding="utf-8"))
+        stubs = data.get("jobs", []) if isinstance(data, dict) else data
+        enriched = fetch_batch(stubs)
+        got = sum(1 for j in enriched if j.get("description"))
+        print(f"\n  batch: {got}/{len(enriched)} JD(s) fetched", flush=True)
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(json.dumps(enriched, indent=2), encoding="utf-8")
+        return 0
+
+    if args.html_file:
+        result = extract_description(args.html_file.read_text(encoding="utf-8"))
+    elif args.url:
+        result = extract_description(fetch_html(args.url))
+        result["link"] = args.url
+    else:
+        print("  error: --url, --input, or --html-file is required", file=sys.stderr)
+        return 2
+
+    print(f"  {result.get('title','?')} @ {result.get('company','?')} "
+          f"— {len(result.get('description',''))} chars", flush=True)
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    else:
+        print(json.dumps(result, indent=2)[:1500])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

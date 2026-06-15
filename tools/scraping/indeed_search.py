@@ -1,0 +1,137 @@
+"""Indeed job search adapter → job stubs.
+
+Indeed gates results behind Cloudflare, so live runs MUST go through the AdsPower
+profile (residential proxy). The pure parser (`parse_search_results`) is
+offline-testable via --html-file. Output matches tools/_schemas/job.json.
+
+Usage:
+    python tools/scraping/indeed_search.py --query "Data Scientist" \
+        --location "London" --pages 2 --output .tmp/in.json
+    python tools/scraping/indeed_search.py --html-file fixture.html   # offline
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from urllib.parse import urlencode
+
+from bs4 import BeautifulSoup
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _browser import open_browser, polite_delay, settle  # noqa: E402
+
+# uk.indeed.com for UK roles; change the host if the user's market differs.
+BASE = "https://uk.indeed.com/jobs"
+SOURCE = "Indeed"
+
+
+def build_search_url(query: str, location: str, *, start: int = 0) -> str:
+    qs = urlencode({"q": query, "l": location, "start": start})
+    return f"{BASE}?{qs}"
+
+
+def _text(node) -> str:
+    return node.get_text(" ", strip=True) if node else ""
+
+
+def _job_link(card) -> str:
+    """Resolve a stable viewjob URL from the card's job key (jk)."""
+    a = card.select_one("a.jcs-JobTitle") or card.select_one("h2.jobTitle a") \
+        or card.select_one("a[data-jk]")
+    jk = ""
+    if a:
+        jk = a.get("data-jk", "")
+        if not jk and a.has_attr("href"):
+            m = re.search(r"jk=([0-9a-f]+)", a["href"])
+            jk = m.group(1) if m else ""
+    return f"https://uk.indeed.com/viewjob?jk={jk}" if jk else ""
+
+
+def parse_search_results(html: str) -> list[dict]:
+    soup = BeautifulSoup(html, "html.parser")
+    cards = soup.select("div.job_seen_beacon") or soup.select("td.resultContent") \
+        or soup.select("div.cardOutline")
+    jobs: list[dict] = []
+    for card in cards:
+        # Indeed dropped h2.jobTitle (2026-06); the title now sits in the job
+        # link's span[title]. Keep the old selectors as fallbacks.
+        title = _text(card.select_one("a.jcs-JobTitle span[title]")
+                      or card.select_one("a[data-jk] span[title]")
+                      or card.select_one("a span[title]")
+                      or card.select_one("h2.jobTitle span[title]")
+                      or card.select_one("h2.jobTitle span")
+                      or card.select_one("h2.jobTitle"))
+        company = _text(card.select_one("span[data-testid='company-name']")
+                        or card.select_one("span.companyName"))
+        location = _text(card.select_one("div[data-testid='text-location']")
+                         or card.select_one("div.companyLocation"))
+        salary = _text(card.select_one("div[data-testid='attribute_snippet_testid']")
+                       or card.select_one("div.salary-snippet-container")
+                       or card.select_one("div.metadata.salary-snippet-container"))
+        posted = _text(card.select_one("span[data-testid='myJobsStateDate']")
+                       or card.select_one("span.date"))
+        link = _job_link(card)
+        if not (title and link):
+            continue
+        jobs.append({"company": company, "position": title, "location": location,
+                     "salary": salary, "link": link, "posted": posted, "source": SOURCE})
+    return jobs
+
+
+def fetch_search_html(query: str, location: str, *, start: int = 0) -> str:
+    url = build_search_url(query, location, start=start)
+    with open_browser() as page:
+        page.goto(url, wait_until="load", timeout=60_000)
+        settle(page)
+        return page.content()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--query")
+    ap.add_argument("--location", default="United Kingdom")
+    ap.add_argument("--pages", type=int, default=1, help="result pages (~15 jobs each)")
+    ap.add_argument("--html-file", type=Path, help="parse cached HTML instead of fetching")
+    ap.add_argument("--save-html", type=Path, help="save fetched HTML (page 1) for fixtures")
+    ap.add_argument("--output", type=Path, help="write JSON results here")
+    args = ap.parse_args()
+
+    if args.html_file:
+        jobs = parse_search_results(args.html_file.read_text(encoding="utf-8"))
+    elif args.query:
+        jobs = []
+        for page_n in range(args.pages):
+            html = fetch_search_html(args.query, args.location, start=page_n * 10)
+            if args.save_html and page_n == 0:
+                args.save_html.parent.mkdir(parents=True, exist_ok=True)
+                args.save_html.write_text(html, encoding="utf-8")
+            batch = parse_search_results(html)
+            jobs.extend(batch)
+            if not batch:
+                break
+            polite_delay()
+    else:
+        print("  error: --query or --html-file is required", file=sys.stderr)
+        return 2
+
+    seen, deduped = set(), []
+    for j in jobs:
+        if j["link"] in seen:
+            continue
+        seen.add(j["link"])
+        deduped.append(j)
+
+    print(f"  Indeed: parsed {len(deduped)} unique job(s)", flush=True)
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps({"jobs": deduped}, indent=2), encoding="utf-8")
+    else:
+        print(json.dumps(deduped[:5], indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

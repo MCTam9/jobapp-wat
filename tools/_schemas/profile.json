@@ -1,0 +1,80 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "MasterProfile",
+  "description": "Agent-synthesised source-of-truth for the user's real experience, built from data/profile/* by build_master_profile. ONLY facts present in the source documents may appear here — no invention (README invariant #2). Consumed by match_and_score (keyword overlap + agent fit) and tailor_application (real bullets only).",
+  "type": "object",
+  "required": ["name", "tracks", "summary", "skills", "experience", "keywords"],
+  "properties": {
+    "name": {"type": "string"},
+    "headline": {"type": "string", "description": "Short professional positioning line"},
+    "location": {"type": "string"},
+    "tracks": {
+      "type": "array",
+      "description": "Target career tracks, primary first (the two-master-CV system, e.g. tech/data then architecture/computational).",
+      "items": {"type": "string"}
+    },
+    "summary": {"type": "string", "description": "Agent-written narrative grounded in the source docs"},
+    "skills": {
+      "type": "object",
+      "properties": {
+        "technical": {"type": "array", "items": {"type": "string"}},
+        "tools": {"type": "array", "items": {"type": "string"}},
+        "domain": {"type": "array", "items": {"type": "string"}},
+        "soft": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "experience": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["company", "title", "bullets"],
+        "properties": {
+          "company": {"type": "string"},
+          "title": {"type": "string"},
+          "start": {"type": "string"},
+          "end": {"type": "string"},
+          "location": {"type": "string"},
+          "bullets": {"type": "array", "items": {"type": "string"},
+                      "description": "Verbatim-or-rephrased achievements from the source CVs — never invented"},
+          "skills": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "education": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "institution": {"type": "string"},
+          "qualification": {"type": "string"},
+          "field": {"type": "string"},
+          "year": {"type": "string"}
+        }
+      }
+    },
+    "projects": {
+      "type": "array",
+      "description": "Portfolio / notable projects",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {"type": "string"},
+          "description": {"type": "string"},
+          "skills": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "certifications": {"type": "array", "items": {"type": "string"}},
+    "languages": {"type": "array", "items": {"type": "string"}},
+    "keywords": {
+      "type": "array",
+      "description": "Flat, lower-cased canonical skill/tool/domain terms — the surface score_match.py overlaps JD keywords against. Derived from the structured fields; deduped.",
+      "items": {"type": "string"}
+    },
+    "sources": {
+      "type": "array",
+      "description": "Provenance: which source files this profile was synthesised from.",
+      "items": {"type": "string"}
+    }
+  }
+}

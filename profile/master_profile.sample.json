@@ -1,0 +1,92 @@
+{
+  "_comment": "SAMPLE profile — illustrative placeholder data demonstrating the schema. Replace with your own via workflows/build_master_profile.md (parses your CVs from data/profile/ into this shape). Not committed in real use; see .gitignore.",
+  "name": "Sample Candidate",
+  "headline": "Computational designer & data engineer — example placeholder headline",
+  "location": "City, Country",
+  "contact": {
+    "email": "your.name@example.com",
+    "phone": "+00 0000 000000"
+  },
+  "work_authorisation": "State your right-to-work / visa status here",
+  "tracks": [
+    "Tech / Data & AI (data scientist, AI/ML, agentic Python, computational analytics)",
+    "Computational & Architectural Design (design systems, computational designer)",
+    "Property & Development analytics (investment analyst, GDV/RLV appraisal)"
+  ],
+  "summary": "One-paragraph professional summary synthesised from your real CVs by the profile builder. Describe your core intersection of skills, the domains you work across, and what differentiates you. This sample text is a placeholder only.",
+  "skills": {
+    "technical": [
+      "Python", "agentic workflows", "LLM integration", "API integration",
+      "web scraping automation", "version control", "data pipelines",
+      "JavaScript", "HTML", "CSS", "SQL", "data analysis"
+    ],
+    "tools": [
+      "Rhino", "Grasshopper", "Revit", "AutoCAD", "SketchUp",
+      "Adobe Creative Suite", "Excel / Power Query", "GIS"
+    ],
+    "domain": [
+      "computational design", "parametric modelling", "BIM coordination",
+      "sustainable design", "masterplanning", "spatial analysis",
+      "property development appraisal", "real estate investment analysis"
+    ],
+    "soft": [
+      "multidisciplinary coordination", "stakeholder management",
+      "problem framing", "communication"
+    ]
+  },
+  "experience": [
+    {
+      "company": "Example Studio Ltd",
+      "title": "Computational Designer",
+      "start": "Jan 2023", "end": "Present", "location": "City, Country",
+      "bullets": [
+        "Describe a real achievement with a concrete metric (this is placeholder text).",
+        "Each bullet should be one verifiable accomplishment drawn from your CV.",
+        "The profile builder fills these from your uploaded documents."
+      ],
+      "skills": ["Python", "Rhino", "Grasshopper", "automation"]
+    },
+    {
+      "company": "Example Practice",
+      "title": "Architectural Designer",
+      "start": "Jan 2021", "end": "Dec 2022", "location": "City, Country",
+      "bullets": [
+        "Placeholder achievement bullet with scope and outcome.",
+        "Placeholder achievement bullet with a quantified result."
+      ],
+      "skills": ["Rhino", "AutoCAD", "visualisation"]
+    }
+  ],
+  "education": [
+    {
+      "institution": "Example University",
+      "qualification": "MA / MSc (your degree)",
+      "field": "Your field of study",
+      "year": "2021–2023"
+    },
+    {
+      "institution": "Example University",
+      "qualification": "BSc (Hons) (your degree)",
+      "field": "Your field of study",
+      "year": "2017–2021"
+    }
+  ],
+  "projects": [
+    {"name": "Example project", "description": "One-line description of a notable project and your contribution.", "skills": ["Grasshopper", "parametric"]}
+  ],
+  "certifications": [
+    "Example Certification — Issuing Body (year)"
+  ],
+  "languages": [
+    "English (Native)"
+  ],
+  "keywords": [
+    "python", "javascript", "sql", "ai agents", "llm", "api", "web scraping",
+    "automation", "data pipelines", "data analysis", "excel", "power query",
+    "rhino", "grasshopper", "parametric", "computational design", "revit",
+    "autocad", "bim", "sustainable design", "masterplanning", "spatial analysis"
+  ],
+  "sources": [
+    "data/profile/<your CV files go here, gitignored>"
+  ]
+}

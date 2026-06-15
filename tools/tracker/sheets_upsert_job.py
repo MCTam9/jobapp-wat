@@ -1,0 +1,80 @@
+"""Upsert scraped jobs into the Tracker v2 tab, deduped by link.
+
+Reads a JSON file of jobs (a list, or {"jobs": [...]}) matching
+tools/_schemas/job.json and INSERTS new ones at the top (row 2, under the header,
+keeping the tracker newest-first) / updates existing rows whose link already
+appears in the sheet. Non-destructive: only inserts or updates the matched row,
+never deletes.
+
+Usage:
+    python tools/tracker/sheets_upsert_job.py --input .tmp/jobs_raw.json
+    python tools/tracker/sheets_upsert_job.py --input .tmp/jobs_raw.json --dry-run
+    python tools/tracker/sheets_upsert_job.py --input f.json --status "New" --tab "Tracker v2"
+
+Env: GOOGLE_APPLICATION_CREDENTIALS, JOB_TRACKER_SHEET_ID (or --sheet-id).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _sheets import (DEFAULT_TAB, build_header, ensure_header,  # noqa: E402
+                     execute_sheet_writes, get_sheets_service, plan_sheet_writes,
+                     read_existing_links)
+
+
+def load_jobs(path: Path) -> list[dict]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(data, dict):
+        data = data.get("jobs", [])
+    if not isinstance(data, list):
+        raise ValueError("input must be a JSON list of jobs or {\"jobs\": [...]}")
+    return data
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--input", type=Path, required=True, help="JSON file of jobs")
+    ap.add_argument("--sheet-id", default=os.environ.get("JOB_TRACKER_SHEET_ID"),
+                    help="Spreadsheet id (default: $JOB_TRACKER_SHEET_ID)")
+    ap.add_argument("--tab", default=DEFAULT_TAB, help=f"Tab name (default: {DEFAULT_TAB})")
+    ap.add_argument("--status", default="New",
+                    help="Status for jobs that don't carry one (default: New)")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="Plan only — print what would be written, touch nothing")
+    args = ap.parse_args()
+
+    if not args.sheet_id:
+        print("  error: --sheet-id or $JOB_TRACKER_SHEET_ID is required", file=sys.stderr)
+        return 2
+
+    jobs = load_jobs(args.input)
+    print(f"  loaded {len(jobs)} job(s) from {args.input}", flush=True)
+
+    service = get_sheets_service()
+    ensure_header(service, args.sheet_id, args.tab, build_header())
+    existing = read_existing_links(service, args.sheet_id, args.tab)
+    plan = plan_sheet_writes(jobs, existing, default_status=args.status)
+
+    n_up, n_app = len(plan["updates"]), len(plan["appends"])
+    print(f"  plan: {n_app} new, {n_up} update(s) (vs {len(existing)} existing rows)", flush=True)
+
+    if args.dry_run:
+        for row in plan["appends"][:10]:
+            print(f"    + {row[0]} | {row[1]}")
+        if n_app > 10:
+            print(f"    ... and {n_app - 10} more")
+        print("  dry-run: nothing written.")
+        return 0
+
+    result = execute_sheet_writes(service, args.sheet_id, args.tab, plan)
+    print(f"  wrote: {result['appended']} inserted at top, {result['updated']} updated.", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

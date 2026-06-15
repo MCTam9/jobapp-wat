@@ -1,0 +1,153 @@
+"""Step 2 of scrape_jobs: merge per-search stubs → filter → dedup → jobs_raw.json.
+
+The search adapters each write one file of stubs (`{"jobs": [...]}` or a bare
+list — this tool tolerates both). This tool combines them, applies the
+`config/search.yaml` `filters` block, dedups by `link` (the canonical key), and
+writes a single bare list to `.tmp/jobs_raw.json` per `_schemas/job.json`.
+
+Deterministic only — NO judgment about fit. It drops on coarse, mechanical rules
+(title blocklist, location allowlist, age window); deciding which jobs actually
+suit the user is the agent's job in match_and_score, never here.
+
+    python tools/scraping/combine_jobs.py --inputs .tmp/li_*.json .tmp/in_*.json \
+        --output .tmp/jobs_raw.json
+
+Reports what it dropped and why — no silent truncation.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import yaml
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_DEFAULT_CONFIG = _REPO_ROOT / "config" / "search.yaml"
+
+
+def _load_stubs(path: Path) -> list[dict]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(data, dict):
+        return data.get("jobs", [])
+    return data if isinstance(data, list) else []
+
+
+def _age_days(posted: str, today: date) -> int | None:
+    """Best-effort age in days from a board's coarse 'posted' string. Returns
+    None when it can't be determined (caller keeps those — never drops on doubt)."""
+    if not posted:
+        return None
+    s = posted.strip().lower()
+    # ISO date, e.g. LinkedIn's '2026-06-03'
+    m = re.search(r"\d{4}-\d{2}-\d{2}", s)
+    if m:
+        try:
+            return (today - datetime.strptime(m.group(0), "%Y-%m-%d").date()).days
+        except ValueError:
+            pass
+    # Absolute long date, e.g. Dezeen's '12 june 2026'
+    m = re.search(r"\d{1,2}\s+[a-z]+\s+\d{4}", s)
+    if m:
+        for fmt in ("%d %B %Y", "%d %b %Y"):
+            try:
+                return (today - datetime.strptime(m.group(0), fmt).date()).days
+            except ValueError:
+                continue
+    # Relative, e.g. 'posted 3 days ago', '30+ days ago', 'today', 'just posted'
+    if "today" in s or "just posted" in s or "hour" in s or "minute" in s:
+        return 0
+    m = re.search(r"(\d+)\s*\+?\s*day", s)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"(\d+)\s*\+?\s*week", s)
+    if m:
+        return int(m.group(1)) * 7
+    m = re.search(r"(\d+)\s*\+?\s*month", s)
+    if m:
+        return int(m.group(1)) * 30
+    return None
+
+
+def filter_jobs(jobs: list[dict], filters: dict, today: date) -> tuple[list[dict], dict]:
+    """Apply the search.yaml filters. Returns (kept, drop_counts_by_reason)."""
+    exclude_title = [t.lower() for t in (filters.get("exclude_title") or [])]
+    location_allow = [l.lower() for l in (filters.get("location_allow") or [])]
+    max_age = filters.get("max_age_days")
+
+    kept: list[dict] = []
+    drops = {"title": 0, "location": 0, "age": 0}
+    for j in jobs:
+        title = (j.get("position") or "").lower()
+        loc = (j.get("location") or "").lower()
+
+        if any(bad in title for bad in exclude_title):
+            drops["title"] += 1
+            continue
+        if location_allow and not any(ok in loc for ok in location_allow):
+            drops["location"] += 1
+            continue
+        if max_age is not None:
+            age = _age_days(j.get("posted", ""), today)
+            if age is not None and age > max_age:
+                drops["age"] += 1
+                continue
+        kept.append(j)
+    return kept, drops
+
+
+def dedup(jobs: list[dict]) -> tuple[list[dict], int]:
+    seen, out, dropped = set(), [], 0
+    for j in jobs:
+        link = j.get("link", "")
+        if not link or link in seen:
+            dropped += 1
+            continue
+        seen.add(link)
+        out.append(j)
+    return out, dropped
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Merge + filter + dedup job stubs.")
+    ap.add_argument("--inputs", nargs="+", required=True, type=Path,
+                    help="per-search JSON files (globs expanded by the shell)")
+    ap.add_argument("--output", type=Path, default=_REPO_ROOT / ".tmp" / "jobs_raw.json")
+    ap.add_argument("--config", type=Path, default=_DEFAULT_CONFIG)
+    args = ap.parse_args()
+
+    filters = (yaml.safe_load(args.config.read_text(encoding="utf-8")) or {}).get("filters", {})
+    today = date.today()
+
+    raw: list[dict] = []
+    per_file = []
+    for p in args.inputs:
+        if not p.exists():
+            print(f"  warn: input not found, skipping: {p}", file=sys.stderr)
+            continue
+        stubs = _load_stubs(p)
+        per_file.append((p.name, len(stubs)))
+        raw.extend(stubs)
+
+    filtered, drops = filter_jobs(raw, filters, today)
+    deduped, dup_dropped = dedup(filtered)
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(deduped, indent=2), encoding="utf-8")
+
+    print("combine_jobs — Step 2 summary")
+    print("=" * 40)
+    for name, n in per_file:
+        print(f"  {name}: {n} stub(s)")
+    print(f"  merged: {len(raw)}")
+    print(f"  dropped by filter — title:{drops['title']} location:{drops['location']} age:{drops['age']}")
+    print(f"  dropped as duplicate link: {dup_dropped}")
+    print(f"  → {len(deduped)} unique job(s) written to {args.output}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

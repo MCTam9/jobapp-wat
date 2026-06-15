@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "MatchResult",
+  "description": "One scored job: deterministic compatibility of a scraped job against profile/master_profile.json. Produced by score_match.py. The numeric score + keyword breakdown are deterministic; the holistic fit decision and `notes` are the agent's (match_and_score workflow).",
+  "type": "object",
+  "required": ["link", "position", "company", "source", "score"],
+  "properties": {
+    "link": {"type": "string", "description": "Dedup key, carried from the job stub"},
+    "position": {"type": "string"},
+    "company": {"type": "string"},
+    "source": {"type": "string"},
+    "location": {"type": "string"},
+    "score": {"type": "number", "description": "0-100 deterministic compatibility (keyword overlap, title-weighted)"},
+    "matched_keywords": {"type": "array", "items": {"type": "string"},
+      "description": "Profile keywords found in the job title/description"},
+    "title_keywords": {"type": "array", "items": {"type": "string"},
+      "description": "Profile keywords found specifically in the title (role-fit signal)"},
+    "jd_keywords": {"type": "array", "items": {"type": "string"},
+      "description": "Salient terms extracted from the JD (YAKE); empty for title-only pre-rank"},
+    "gaps": {"type": "array", "items": {"type": "string"},
+      "description": "Salient JD terms NOT covered by the profile — surfaced honestly, never fabricated away"},
+    "has_jd": {"type": "boolean", "description": "True once the full JD was fetched + scored (vs title-only pre-rank)"},
+    "notes": {"type": "string", "description": "Agent's holistic fit read — set in match_and_score, not by the tool"}
+  }
+}

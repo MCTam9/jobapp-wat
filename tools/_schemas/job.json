@@ -1,0 +1,18 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Job",
+  "description": "A scraped job listing. Scrapers emit a list of these to .tmp/jobs_raw.json; sheets_upsert_job.py maps them onto the Tracker v2 columns (keyed on `link`).",
+  "type": "object",
+  "required": ["company", "position", "link", "source"],
+  "properties": {
+    "company": {"type": "string"},
+    "position": {"type": "string", "description": "Job title as posted"},
+    "link": {"type": "string", "description": "Canonical listing URL — the dedup key"},
+    "source": {"type": "string", "description": "Board name: LinkedIn, Indeed, Company site, ..."},
+    "location": {"type": "string"},
+    "salary": {"type": "string"},
+    "posted": {"type": "string", "description": "Date posted or relative age as reported by the board"},
+    "description": {"type": "string", "description": "Full JD text (filled by job_scrape_listing.py, not by the search step)"},
+    "sector": {"type": "string", "description": "Optional pre-tag; usually left for the agent/user"}
+  }
+}

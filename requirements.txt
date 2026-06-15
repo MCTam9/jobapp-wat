@@ -1,0 +1,23 @@
+# Core
+python-dotenv          # .env loading
+pyyaml                 # config/search.yaml
+
+# Scraping
+playwright             # browser automation; post-install: playwright install chromium
+beautifulsoup4         # HTML parsing
+requests               # HTTP client (fallbacks, listing fetch)
+
+# Profile / document parsing (Phase 1)
+pdfplumber             # parse PDF CVs
+python-docx            # parse + render DOCX
+
+# Matching (Phase 3)
+yake                   # deterministic keyword extraction from job descriptions
+
+# Tracker (Phase 5)
+google-api-python-client
+google-auth
+
+# Tests
+pytest
+pytest-mock
