@@ -35,9 +35,9 @@ _GREY = {"red": 0.85, "green": 0.85, "blue": 0.85}
 STATUS_COLORS = {
     "new": {"red": 1, "green": 1, "blue": 1},            # white / clear
     "applied": {"red": 1, "green": 0.9, "blue": 0.45},   # yellow
-    "closed": _GREY,                                      # grey
-    "withdrawn": _GREY,                                  # grey (dead, on record)
-    "rejected": _GREY,                                   # grey (dead, on record)
+    "closed": _GREY,                                      # grey (role closed, neutral)
+    "withdrawn": _GREY,                                  # grey (we pulled out, neutral)
+    "rejected": {"red": 0.96, "green": 0.78, "blue": 0.78},  # red (they said no)
 }
 _COL = {key: i for i, (_, key) in enumerate(COLUMNS)}
 

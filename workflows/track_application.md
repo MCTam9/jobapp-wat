@@ -48,9 +48,16 @@ application (update status + match score + file paths).
        --position "AI Solution Engineer" --status Applied --applied 2026-06-12
    ```
    Colour follows Status by convention (see memory `tracker-color-convention`):
-   **new = white, applied = yellow, closed = grey** (closed rows are kept, never
-   deleted). Pass `--link` instead of company/position for an unambiguous match;
-   `--dry-run` to preview.
+   **new = white, applied = yellow, rejected = red, closed/withdrawn = grey.**
+   `rejected` is its OWN setting — use it when *they* turn us down; it is NOT the
+   same as `closed` (role no longer open) or `withdrawn` (we pulled out), which
+   stay neutral grey. Dead rows are always kept, never deleted. Pass `--link`
+   instead of company/position for an unambiguous match; `--dry-run` to preview.
+
+   ```bash
+   python tools/tracker/sheets_set_status.py --company WSP \
+       --position "Digital Engineer" --status Rejected
+   ```
 
 ## Recovery
 - **403 / permission denied** → the sheet isn't shared with the service account's
