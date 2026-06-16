@@ -47,7 +47,5 @@ The phases (see `workflows/README.md` for the routing table):
 - **Secrets stay in `.env` / `credentials.json`** (both gitignored). Never commit
   real sheet IDs, service-account keys, profile IDs, or contacts.
 
----
-
-> Onboarding (wiring the repo to your own accounts, profile, and search targets)
-> moved to [`SETUP.md`](SETUP.md). This file stays session-state only.
+Onboarding (wiring the repo to your own accounts and profile) lives in
+[`SETUP.md`](SETUP.md); the rolling session log is private in `HANDOFF.local.md`.
