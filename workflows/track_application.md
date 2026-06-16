@@ -20,6 +20,9 @@ application (update status + match score + file paths).
 |---|---|
 | `tools/tracker/sheets_upsert_job.py` | Insert new (at TOP, newest-first) / update existing rows by link |
 | `tools/tracker/sheets_set_status.py` | Set one row's Status + Applied date + fill COLOUR by link |
+| `tools/tracker/set_fields.py` | Patch arbitrary cells on an existing row (sector, salary, notes…) by link/row |
+| `tools/tracker/set_status_validation.py` | Tidy the Status dropdown list (Table column type) to the canonical set |
+| `tools/tracker/set_column_align.py` | Force consistent horizontal alignment on a column (e.g. Salary → LEFT) |
 | `tools/_sheets.py` | Shared service-account client + pure row/plan helpers |
 
 ## Required inputs
@@ -37,6 +40,22 @@ application (update status + match score + file paths).
    ```
 3. If the plan looks right, run for real (drop `--dry-run`). New finds default to
    `Status = New`; pass `--status` to override.
+
+   **STANDARD: every new row must have Sector + Salary populated — never blank.**
+   Set them in the same logging pass (include `sector`/`salary` in the upsert JSON,
+   or patch immediately after with `set_fields.py --link <url> sector=<code> salary=<value>`).
+   - **Sector** (drop-down codes, judgment from the employer, NOT the role title):
+     `A` architecture practice / `D` property developer / `I` real-estate
+     investment & finance / `Tech` tech company (incl. proptech/fintech) /
+     `Engineer` engineering consultancy / `Contractor` construction contractor /
+     `Civil Service` government. Hybrids: `A/D`, `A/C`, `A/P`, `D/I`. (Full list in
+     memory `tracker-sector-taxonomy`.)
+   - **Salary**: use the JD's stated figure if present; if the JD gives none, write
+     a London market estimate marked `(est.)` (e.g. `£30–35k (est.)`), or
+     `Undisclosed`. Never leave blank.
+   - **Alignment**: the Salary column is held LEFT-aligned so text estimates and
+     bare figures line up. After a bulk log, run
+     `set_column_align.py --header Salary --align LEFT` if any cell reverted.
 4. To enrich an existing row after preparing an application, build a small JSON
    with the same `link` plus the fields to update (`status`, `match_score`,
    `cv_version`, `cover_letter`, `applied`) and upsert again — matching links
