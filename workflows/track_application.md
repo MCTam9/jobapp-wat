@@ -18,6 +18,7 @@ application (update status + match score + file paths).
 ## Tools
 | Tool | Role |
 |---|---|
+| `tools/tracker/cross_reference.py` | **Dedup a scraped/new batch vs the tracker by link AND normalised company**; buckets applied/closed/in_tracker/new. Run this BEFORE presenting or upserting. |
 | `tools/tracker/sheets_upsert_job.py` | Insert new (at TOP, newest-first) / update existing rows by link |
 | `tools/tracker/sheets_set_status.py` | Set one row's Status + Applied date + fill COLOUR by link |
 | `tools/tracker/set_fields.py` | Patch arbitrary cells on an existing row (sector, salary, notes…) by link/row |
@@ -34,6 +35,17 @@ application (update status + match score + file paths).
 
 ## Steps
 1. Confirm the input JSON exists and is shaped per `tools/_schemas/job.json`.
+1b. **Dedup against the tracker FIRST (standing rule — never skip, never hand-roll).**
+   For any scraped/new batch, run `cross_reference.py` before presenting or
+   upserting. Link-dedup in `sheets_upsert_job.py` alone misses the same firm found
+   via a different board (different link), so this also matches by company:
+   ```bash
+   python tools/tracker/cross_reference.py --input .tmp/jobs_raw.json --output .tmp/jobs_new.json
+   ```
+   Present / score / upsert the `new` (and any chosen `in_tracker`) bucket, not the
+   raw batch. Spot-check marquee names by full name (it can't resolve acronyms, e.g.
+   RSHP vs "Rogers Stirk Harbour"). **Do NOT reimplement this in an inline heredoc**
+   — that reimplements tool logic and violates the WAT tool-vs-inline gate.
 2. **Dry-run first** to preview append/update counts:
    ```bash
    python tools/tracker/sheets_upsert_job.py --input .tmp/jobs_raw.json --dry-run

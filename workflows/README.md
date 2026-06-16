@@ -65,6 +65,8 @@ quality of the profile (Phase 1) compounds through everything downstream.
 | "Which of these fit me?" / "score these jobs" | `workflows/match_and_score.md` | Not built |
 | "Write a cover letter + tailor my CV for this job" | `workflows/tailor_application.md` | Not built |
 | "Add these jobs to my tracker" / "update the sheet" | `workflows/track_application.md` | **Built** |
+| "Am I set up?" / new-user onboarding / "is my env ready?" | `SETUP.md` + `python tools/doctor.py` | **Built** |
+| "Critique the system" / "do a retro" / "what should we improve" | `workflows/self_improve.md` | **Built** |
 
 ---
 
@@ -105,3 +107,5 @@ output present.
 | Reading only page 1 of search results | Loop pages per `pages_per_search`; log what was capped. |
 | Overwriting `Sheet1` or deleting rows without `--confirm` | **Hard refusal.** Dry-run, wait for the user to type confirmation. |
 | Scraping in a tight loop with no delay | Use `polite_delay()` + the AdsPower profile. Low volume. |
+| Ending a session where something broke without fixing the system | Run `workflows/self_improve.md`: promote the workaround to a tool/workflow fix and log the HANDOFF retro line. A fix that lives only in chat didn't happen. |
+| Telling a new user "just follow the README" with no verification | Point them at `SETUP.md`, then `python tools/doctor.py` — it checks every step and prints the exact fix for what's missing. |

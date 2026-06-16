@@ -12,9 +12,11 @@ Agents, Tools).
 - **Tools** (`tools/`) — Python scripts that scrape, parse, score, render, and
   write to Google Sheets. Deterministic, testable, no LLM calls.
 
-See [`CLAUDE.md`](CLAUDE.md) for the full architecture and conventions. See
-[`workflows/README.md`](workflows/README.md) for the routing table, the pipeline
-chain, and anti-patterns. See [`HANDOFF.md`](HANDOFF.md) before making changes.
+**New here? Start at [`SETUP.md`](SETUP.md)**, then run `python tools/doctor.py`
+to verify your setup. See [`CLAUDE.md`](CLAUDE.md) for the full architecture and
+conventions, [`workflows/README.md`](workflows/README.md) for the routing table,
+pipeline chain, and anti-patterns, and [`HANDOFF.md`](HANDOFF.md) for current
+session state before making changes.
 
 ## Operating principle — prepare, never auto-submit
 
@@ -31,19 +33,17 @@ truthful presentation, not invention. Gaps are surfaced to the user, never fille
 
 ## First-time setup
 
-1. **Create a virtualenv**: `python3 -m venv .venv && source .venv/bin/activate`
-2. **Install deps**: `pip install -r requirements.txt && playwright install chromium`
-3. **AdsPower**: enable Local API (desktop app → Settings → Local API). Note the
-   API key and the profile id (`user_id`) of the proxy-backed, LinkedIn-logged-in
-   profile.
-4. **Google Sheets**: a service-account JSON key at `credentials.json`; share the
-   tracker sheet with its `client_email` (Editor).
-5. **Copy `.env.example` to `.env`** and fill in the AdsPower + Sheets values.
-6. **Drop your CVs / past applications** into `data/profile/` (gitignored), then
-   build your profile (see `workflows/build_master_profile.md`). Your real
-   `profile/master_profile.json` is gitignored; a redacted
-   `profile/master_profile.sample.json` shows the expected shape — copy it to
-   `profile/master_profile.json` and fill it in if you prefer to write it by hand.
+Full, step-by-step onboarding (Google service-account creation, AdsPower profile,
+profile build, search config, troubleshooting) is in **[`SETUP.md`](SETUP.md)**.
+The short version:
+
+1. `python3 -m venv .venv && source .venv/bin/activate`
+2. `pip install -r requirements.txt && playwright install chromium`
+3. `cp .env.example .env`, then fill AdsPower + Google Sheets values (SETUP.md §1–3).
+4. Drop your CVs in `data/profile/` and build your profile (SETUP.md §4).
+5. **Verify everything:** `python tools/doctor.py` — it checks each step and prints
+   the exact fix for anything missing. For the live-scrape leg, also run
+   `python tools/scraping/preflight_check.py --check-linkedin`.
 
 ## Repo layout
 
@@ -60,8 +60,12 @@ output/         # Prepared CV + cover letter per job (gitignored)
 tests/          # pytest, mirrors tools/ layout
 .tmp/           # Disposable intermediates (scraped HTML/JSON)
 CLAUDE.md       # Agent instructions — read first
+SETUP.md        # New-user onboarding — wire the repo to your own accounts/profile
 HANDOFF.md      # Session-to-session catch-up — read before changes
 ```
+
+Health check: `python tools/doctor.py` validates the whole setup (deps, secrets,
+sheet access, profile) and names the next fix.
 
 Deliverables live in the cloud: the **job tracker** is a Google Sheet
 (`Tracker v2` tab). Prepared CV/cover-letter files live locally under `output/`.
