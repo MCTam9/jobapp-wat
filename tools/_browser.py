@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import time
 import urllib.error
 import urllib.request
@@ -130,3 +131,65 @@ def settle(page: Page, *, min_s: float = 2.0, max_s: float = 4.0) -> None:
 def polite_delay(min_seconds: float = 2.0, max_seconds: float = 5.0) -> None:
     """Pause between page fetches to look human and respect rate limits."""
     time.sleep(random.uniform(min_seconds, max_seconds))
+
+
+# A repeatable-section "Add another …" control (e.g. a second Education entry).
+_ADD_SECTION_RE = re.compile(r"\badd\b.*\b(another|more|education|employment|"
+                             r"experience|school|degree|entry)\b|^\s*\+\s*add\b", re.I)
+# Anything that could submit the form or leave the page — never click these.
+_SUBMIT_LIKE_RE = re.compile(r"\b(submit|apply|continue|next|previous|back|save|"
+                             r"finish|review|send|cancel|close)\b", re.I)
+
+
+def _find_add_button(page: Page, hint: str | None):
+    """Return (locator, text) for an in-page 'Add another …' control, or (None, "").
+    Matches visible text against the add-section pattern and refuses any submit-like
+    text. If `hint` is given, the button's text MUST contain it (no fallback) — so a
+    hint that matches no button clicks nothing, rather than wrongly clicking another
+    section's button. With no hint, returns the first add-section control found."""
+    hint = (hint or "").strip().lower()
+    candidates = page.locator("button, [role='button'], a")
+    for i in range(min(candidates.count(), 200)):
+        el = candidates.nth(i)
+        try:
+            if not el.is_visible():
+                continue
+            txt = (el.inner_text(timeout=1_000) or "").strip()
+        except Exception:
+            continue
+        low = txt.lower()
+        if not _ADD_SECTION_RE.search(low) or _SUBMIT_LIKE_RE.search(low):
+            continue
+        if hint and hint not in low:
+            continue
+        return el, txt
+    return None, ""
+
+
+def click_add_section(page: Page, hint: str | None = None, *, times: int = 1) -> int:
+    """Click an in-page 'Add another …' control `times` times to reveal repeated
+    field groups (e.g. a second Education entry), returning the number of clicks
+    made.
+
+    HARD SAFETY: only ever clicks an element whose visible text matches an
+    add-section pattern and does NOT match submit/apply/next/save/etc; after each
+    click it asserts the page URL is unchanged (an in-page add-section never
+    navigates) and raises if it changed — so this can never submit or advance the
+    form. A `hint` must appear in the button text (no cross-section fallback).
+    Returns early if no further matching control is found."""
+    clicked = 0
+    for _ in range(max(0, times)):
+        before = page.url
+        btn, txt = _find_add_button(page, hint)
+        if btn is None:
+            break
+        btn.scroll_into_view_if_needed(timeout=4_000)
+        print(f"    add-section: clicking {txt!r}", flush=True)
+        btn.click(timeout=8_000)
+        page.wait_for_timeout(700)
+        if page.url != before:
+            raise RuntimeError(
+                f"add-section click changed the URL ({before} -> {page.url}); "
+                "refusing to proceed — it may have submitted/advanced the form")
+        clicked += 1
+    return clicked

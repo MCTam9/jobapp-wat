@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+<head><title>Company careers — generic form</title></head>
+<body>
+<form id="careers-form">
+  <label for="fname">Given name</label>
+  <input type="text" id="fname" name="fname">
+  <label for="sname">Surname</label>
+  <input type="text" id="sname" name="sname">
+  <label for="contact_email">E-mail address</label>
+  <input type="text" id="contact_email" name="contact_email">
+  <label for="mobile">Mobile number</label>
+  <input type="text" id="mobile" name="mobile">
+  <label for="cv">Upload your CV</label>
+  <input type="file" id="cv" name="cv">
+  <label for="cover">Tell us why you're a good fit for this role</label>
+  <textarea id="cover" name="cover"></textarea>
+  <!-- an input with neither id nor name: unfillable, must be reported -->
+  <input type="text" placeholder="mystery field">
+  <button type="submit">Apply now</button>
+</form>
+</body>
+</html>

@@ -1,0 +1,43 @@
+{
+  "identity": {
+    "first_name": "First",
+    "last_name": "Last",
+    "full_name": "First Middle Last",
+    "preferred_name": "First"
+  },
+  "contact": {
+    "email": "you@example.com",
+    "phone": "+44XXXXXXXXXX"
+  },
+  "address": {
+    "line1": "1 Example Street",
+    "city": "London",
+    "postcode": "AA1 1AA",
+    "country": "United Kingdom"
+  },
+  "links": {
+    "linkedin_url": "https://www.linkedin.com/in/your-handle",
+    "portfolio_url": "",
+    "github_url": ""
+  },
+  "work_logistics": {
+    "requires_sponsorship": "No",
+    "right_to_work_uk": "Yes",
+    "work_authorisation_text": "Right to work in the UK — no visa sponsorship required",
+    "notice_period": "1 month",
+    "available_start_date": "",
+    "willing_to_relocate": "No",
+    "salary_expectation": "£40,000–45,000",
+    "salary_band_note": "Default for forms. Agent overrides per role."
+  },
+  "referral": {
+    "how_did_you_hear": "Company website"
+  },
+  "eeo_defaults": {
+    "gender": "Prefer not to say",
+    "ethnicity": "Prefer not to say",
+    "disability_status": "Prefer not to say",
+    "veteran_status": "Prefer not to say"
+  },
+  "_notes": "Discrete recurring answers the master profile lacks. Blank value = the fill tool skips that field and reports skipped_no_value; never fabricate. Copy to application_answers.json and fill with your real values."
+}

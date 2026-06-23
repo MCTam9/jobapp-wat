@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+<head><title>Studio — Apply (Lever)</title></head>
+<body>
+<form data-qa="application-form" action="https://jobs.lever.co/studio/123/apply" method="POST">
+  <input type="text" name="name" id="name" placeholder="Full name" required>
+  <input type="email" name="email" id="email" placeholder="Email" required>
+  <input type="tel" name="phone" id="phone" placeholder="Phone">
+  <input type="text" name="urls[LinkedIn]" id="urls-linkedin" placeholder="LinkedIn URL">
+  <input type="text" name="urls[Portfolio]" id="urls-portfolio" placeholder="Portfolio or website">
+  <input type="file" name="resume" id="resume-upload-input" required>
+
+  <label for="sources">How did you hear about this job?</label>
+  <input type="text" name="sources" id="sources">
+
+  <label for="card-notice">What is your notice period?</label>
+  <input type="text" name="cards[abc][notice]" id="card-notice">
+
+  <label for="card-why">Why are you interested in this studio?</label>
+  <textarea name="cards[abc][why]" id="card-why" required></textarea>
+
+  <button type="submit">Submit application</button>
+</form>
+</body>
+</html>

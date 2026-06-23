@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ApplicationAnswers",
+  "description": "Agent-authored answers for one application, consumed by tools/apply/form_fill_fields.py (Pass 2). The agent writes this AFTER reading the form map. NO FABRICATION: every free-text answer must be grounded in profile/master_profile.json and the tailored CV/cover letter; overrides must be real values. The tool fills exactly what is here and never generates text.",
+  "type": "object",
+  "required": ["url", "free_text"],
+  "properties": {
+    "url": {"type": "string", "description": "Must match the form map's url"},
+    "free_text": {
+      "type": "object",
+      "description": "Map of field selector (from the form map) -> answer text. Each key must be a selector present in the form map's needs_answer_questions; unknown selectors are skipped and reported.",
+      "additionalProperties": {"type": "string"}
+    },
+    "overrides": {
+      "type": "object",
+      "description": "Per-application overrides of canonical keys, layered ON TOP of profile/application_answers.json for this application only (e.g. a role-specific salary_expectation or available_start_date). Resolution order in resolve_fills: overrides > application_answers.json > master_profile.json.",
+      "additionalProperties": {"type": "string"}
+    }
+  }
+}

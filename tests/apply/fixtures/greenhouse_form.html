@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html>
+<head><title>Acme — Apply: Computational Designer (Greenhouse)</title></head>
+<body>
+<div id="grnhse_app">
+  <form id="application_form" data-source="greenhouse">
+    <label for="first_name">First Name *</label>
+    <input type="text" name="job_application[first_name]" id="first_name" required autocomplete="given-name">
+
+    <label for="last_name">Last Name *</label>
+    <input type="text" name="job_application[last_name]" id="last_name" required autocomplete="family-name">
+
+    <label for="email">Email *</label>
+    <input type="email" name="job_application[email]" id="email" required autocomplete="email">
+
+    <label for="phone">Phone</label>
+    <input type="tel" name="job_application[phone]" id="phone" autocomplete="tel">
+
+    <label for="job_application_location">City</label>
+    <input type="text" name="job_application[location]" id="job_application_location" autocomplete="address-level2">
+
+    <label for="resume">Resume/CV *</label>
+    <input type="file" name="job_application[resume]" id="resume" required>
+
+    <label for="cover_letter">Cover Letter</label>
+    <input type="file" name="job_application[cover_letter]" id="cover_letter">
+
+    <label for="question_linkedin">LinkedIn Profile</label>
+    <input type="text" name="job_application[answers][0]" id="question_linkedin" placeholder="LinkedIn URL">
+
+    <label for="question_sponsorship">Will you now or in the future require visa sponsorship?</label>
+    <select name="job_application[answers][1]" id="question_sponsorship">
+      <option value="">--</option>
+      <option value="Yes">Yes</option>
+      <option value="No">No</option>
+    </select>
+
+    <label for="question_salary">What is your salary expectation?</label>
+    <input type="text" name="job_application[answers][2]" id="question_salary">
+
+    <label for="question_why">Why do you want to work at Acme?</label>
+    <textarea name="job_application[answers][3]" id="question_why" required></textarea>
+
+    <label for="question_project">Describe a computational design project you are proud of.</label>
+    <textarea name="job_application[answers][4]" id="question_project"></textarea>
+
+    <fieldset>
+      <legend>Gender</legend>
+      <label><input type="radio" name="eeo[gender]" value="Male"> Male</label>
+      <label><input type="radio" name="eeo[gender]" value="Female"> Female</label>
+      <label><input type="radio" name="eeo[gender]" value="Prefer not to say"> Prefer not to say</label>
+    </fieldset>
+
+    <label><input type="checkbox" name="consent" id="consent" required> I agree to the privacy policy</label>
+
+    <input type="hidden" name="authenticity_token" value="xxx">
+    <button type="submit" id="submit_app">Submit Application</button>
+  </form>
+</div>
+</body>
+</html>

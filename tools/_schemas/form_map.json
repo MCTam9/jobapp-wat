@@ -1,0 +1,48 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "FormMap",
+  "description": "An application page's form, as extracted by tools/apply/form_extract_fields.py (Pass 1). The agent reads `needs_answer_questions` to know which free-text answers to author; tools/apply/form_fill_fields.py (Pass 2) consumes `fields` to build a fill plan. Pure DOM extraction — no judgement, no values filled.",
+  "type": "object",
+  "required": ["url", "ats", "fields", "needs_answer_questions"],
+  "properties": {
+    "url": {"type": "string", "description": "The application page URL that was extracted"},
+    "ats": {"type": "string", "description": "Detected applicant-tracking system: greenhouse | lever | workday | smartrecruiters | generic"},
+    "captured_at": {"type": "string", "description": "ISO timestamp the page was captured (best-effort; may be omitted)"},
+    "unmapped_count": {"type": "integer", "description": "Number of fields with no confident canonical key"},
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["selector", "type", "needs_answer"],
+        "properties": {
+          "selector": {"type": "string", "description": "Stable CSS selector: prefers #id, then [name=...], then a structural path"},
+          "frame": {"type": "string", "description": "Frame the field lives in: 'main' or the iframe URL/name (Greenhouse embeds)"},
+          "type": {"type": "string", "description": "text | email | tel | textarea | select | radio | checkbox | file | other"},
+          "label": {"type": "string", "description": "Visible label / question text"},
+          "name": {"type": "string"},
+          "id": {"type": "string"},
+          "placeholder": {"type": "string"},
+          "autocomplete": {"type": "string"},
+          "required": {"type": "boolean"},
+          "options": {"type": "array", "items": {"type": "string"}, "description": "Option labels for select/radio/checkbox groups"},
+          "canonical_key": {"type": ["string", "null"], "description": "Best-effort mapped key from config/form_field_map.yaml, or null"},
+          "confidence": {"type": "number", "description": "0.0–1.0 match confidence for canonical_key"},
+          "needs_answer": {"type": "boolean", "description": "True for free-text fields with no confident mapping — the agent must author an answer"},
+          "question": {"type": "string", "description": "Present when needs_answer is true: the question to answer"}
+        }
+      }
+    },
+    "needs_answer_questions": {
+      "type": "array",
+      "description": "Convenience list of the free-text questions the agent must answer.",
+      "items": {
+        "type": "object",
+        "required": ["selector", "question"],
+        "properties": {
+          "selector": {"type": "string"},
+          "question": {"type": "string"}
+        }
+      }
+    }
+  }
+}

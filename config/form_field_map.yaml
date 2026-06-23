@@ -1,0 +1,68 @@
+# Maps application-form fields to canonical keys. Edit freely; the form tools read this.
+#
+# How it works (see tools/apply/form_extract_fields.py:map_canonical_key):
+#   For each form field we build a haystack from its label, name, id, placeholder,
+#   aria-label and autocomplete attributes, joined with "|" and lower-cased. Each
+#   canonical key below lists ordered patterns; the FIRST canonical key with a
+#   matching pattern wins (so order keys most-specific-first within a haystack).
+#   Patterns are matched as case-insensitive regular expressions (plain substrings
+#   work too, since they are valid regexes). A leading "autocomplete:" or "type:"
+#   token matches against that specific attribute only (e.g. "autocomplete:email").
+#
+# Anything NOT matched here is left unmapped. Free-text textareas that don't match
+# become `needs_answer` questions for the agent to write — never auto-guessed.
+
+# Per-ATS overrides are checked BEFORE the generic patterns when the detected ATS
+# matches (greenhouse | lever | workday | smartrecruiters). Use for board-specific
+# field names that the generic patterns would miss or mis-hit.
+ats_overrides:
+  greenhouse:
+    cv_upload: ['id:resume', 'name:.*resume', 's3_resume']
+    cover_letter_upload: ['id:cover_letter', 'name:.*cover_letter']
+    first_name: ['id:first_name']
+    last_name: ['id:last_name']
+  lever:
+    cv_upload: ['name:resume', 'resume-upload-input']
+    full_name: ['name:name', 'id:name']
+    how_did_you_hear: ['name:sources', 'how did you hear']
+
+# Generic patterns (all ATS). Keys are the canonical field identifiers the fill
+# tool resolves values for.
+field_patterns:
+  # --- identity / contact ---
+  first_name:    ['^first.?name', 'given.?name', 'forename', 'autocomplete:given-name']
+  last_name:     ['^last.?name', 'family.?name', 'surname', 'autocomplete:family-name']
+  full_name:     ['full.?name', '^name$', '^your name', 'autocomplete:name']
+  email:         ['e-?mail', 'autocomplete:email', 'type:email']
+  phone:         ['phone', 'mobile', 'telephone', '\btel\b', 'autocomplete:tel', 'type:tel']
+
+  # --- address ---
+  address_line1: ['address.?line.?1', 'street address', '^address$', 'autocomplete:address-line1']
+  city:          ['^city', 'town', 'autocomplete:address-level2']
+  postcode:      ['post.?code', 'zip', 'autocomplete:postal-code']
+  country:       ['^country', 'autocomplete:country']
+
+  # --- links ---
+  linkedin_url:  ['linked.?in']
+  portfolio_url: ['portfolio', 'personal (web)?site', 'website']
+  github_url:    ['github']
+
+  # --- file uploads ---
+  cv_upload:           ['resume', '\bcv\b', 'curriculum vitae', 'upload.*(cv|resume)']
+  cover_letter_upload: ['cover.?letter', 'covering letter']
+
+  # --- work authorisation / logistics ---
+  requires_sponsorship: ['sponsor', 'visa', 'work permit', 'require.*(sponsorship|sponsor)']
+  work_authorisation:   ['right to work', 'authorised to work', 'work authorisation', 'work authorization', 'eligible to work']
+  notice_period:        ['notice period', 'notice']
+  salary_expectation:   ['salary', 'compensation expectation', 'expected (pay|salary)', 'rate expectation']
+  available_start_date: ['start date', 'availability', 'when can you start']
+  willing_to_relocate:  ['relocat']
+  referral_source:      ['referr', 'referred by']
+  how_did_you_hear:     ['how did you hear', 'how you heard', 'source of application']
+
+  # --- EEO / demographic (defaults: prefer not to say) ---
+  gender:            ['gender', 'sex']
+  ethnicity:         ['ethnic', '\brace\b', 'ethnicity']
+  disability_status: ['disab']
+  veteran_status:    ['veteran', 'military service']

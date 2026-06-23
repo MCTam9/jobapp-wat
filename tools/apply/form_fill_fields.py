@@ -1,0 +1,414 @@
+"""Pass 2 of auto-apply: fill an application form from a form map + answers.
+
+Consumes the Pass-1 form map, the agent-authored answers JSON, the recurring
+answers store (profile/application_answers.json) and master profile, plus the
+tailored CV / cover-letter PDFs. Resolves a value for each field and FILLS it —
+text via fill, dropdowns via select_option, single radios via check, files via
+set_input_files — then screenshots and STOPS.
+
+NEVER SUBMITS. The action vocabulary is exactly {fill, select_option, check,
+set_input_files, select_combobox}. The only click codepath, select_combobox, opens
+a custom dropdown and clicks an element whose role is exactly "option" (re-checked
+immediately before the click) — never a button or submit control — so the tool
+still cannot advance pages or press Apply/Submit. The user reviews the filled,
+still-open window and submits manually (README invariant #1). Blank source value →
+the field is skipped and reported, never fabricated (invariant #2).
+
+Run --dry-run first to review the plan; it touches nothing.
+
+Usage:
+    python tools/apply/form_fill_fields.py --form-map .tmp/form_map.json \
+        --answers .tmp/answers.json \
+        --cv output/<Co>_<Role>/CV.pdf --cover-letter output/<Co>_<Role>/CoverLetter.pdf \
+        --screenshot .tmp/filled.png --dry-run
+
+Env: ADSPOWER_JOBAPP_PROFILE_ID (+ ADSPOWER_API_KEY) — required for the live
+visible window (a headless fill would defeat "you verify and submit").
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _browser import click_add_section, open_browser, polite_delay, settle  # noqa: E402
+from apply.form_extract_fields import _parse_add_sections  # noqa: E402
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+_DEFAULT_APP_ANSWERS = _REPO_ROOT / "profile" / "application_answers.json"
+_DEFAULT_MASTER = _REPO_ROOT / "profile" / "master_profile.json"
+
+# The ONLY actions the executor will perform. Anything else aborts the run.
+# select_combobox opens a custom dropdown and clicks a matching role="option" item
+# (and nothing else) — it has no button/submit codepath, so the never-submit
+# invariant holds.
+ALLOWED_ACTIONS = {"fill", "select_option", "check", "set_input_files", "select_combobox"}
+
+
+# --------------------------------------------------------------------------- #
+# Pure helpers (offline-testable)
+# --------------------------------------------------------------------------- #
+def flatten_answers(app: dict, master: dict) -> dict:
+    """Flatten the nested stores into canonical_key -> value. Only non-empty
+    values are set, so a blank in application_answers.json never overrides a
+    master fallback (and is later skipped, never fabricated)."""
+    vals: dict[str, str] = {}
+
+    def put(key, value):
+        if value:
+            vals[key] = value
+
+    # master fallbacks first
+    put("full_name", master.get("name", ""))
+    mc = master.get("contact", {}) or {}
+    put("email", mc.get("email", ""))
+    put("phone", mc.get("phone", ""))
+
+    ident = app.get("identity", {}) or {}
+    put("first_name", ident.get("first_name", ""))
+    put("last_name", ident.get("last_name", ""))
+    put("full_name", ident.get("full_name", ""))
+
+    contact = app.get("contact", {}) or {}
+    put("email", contact.get("email", ""))
+    put("phone", contact.get("phone", ""))
+
+    addr = app.get("address", {}) or {}
+    put("address_line1", addr.get("line1", ""))
+    put("city", addr.get("city", ""))
+    put("postcode", addr.get("postcode", ""))
+    put("country", addr.get("country", ""))
+
+    links = app.get("links", {}) or {}
+    put("linkedin_url", links.get("linkedin_url", ""))
+    put("portfolio_url", links.get("portfolio_url", ""))
+    put("github_url", links.get("github_url", ""))
+
+    wl = app.get("work_logistics", {}) or {}
+    put("requires_sponsorship", wl.get("requires_sponsorship", ""))
+    put("work_authorisation", wl.get("work_authorisation_text", ""))
+    put("notice_period", wl.get("notice_period", ""))
+    put("salary_expectation", wl.get("salary_expectation", ""))
+    put("available_start_date", wl.get("available_start_date", ""))
+    put("willing_to_relocate", wl.get("willing_to_relocate", ""))
+
+    ref = app.get("referral", {}) or {}
+    put("referral_source", ref.get("how_did_you_hear", ""))
+    put("how_did_you_hear", ref.get("how_did_you_hear", ""))
+
+    eeo = app.get("eeo_defaults", {}) or {}
+    put("gender", eeo.get("gender", ""))
+    put("ethnicity", eeo.get("ethnicity", ""))
+    put("disability_status", eeo.get("disability_status", ""))
+    put("veteran_status", eeo.get("veteran_status", ""))
+    return vals
+
+
+def match_option(value: str, options: list[str]) -> str | None:
+    """Closest option to a desired value: exact (case-insensitive) then contains."""
+    v = (value or "").strip().lower()
+    if not v:
+        return None
+    for o in options:
+        if v == o.strip().lower():
+            return o
+    for o in options:
+        ol = o.strip().lower()
+        if ol and (v in ol or ol in v):
+            return o
+    return None
+
+
+def resolve_fills(form_map: dict, answers: dict, app_answers: dict, master: dict,
+                  cv_path: str | None, cover_letter_path: str | None) -> dict:
+    """Pure: build the fill plan from the inputs without touching a browser.
+    Returns {actions: [...], skipped: [...]}. Only ever emits ALLOWED_ACTIONS."""
+    free_text = answers.get("free_text", {}) or {}
+    overrides = answers.get("overrides", {}) or {}
+    vals = flatten_answers(app_answers, master)
+    for k, v in overrides.items():
+        if v:
+            vals[k] = v
+
+    file_for = {"cv_upload": cv_path, "cover_letter_upload": cover_letter_path}
+    actions: list[dict] = []
+    skipped: list[dict] = []
+
+    def skip(f, reason):
+        skipped.append({"selector": f.get("selector", ""),
+                        "label": f.get("label", ""), "reason": reason})
+
+    for f in form_map.get("fields", []):
+        sel, ftype, key = f.get("selector", ""), f.get("type"), f.get("canonical_key")
+        ft_ans = free_text.get(sel, "")
+
+        # Agent-authored answer for THIS field, by selector. Covers free-text
+        # textareas AND unique dropdown questions (e.g. "pick the best capability"),
+        # which carry no canonical key. Routed to the right action by field type.
+        if f.get("needs_answer") or (ft_ans and not key):
+            if not sel:
+                skip(f, "no_selector")
+            elif ft_ans:
+                act, reason = _value_action(f, sel, ftype, ft_ans, "answers.free_text")
+                actions.append(act) if act else skip(f, reason)
+            else:
+                skip(f, "no_answer")
+            continue
+
+        if not key:
+            skip(f, "unmapped")
+            continue
+        if not sel:
+            skip(f, "no_selector")
+            continue
+
+        if ftype == "file":
+            path = file_for.get(key)
+            if path and Path(path).exists():
+                actions.append({"selector": sel, "frame": f.get("frame", "main"),
+                                "action": "set_input_files", "path": str(path),
+                                "source": key, "label": f.get("label", "")})
+            else:
+                skip(f, "no_file")
+            continue
+
+        if ftype == "checkbox":
+            # Consent/agreement boxes are left for the user to tick deliberately.
+            skip(f, "checkbox_manual")
+            continue
+
+        value = vals.get(key, "")
+        if not value:
+            skip(f, "no_value")
+            continue
+        act, reason = _value_action(f, sel, ftype, value, key)
+        actions.append(act) if act else skip(f, reason)
+
+    return {"actions": actions, "skipped": skipped}
+
+
+def _value_action(f, sel, ftype, value, source):
+    """Route a resolved value to the type-appropriate fill action. Returns
+    (action|None, skip_reason|None). Dropdowns require an option match (never
+    guess a wrong choice); for a combobox with no options captured the raw value
+    is passed through for the executor to match live."""
+    base = {"selector": sel, "frame": f.get("frame", "main"),
+            "source": source, "label": f.get("label", "")}
+    if ftype in ("text", "email", "tel", "textarea"):
+        return {**base, "action": "fill", "value": value}, None
+    if ftype == "combobox":
+        opts = f.get("options", [])
+        opt = match_option(value, opts) if opts else value
+        if opt:
+            return {**base, "action": "select_combobox", "value": opt}, None
+        # No match among the captured options. For a type-to-filter combobox the
+        # captured list is partial (empty/virtualised), so defer to the executor:
+        # it types the value to populate the live list, then clicks the match.
+        if f.get("async_combobox"):
+            return {**base, "action": "select_combobox", "value": value}, None
+        return None, "no_option_match"
+    if ftype == "select":
+        opt = match_option(value, f.get("options", []))
+        return ({**base, "action": "select_option", "value": opt}, None) if opt \
+            else (None, "no_option_match")
+    if ftype == "radio":
+        opt = match_option(value, f.get("options", []))
+        name = f.get("name", "")
+        if opt and name:
+            return {**base, "selector": f'input[name="{name}"][value="{opt}"]',
+                    "action": "check"}, None
+        return None, "no_option_match"
+    return None, "unsupported_type"
+
+
+def assert_safe(plan: dict) -> None:
+    """Belt-and-braces: refuse to run a plan containing any non-allowed action."""
+    bad = [a for a in plan["actions"] if a.get("action") not in ALLOWED_ACTIONS]
+    if bad:
+        raise SystemExit(f"ABORT: plan contains disallowed action(s): {bad}")
+
+
+# --------------------------------------------------------------------------- #
+# Execution (deterministic, AdsPower visible window)
+# --------------------------------------------------------------------------- #
+def _frame_for(page, label):
+    if label == "main":
+        return page.main_frame
+    for fr in page.frames:
+        if fr.url == label or fr.name == label:
+            return fr
+    return page.main_frame
+
+
+def _match_option(frame, value: str):
+    """Locator for a rendered option matching `value`: exact (case-insensitive)
+    text first, then substring. Returns the locator (may have .count() == 0)."""
+    option = frame.get_by_role("option", name=value, exact=True)
+    if option.count() == 0:
+        option = frame.locator('[role="option"]').filter(has_text=value)
+    return option
+
+
+def _select_combobox(frame, selector: str, value: str) -> None:
+    """Open a custom (react-select style) dropdown and click the option whose text
+    matches `value`. HARD SAFETY: this only ever clicks the combobox input (to
+    open), TYPES the value into it, and clicks an element whose role is exactly
+    "option" — never a button, and never Enter — so it cannot advance pages or
+    submit. Raises if no matching option is found.
+
+    The open-target must itself be a role=combobox input; the click-target is
+    re-checked to be role=option immediately before clicking. Neither can be a
+    submit/apply control.
+
+    Two-stage match: (1) open and match the statically-rendered list (handles
+    full-list comboboxes like country/degree without typing); (2) if nothing
+    matches, TYPE the value to drive a type-to-filter / async list (City, School,
+    or any virtualised list whose value is past the on-open window), wait for
+    options to render, then match again."""
+    combo = frame.locator(selector).first
+    if (combo.get_attribute("role", timeout=4_000) or "").lower() != "combobox":
+        raise RuntimeError(f"refusing to open non-combobox element: {selector}")
+    combo.click(timeout=8_000)               # open the listbox
+    frame.wait_for_timeout(350)
+    option = _match_option(frame, value)     # stage 1: static list
+    if option.count() == 0:                  # stage 2: type-to-filter fallback
+        try:
+            combo.fill("", timeout=4_000)    # clear any pre-filled text
+        except Exception:
+            pass
+        combo.press_sequentially(value, delay=40, timeout=8_000)  # keystrokes, never Enter
+        try:
+            frame.wait_for_selector('[role="option"]', timeout=4_000)
+        except Exception:
+            pass
+        frame.wait_for_timeout(400)          # let async results settle
+        option = _match_option(frame, value)
+    if option.count() == 0:
+        combo.press("Escape")
+        raise RuntimeError(f"no option matching {value!r} in dropdown {selector}")
+    target = option.first
+    if (target.get_attribute("role", timeout=4_000) or "") != "option":
+        combo.press("Escape")
+        raise RuntimeError("refusing to click a non-option element")
+    target.click(timeout=8_000)
+
+
+def execute_plan(plan: dict, *, url: str, profile_id: str | None,
+                 screenshot: Path | None,
+                 add_sections: list[tuple[str, int]] | None = None) -> dict:
+    """Fill the live form per the plan. The only clicks are select_combobox option
+    clicks and (optionally) guarded 'Add another <hint>' section clicks — never a
+    submit/next control. Leaves the window open."""
+    assert_safe(plan)
+    done, failed = 0, []
+    with open_browser(headless=False, profile_id=profile_id) as page:
+        page.goto(url, wait_until="load", timeout=60_000)
+        settle(page)
+        # Recreate repeated entries (e.g. 2nd Education / Work Experience) so their
+        # fields exist before we fill them — guarded: never a submit/next control.
+        for hint, times in (add_sections or []):
+            made = click_add_section(page, hint, times=times)
+            print(f"  add-section {hint!r}: clicked {made}/{times}", flush=True)
+        if add_sections:
+            page.wait_for_timeout(500)
+        for a in plan["actions"]:
+            try:
+                loc = _frame_for(page, a.get("frame", "main")).locator(a["selector"]).first
+                if a["action"] == "fill":
+                    loc.fill(a["value"], timeout=8_000)
+                elif a["action"] == "select_option":
+                    loc.select_option(label=a["value"], timeout=8_000)
+                elif a["action"] == "check":
+                    loc.check(timeout=8_000)
+                elif a["action"] == "set_input_files":
+                    loc.set_input_files(a["path"], timeout=8_000)
+                elif a["action"] == "select_combobox":
+                    _select_combobox(_frame_for(page, a.get("frame", "main")),
+                                     a["selector"], a["value"])
+                done += 1
+                print(f"  ✓ {a['action']:16} {a.get('source', a['selector'])[:40]}", flush=True)
+                polite_delay(0.3, 0.9)
+            except Exception as e:
+                failed.append({"selector": a["selector"], "error": str(e).splitlines()[0]})
+                print(f"  ✗ {a['action']:16} {a['selector'][:40]} — {str(e).splitlines()[0]}", flush=True)
+        if screenshot:
+            try:
+                page.screenshot(path=str(screenshot), full_page=True)
+            except Exception:
+                pass
+    return {"filled": done, "failed": failed}
+
+
+def _print_plan(plan: dict) -> None:
+    print(f"\n  PLAN: {len(plan['actions'])} field(s) to fill, "
+          f"{len(plan['skipped'])} skipped\n", flush=True)
+    for a in plan["actions"]:
+        preview = a.get("value", a.get("path", ""))
+        print(f"    {a['action']:16} {a['source']:22} {str(preview)[:50]}", flush=True)
+    if plan["skipped"]:
+        print("\n  SKIPPED (review and fill manually if needed):", flush=True)
+        for s in plan["skipped"]:
+            print(f"    [{s['reason']:16}] {s['label'][:60]}", flush=True)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--form-map", type=Path, required=True, help="Pass-1 form map JSON")
+    ap.add_argument("--answers", type=Path, help="agent-authored answers JSON")
+    ap.add_argument("--app-answers", type=Path, default=_DEFAULT_APP_ANSWERS,
+                    help="recurring discrete answers (default: profile/application_answers.json)")
+    ap.add_argument("--master", type=Path, default=_DEFAULT_MASTER,
+                    help="master profile (default: profile/master_profile.json)")
+    ap.add_argument("--cv", type=Path, help="CV PDF to upload")
+    ap.add_argument("--cover-letter", type=Path, help="cover-letter PDF to upload")
+    ap.add_argument("--screenshot", type=Path, help="write a screenshot of the filled form here")
+    ap.add_argument("--profile-id", default=None, help="AdsPower profile id override")
+    ap.add_argument("--add-section", action="append", default=[], metavar="HINT=N",
+                    help="before filling, click the 'Add another <HINT>' control N times "
+                         "to recreate repeated entries (e.g. education=1 work=3). Must "
+                         "match the --add-section used at extract. Repeatable.")
+    ap.add_argument("--dry-run", action="store_true", help="print the plan, touch nothing")
+    args = ap.parse_args()
+
+    add_sections = _parse_add_sections(args.add_section)
+
+    form_map = json.loads(args.form_map.read_text(encoding="utf-8"))
+    answers = json.loads(args.answers.read_text(encoding="utf-8")) if args.answers else {}
+    app_answers = json.loads(args.app_answers.read_text(encoding="utf-8")) if args.app_answers.exists() else {}
+    master = json.loads(args.master.read_text(encoding="utf-8")) if args.master.exists() else {}
+
+    plan = resolve_fills(form_map, answers, app_answers, master,
+                         str(args.cv) if args.cv else None,
+                         str(args.cover_letter) if args.cover_letter else None)
+    assert_safe(plan)
+    _print_plan(plan)
+
+    if args.dry_run:
+        print("\n  dry-run: nothing filled.", flush=True)
+        return 0
+
+    effective = args.profile_id or os.environ.get("ADSPOWER_JOBAPP_PROFILE_ID")
+    if not effective:
+        print("  error: ADSPOWER_JOBAPP_PROFILE_ID (or --profile-id) is required for a "
+              "live fill — a visible window is needed so you can verify and submit.",
+              file=sys.stderr)
+        return 2
+
+    url = form_map.get("url", "")
+    if not url:
+        print("  error: form map has no url to navigate to", file=sys.stderr)
+        return 2
+
+    result = execute_plan(plan, url=url, profile_id=args.profile_id,
+                          screenshot=args.screenshot, add_sections=add_sections)
+    print(f"\n  filled {result['filled']}/{len(plan['actions'])} field(s); "
+          f"{len(result['failed'])} failed. Window left open — review and submit yourself.",
+          flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
