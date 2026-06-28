@@ -75,6 +75,16 @@ datacenter IPs), which is exactly what the gate stops you from doing blind.
 2. **Combine + filter**: merge the per-search JSONs, apply `config/search.yaml`
    `filters` (exclude_title, location_allow, max_age_days), dedup by link →
    `.tmp/jobs_raw.json`.
+   **`keep_title_override` (Part II rescue)**: a seniority word in `exclude_title`
+   (notably `lead `) was silently dropping legitimate Part II / junior roles like
+   "Part 2 project lead or recently qualified architect" (Jan Kattein, 2026-06-25).
+   `keep_title_override` is an allowlist (`part 2`, `part ii`, `architectural
+   assistant`, `recently qualified`, `graduate`, `junior`) that KEEPS such a title
+   even when it also hits `exclude_title`. It lifts the title drop ONLY — location
+   and age still apply, so it can't admit non-London/stale roles. Keep the override
+   terms unambiguously junior so a genuine "Senior …" post is never rescued.
+   `combine_jobs.py` prints a "Part II rescued from title block: N" line (no silent
+   behaviour); regression tests in `tests/scraping/test_combine.py`.
 3. **Fetch full JDs** for the shortlist only (not every stub — saves volume):
    ```bash
    python tools/scraping/job_scrape_listing.py --url "<listing-url>" \

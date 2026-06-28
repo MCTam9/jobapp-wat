@@ -47,6 +47,13 @@ never submit** (README invariant #1). **No fabrication** (invariant #2).
   contact line / `---` / `## Section` / `### Job Title` + meta line / `- bullets`.
   Experience bullets are PLAIN (`- Lead-in: text`, no bold); only Skills bullets
   use `**bold:**` lead-ins. Merge Languages into the last Skills line. Aim one page.
+  EDUCATION entries follow `**{institution}** / {qualification} / {year}`, each a
+  standalone line. A Levels is its OWN entry (`**A Levels** / A*A*A*A`) at the
+  bottom of Education — NEVER appended to the degree line above it. (Root cause of
+  the 2026-06 mis-placement: the profile stored A Levels with an empty
+  `institution`, so it didn't fit the entry pattern and got tacked onto the RCA
+  line; profile now carries `institution: "A Levels"` and both master CVs show the
+  canonical line.)
 - **Letter** (`render_letter_pdf.py`): NO name letterhead, NO date. Recipient
   block (company + city on separate lines) / `Dear ...,` / a bold `**Re: <role>**`
   subject line / one paragraph per line / `Yours sincerely,` / NAME (Helvetica

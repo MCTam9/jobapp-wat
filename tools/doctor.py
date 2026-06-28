@@ -19,6 +19,8 @@ Checks (✅ pass / ❌ required-fail / ⚠️ warn-only):
   8. config/search.yaml valid         (warn — reminder it ships with example targets)
   9. AdsPower creds present in .env   (warn — only the scrape phase needs them;
                                         run preflight_check.py for the live probe)
+ 10. application_answers.json is yours (warn — only the auto-apply form-fill leg
+                                        needs it; ships as a redacted sample)
 
 Exit code: 0 if all REQUIRED checks pass, 1 otherwise — CI/agents can gate on it.
 Secrets are never printed; client_email is an address, not a secret.
@@ -225,6 +227,29 @@ def check_adspower_env() -> dict:
     )
 
 
+def check_application_answers() -> dict:
+    """The recurring form answers (address, links, salary, sponsorship, EEO) the
+    auto-apply form-fill leg types into application forms. Warn-only: only Phase 6
+    (fill_application) needs it. Ships as a redacted sample."""
+    name = "application_answers is yours"
+    real = _REPO_ROOT / "profile" / "application_answers.json"
+    if not real.exists():
+        return _check(name, False, False, "profile/application_answers.json not found",
+                      "cp profile/application_answers.sample.json profile/application_answers.json "
+                      "and fill in your real address/links/salary (needed for fill_application)")
+    try:
+        data = json.loads(real.read_text())
+    except Exception as e:
+        return _check(name, False, False, f"application_answers.json is not valid JSON: {e}",
+                      "fix the JSON, or re-copy from application_answers.sample.json")
+    ident = data.get("identity", {}) or {}
+    contact = data.get("contact", {}) or {}
+    if ident.get("first_name") == "First" or contact.get("email") == "you@example.com":
+        return _check(name, False, False, "still the redacted sample placeholder",
+                      "edit profile/application_answers.json with your real values")
+    return _check(name, True, False, "real form answers present")
+
+
 def run_checks(*, no_net: bool) -> list[dict]:
     return [
         check_deps(),
@@ -236,6 +261,7 @@ def run_checks(*, no_net: bool) -> list[dict]:
         check_profile_inputs(),
         check_search_yaml(),
         check_adspower_env(),
+        check_application_answers(),
     ]
 
 

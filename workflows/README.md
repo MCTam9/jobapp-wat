@@ -50,6 +50,7 @@ When pressured on any of these: the answer is no — point at this list.
 | 3 | `workflows/match_and_score.md` | `tools/matching/extract_jd_keywords.py`, `score_match.py` | Not built |
 | 4 | `workflows/tailor_application.md` | agent reasoning + `tools/generate/render_cv.py`, `render_letter.py` | Not built |
 | 5 | `workflows/track_application.md` | `tools/tracker/sheets_upsert_job.py` | **Built** |
+| 6 | `workflows/fill_application.md` | `tools/apply/form_extract_fields.py`, `form_fill_fields.py` | **Built (v1)** |
 
 Phase rule: don't start a later phase until the earlier one runs reliably. The
 quality of the profile (Phase 1) compounds through everything downstream.
@@ -63,8 +64,10 @@ quality of the profile (Phase 1) compounds through everything downstream.
 | "Learn my background" / "read my CVs" / "build my profile" | `workflows/build_master_profile.md` | Not built |
 | "Find jobs" / "scrape LinkedIn/Indeed for X roles" | `workflows/scrape_jobs.md` | **Building** |
 | "Which of these fit me?" / "score these jobs" | `workflows/match_and_score.md` | Not built |
+| "What careers haven't I considered?" / "analyse my profile for new directions" | `workflows/find_pathways.md` | **Built** |
 | "Write a cover letter + tailor my CV for this job" | `workflows/tailor_application.md` | Not built |
 | "Add these jobs to my tracker" / "update the sheet" | `workflows/track_application.md` | **Built** |
+| "Fill out the application form for this job" / "auto-fill my info + upload CV" | `workflows/fill_application.md` | **Built (v1)** |
 | "Am I set up?" / new-user onboarding / "is my env ready?" | `SETUP.md` + `python tools/doctor.py` | **Built** |
 | "Critique the system" / "do a retro" / "what should we improve" | `workflows/self_improve.md` | **Built** |
 

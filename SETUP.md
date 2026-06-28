@@ -4,7 +4,7 @@ This repo is wired to its original owner's accounts, profile, and taste. The
 pipeline and `tools/` are generic; the items below are **personal and must be
 replaced before the agent produces anything useful for you.**
 
-> **The fast path:** do steps 0–6 below, then run `python tools/doctor.py`. It
+> **The fast path:** do steps 0–8 below, then run `python tools/doctor.py`. It
 > checks every step deterministically and prints the exact fix for anything still
 > missing. When `doctor` says READY, run the pipeline. (For the live-scrape leg,
 > also run `python tools/scraping/preflight_check.py --check-linkedin`.)
@@ -95,7 +95,25 @@ truly yours until you replace it.
    the flat, lower-cased surface `score_match.py` overlaps JDs against, so keep it
    honest and complete.
 
-## 5. Your search targets (`config/search.yaml`)
+## 5. Your application-form answers (`profile/application_answers.json`)
+
+Only needed for the **auto-apply** leg (`fill_application`), which fills employer
+web forms and uploads your tailored CV/cover letter. This file holds the recurring
+discrete answers the master profile doesn't carry — street address, LinkedIn /
+portfolio URLs, notice period, default salary expectation, sponsorship = no, and
+"prefer not to say" EEO defaults.
+
+```bash
+cp profile/application_answers.sample.json profile/application_answers.json
+```
+
+Then edit it with your real values. `application_answers.json` is **gitignored**
+(it holds PII); only the redacted `application_answers.sample.json` is committed.
+A blank field is never fabricated — the fill tool skips it and reports it, and you
+complete it in the form yourself. Resolution order when filling a field:
+per-application `overrides` > `application_answers.json` > `master_profile.json`.
+
+## 6. Your search targets (`config/search.yaml`)
 
 Replace the shipped (owner's) targets with your own:
 
@@ -109,7 +127,7 @@ Replace the shipped (owner's) targets with your own:
   (substring allow-list; empty = keep all), `max_age_days`.
 - `pages_per_search` — pages per board per search (~25 jobs/page).
 
-## 6. Your voice, rules & look
+## 7. Your voice, rules & look
 
 - **Writing rules, salary bands, target tracks, tracker conventions** live in the
   agent's **per-user memory** (`~/.claude/.../memory`), which does NOT ship with
@@ -121,7 +139,7 @@ Replace the shipped (owner's) targets with your own:
   back to Helvetica Neue). For margins/sizing/colour, edit the inline CSS in
   `render_cv_pdf.py` / `render_letter_pdf.py`.
 
-## 7. What stays (do not personalise away)
+## 8. What stays (do not personalise away)
 
 The WAT invariants (full list in `workflows/README.md`):
 **prepare-never-submit, no fabrication, secrets out of git, execution through
@@ -133,10 +151,14 @@ The WAT invariants (full list in `workflows/README.md`):
 
 ```
 build_master_profile → scrape_jobs → match_and_score → tailor_application → track_application
+                                                                          ↘ fill_application (optional)
 ```
 
-Don't start a later phase before its predecessor's output exists. The human
-reviews `output/` and submits every application — the agent never does.
+Don't start a later phase before its predecessor's output exists. After
+`tailor_application` produces the CV/cover-letter package, **fill_application** can
+auto-fill the employer's web form and upload both PDFs — it fills and uploads only,
+never submits. The human reviews `output/`, verifies the filled form, and submits
+every application — the agent never does.
 
 ---
 
@@ -152,6 +174,9 @@ reviews `output/` and submits every application — the agent never does.
 | `doctor.py`: **profile is the sample** | you haven't built your profile → drop CVs in `data/profile/` and run build_master_profile |
 | `preflight_check.py`: **AdsPower Local API unreachable** | desktop app closed or Local API off → open AdsPower, Settings → Local API |
 | `preflight_check.py`: **LinkedIn session** redirects to login/authwall | the profile got logged out → open the AdsPower profile and log into LinkedIn by hand again |
+| `doctor.py`: **application_answers is yours ⚠️** | only needed for fill_application → `cp profile/application_answers.sample.json profile/application_answers.json` and fill your real values |
+| `fill_application`: tool errors **"ADSPOWER_JOBAPP_PROFILE_ID required"** | a live fill needs the visible AdsPower window so you can verify + submit → set the profile id in `.env` (same one as scraping) |
+| `fill_application`: many fields land in **SKIPPED** | unmapped/blank/custom-widget fields → add patterns to `config/form_field_map.yaml`, fill blanks in `application_answers.json`, or complete them by hand in the open form |
 | Profile build: **empty extraction** | wrong `--only` filenames or unreadable files → check the SKIPPED log the parser prints |
 | Profile build: **PDF yields no text** | it's image-only (scanned/portfolio) → can't be parsed as text; note the gap, don't invent |
 
