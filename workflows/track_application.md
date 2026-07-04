@@ -72,6 +72,15 @@ application (update status + match score + file paths).
    with the same `link` plus the fields to update (`status`, `match_score`,
    `cv_version`, `cover_letter`, `applied`) and upsert again — matching links
    update in place.
+
+   **Tailor ⇄ Log are connected (bidirectional invariant).** Every role that has a
+   tailored package under `output/<Company>_<Role>/` MUST have a tracker row
+   carrying its `cv_version` + `cover_letter` paths + `match_score`; and every
+   tailored package must be logged (log those you tailored, and vice versa). When
+   logging a tailored role, always populate those artifact cells so the row and the
+   output folder reference each other. A staged package with no row, or a row whose
+   CV Version / Cover Letter cells are blank despite a staged folder, is an
+   inconsistency to reconcile. See `tailor_application.md` (step 4).
 5. **To change Status + row colour** (e.g. the user applied, or a role closed), use
    the dedicated tool — NOT ad-hoc Sheets API calls:
    ```bash

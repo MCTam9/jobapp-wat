@@ -3,6 +3,7 @@
     "first_name": "First",
     "last_name": "Last",
     "full_name": "First Middle Last",
+    "legal_name": "First Last (legal — as on ID; omit any preferred name)",
     "preferred_name": "First"
   },
   "contact": {
@@ -28,7 +29,8 @@
     "available_start_date": "",
     "willing_to_relocate": "No",
     "salary_expectation": "£40,000–45,000",
-    "salary_band_note": "Default for forms. Agent overrides per role."
+    "salary_band_note": "Default for forms. Agent overrides per role.",
+    "office_attendance_preference": "Guidance for the agent when a form asks about hybrid/office days — e.g. 'always pick the maximum in-office option'."
   },
   "referral": {
     "how_did_you_hear": "Company website"

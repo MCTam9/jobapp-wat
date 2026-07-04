@@ -21,7 +21,7 @@ from pathlib import Path
 from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _browser import open_browser, polite_delay, settle  # noqa: E402
+from _browser import goto_resilient, open_browser, polite_delay, settle  # noqa: E402
 
 # Container selectors in priority order — first non-trivial hit wins.
 JD_SELECTORS = [
@@ -150,9 +150,13 @@ def extract_description(html: str) -> dict:
             "description": description}
 
 
-def _grab_html(page, url: str) -> str:
-    """Navigate an already-open page to a listing and return its HTML."""
-    page.goto(url, wait_until="load", timeout=60_000)
+def _grab_html(page, url: str) -> tuple[str, bool]:
+    """Navigate to a listing and return (html, cleared). `cleared` is False when a
+    Cloudflare managed challenge never resolved (headless can't clear one — retry
+    the run with JOBAPP_HEADFUL=1, which also persists cf_clearance for next time)."""
+    # domcontentloaded, not "load": with images/fonts blocked and a residential
+    # proxy, waiting for full load often times out on heavy boards.
+    cleared = goto_resilient(page, url, wait_until="domcontentloaded", timeout=60_000)
     settle(page)
     # LinkedIn guest pages hide the full JD behind a "show more" button.
     try:
@@ -162,20 +166,36 @@ def _grab_html(page, url: str) -> str:
             page.wait_for_timeout(800)
     except Exception:
         pass
-    return page.content()
+    return page.content(), cleared
 
 
 def fetch_html(url: str) -> str:
     with open_browser() as page:
-        return _grab_html(page, url)
+        html, _ = _grab_html(page, url)
+        return html
+
+
+def _merge_jd(job: dict, html: str) -> dict:
+    """Merge an extracted JD back into a stub (description + salary backfill)."""
+    parsed = extract_description(html)
+    merged = dict(job)
+    merged["description"] = parsed.get("description", "")
+    if parsed.get("salary") and not merged.get("salary"):
+        merged["salary"] = parsed["salary"]
+    merged.pop("_jd_blocked", None)
+    return merged
 
 
 def fetch_batch(jobs: list[dict]) -> list[dict]:
-    """Fetch full JDs for many stubs in ONE browser session (fewer AdsPower
-    attaches, more human-like), merging `description` back into each stub keyed
-    by its existing `link`. Polite delay between listings; a single failure is
-    logged and skipped, never aborts the batch."""
-    out = []
+    """Fetch full JDs for many stubs, merging `description` back into each stub.
+
+    Pass 1 uses ONE shared session (fewer launches, more human-like). Pass 2
+    re-fetches anything that hit an anti-bot challenge in its OWN fresh isolated
+    context — empirically, challenged boards (Indeed/Cloudflare) flag a
+    long-lived shared session, but a clean context clears them. A single failure
+    is logged and skipped, never aborts the batch."""
+    out: list[dict] = []
+    blocked: list[int] = []            # indices in `out` to retry fresh
     with open_browser() as page:
         for i, job in enumerate(jobs, 1):
             url = job.get("link", "")
@@ -185,19 +205,42 @@ def fetch_batch(jobs: list[dict]) -> list[dict]:
                 out.append(job)
                 continue
             try:
-                parsed = extract_description(_grab_html(page, url))
-                merged = dict(job)
-                merged["description"] = parsed.get("description", "")
-                # Backfill salary from the JD only if the stub didn't already have one.
-                if parsed.get("salary") and not merged.get("salary"):
-                    merged["salary"] = parsed["salary"]
-                out.append(merged)
-                print(f"  {label} — {len(merged['description'])} chars", flush=True)
+                html, cleared = _grab_html(page, url)
+                if cleared:
+                    merged = _merge_jd(job, html)
+                    out.append(merged)
+                    print(f"  {label} — {len(merged['description'])} chars", flush=True)
+                else:
+                    m = dict(job)
+                    m["description"] = ""
+                    m["_jd_blocked"] = True
+                    out.append(m)
+                    blocked.append(len(out) - 1)
+                    print(f"  {label} — challenged (queued for fresh retry)", flush=True)
             except Exception as e:
                 print(f"  {label} — FETCH FAILED: {e}", flush=True)
                 out.append(job)
             if i < len(jobs):
                 polite_delay()
+
+    # Pass 2: fresh isolated context per challenged listing (outer session closed).
+    if blocked:
+        print(f"  retrying {len(blocked)} challenged listing(s) in fresh contexts…", flush=True)
+        for idx in blocked:
+            job = out[idx]
+            url = job.get("link", "")
+            label = f"  [retry] {job.get('position','?')[:38]} @ {job.get('company','?')[:18]}"
+            try:
+                with open_browser() as page:
+                    html, cleared = _grab_html(page, url)
+                if cleared:
+                    out[idx] = _merge_jd(job, html)
+                    print(f"{label} — {len(out[idx]['description'])} chars (recovered)", flush=True)
+                else:
+                    print(f"{label} — still BLOCKED", flush=True)
+            except Exception as e:
+                print(f"{label} — retry FAILED: {e}", flush=True)
+            polite_delay()
     return out
 
 

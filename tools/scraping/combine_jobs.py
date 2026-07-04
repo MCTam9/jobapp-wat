@@ -75,18 +75,26 @@ def _age_days(posted: str, today: date) -> int | None:
 def filter_jobs(jobs: list[dict], filters: dict, today: date) -> tuple[list[dict], dict]:
     """Apply the search.yaml filters. Returns (kept, drop_counts_by_reason)."""
     exclude_title = [t.lower() for t in (filters.get("exclude_title") or [])]
+    keep_override = [t.lower() for t in (filters.get("keep_title_override") or [])]
     location_allow = [l.lower() for l in (filters.get("location_allow") or [])]
     max_age = filters.get("max_age_days")
 
     kept: list[dict] = []
-    drops = {"title": 0, "location": 0, "age": 0}
+    drops = {"title": 0, "location": 0, "age": 0, "rescued": 0}
     for j in jobs:
         title = (j.get("position") or "").lower()
         loc = (j.get("location") or "").lower()
 
+        # Title blocklist — but a keep_title_override term rescues a Part II /
+        # junior role wrongly snagged by a seniority word (e.g. "Part 2 project
+        # lead" caught by "lead "). The override lifts the title drop only;
+        # location and age filters still apply below.
         if any(bad in title for bad in exclude_title):
-            drops["title"] += 1
-            continue
+            if any(keep in title for keep in keep_override):
+                drops["rescued"] += 1
+            else:
+                drops["title"] += 1
+                continue
         if location_allow and not any(ok in loc for ok in location_allow):
             drops["location"] += 1
             continue
@@ -144,6 +152,7 @@ def main() -> int:
         print(f"  {name}: {n} stub(s)")
     print(f"  merged: {len(raw)}")
     print(f"  dropped by filter — title:{drops['title']} location:{drops['location']} age:{drops['age']}")
+    print(f"  Part II rescued from title block: {drops.get('rescued', 0)}")
     print(f"  dropped as duplicate link: {dup_dropped}")
     print(f"  → {len(deduped)} unique job(s) written to {args.output}")
     return 0

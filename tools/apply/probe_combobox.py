@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _browser import open_browser, settle  # noqa: E402
+from _browser import open_apply_browser, settle  # noqa: E402
 
 
 def _options_for(frame, selector: str, query: str | None) -> list[str]:
@@ -55,10 +55,11 @@ def main() -> None:
     ap.add_argument("--url", required=True)
     ap.add_argument("--selector", required=True, help="combobox selector, e.g. #school--0")
     ap.add_argument("--type", dest="query", default=None, help="text to type to filter (optional)")
-    ap.add_argument("--profile-id", default=os.environ.get("ADSPOWER_JOBAPP_PROFILE_ID"))
+    ap.add_argument("--profile-id", default=None,
+                    help="AdsPower profile id override (else uses the proxy apply session)")
     args = ap.parse_args()
 
-    with open_browser(headless=False, profile_id=args.profile_id) as page:
+    with open_apply_browser(profile_id=args.profile_id) as page:
         page.goto(args.url, wait_until="load", timeout=60_000)
         settle(page)
         labels = _options_for(page.main_frame, args.selector, args.query)

@@ -47,6 +47,13 @@ never submit** (README invariant #1). **No fabrication** (invariant #2).
   contact line / `---` / `## Section` / `### Job Title` + meta line / `- bullets`.
   Experience bullets are PLAIN (`- Lead-in: text`, no bold); only Skills bullets
   use `**bold:**` lead-ins. Merge Languages into the last Skills line. Aim one page.
+  EDUCATION entries follow `**{institution}** / {qualification} / {year}`, each a
+  standalone line. A Levels is its OWN entry (`**A Levels** / A*A*A*A`) at the
+  bottom of Education — NEVER appended to the degree line above it. (Root cause of
+  the 2026-06 mis-placement: the profile stored A Levels with an empty
+  `institution`, so it didn't fit the entry pattern and got tacked onto the RCA
+  line; profile now carries `institution: "A Levels"` and both master CVs show the
+  canonical line.)
 - **Letter** (`render_letter_pdf.py`): NO name letterhead, NO date. Recipient
   block (company + city on separate lines) / `Dear ...,` / a bold `**Re: <role>**`
   subject line / one paragraph per line / `Yours sincerely,` / NAME (Helvetica
@@ -58,11 +65,33 @@ never submit** (README invariant #1). **No fabrication** (invariant #2).
    the real bullets that hit the JD's asks; list any honest gaps (don't fill them).
 2. Write `output/<Company>_<Role>/CV.md` and `CoverLetter.md` per the rules.
 3. Render: `python tools/render_cv_pdf.py output/<...>/CV.md` and the letter tool.
-4. Hand the folder to the user. They review + submit. Optionally `track_application`
-   records it.
+4. **Log it to the tracker — ALWAYS, tailoring and logging are one flow (not
+   optional).** Every tailored package MUST get a Tracker v2 row (and, conversely,
+   no role is tailored without being logged). Hand off to `track_application` with
+   the artifact paths so the row and the folder point at each other:
+   ```bash
+   python tools/tracker/sheets_upsert_job.py --input .tmp/<batch>.json  # dry-run first
+   ```
+   The upsert JSON for a tailored role carries: `sector`, `salary` (never blank),
+   `match_score`, `cv_version=output/<dir>/CV.pdf`,
+   `cover_letter=output/<dir>/CoverLetter.pdf`, and `notes` (honest gaps + any
+   portfolio/start-date flags). Status stays `New` (white) until the user actually
+   submits — tailoring prepares, it does not apply. If the row already exists
+   (found the role earlier), upsert by the same `link` to enrich it in place.
+5. Hand the folder to the user. They review + submit; on submit, flip the row with
+   `sheets_set_status.py --status Applied` (yellow).
+
+## Connected to track_application (bidirectional invariant)
+Tailor ⇄ Log are two ends of one action: **log those you have tailored, and tailor
+only what you will log.** A tailored `output/<Company>_<Role>/` folder without a
+tracker row (or a row whose CV Version / Cover Letter cells are empty despite a
+staged package) is an inconsistency to fix, not a normal state. See
+`track_application.md` for the reciprocal rule.
 
 ## Hard rules
 - Never auto-submit. Never invent skills/dates/metrics/employers. Surface gaps.
+- Never leave a tailored package unlogged, or a logged tailored role without its
+  `cv_version` / `cover_letter` paths.
 
 ## Status
 Built. First run produced tailored CV + cover-letter packages for the initial

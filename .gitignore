@@ -8,6 +8,8 @@ data/profile/
 output/
 # Your real synthesised profile (a redacted sample is committed; keep the real one local)
 profile/master_profile.json
+# Your real application-form answers (address/contact); a redacted sample is committed
+profile/application_answers.json
 # Your private session-to-session notes
 HANDOFF.local.md
 
@@ -29,3 +31,6 @@ __pycache__/
 
 # Claude Code runtime artifacts
 .claude/scheduled_tasks.lock
+
+# Logged-in browser profiles (session cookies — never commit)
+.sessions/

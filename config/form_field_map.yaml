@@ -32,6 +32,14 @@ field_patterns:
   # --- identity / contact ---
   first_name:    ['^first.?name', 'given.?name', 'forename', 'autocomplete:given-name']
   last_name:     ['^last.?name', 'family.?name', 'surname', 'autocomplete:family-name']
+  # Anchor to the label start: a loose 'preferred name' also matches the
+  # parenthetical in "Full legal name (if different from your preferred name)",
+  # stealing that field from full_name (live CuspAI/Ashby form, 2026-07-04).
+  preferred_name: ['^preferred', 'nickname', 'known as', 'goes by']
+  # legal_name is DISTINCT from full_name: legal docs read "Man Cheng Tam" (no
+  # "Vincent"), so a "legal name" field must NOT get the professional full_name.
+  # Checked before full_name so "Full legal name" resolves here.
+  legal_name:    ['legal name', 'full legal name', 'name as it appears', 'name as shown']
   full_name:     ['full.?name', '^name$', '^your name', 'autocomplete:name']
   email:         ['e-?mail', 'autocomplete:email', 'type:email']
   phone:         ['phone', 'mobile', 'telephone', '\btel\b', 'autocomplete:tel', 'type:tel']
@@ -58,7 +66,7 @@ field_patterns:
   salary_expectation:   ['salary', 'compensation expectation', 'expected (pay|salary)', 'rate expectation']
   available_start_date: ['start date', 'availability', 'when can you start']
   willing_to_relocate:  ['relocat']
-  referral_source:      ['referr', 'referred by']
+  referral_source:      ['\breferr', 'referred by']
   how_did_you_hear:     ['how did you hear', 'how you heard', 'source of application']
 
   # --- EEO / demographic (defaults: prefer not to say) ---

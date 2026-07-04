@@ -102,15 +102,29 @@ def main() -> int:
     if args.html_file:
         jobs = parse_search_results(args.html_file.read_text(encoding="utf-8"))
     elif args.query:
-        jobs = []
-        for page_n in range(args.pages):
-            html = fetch_search_html(args.query, args.location, start=page_n * 10)
-            if args.save_html and page_n == 0:
+        # Indeed serves ~15 results/page via the `start` offset. Advance by the
+        # actual batch size and page until a target count, instead of two
+        # fixed 10-strided requests that overlapped and capped ~16.
+        jobs_per_page, max_requests = 15, 40
+        jobs, seen = [], set()
+        target = max(1, args.pages) * jobs_per_page
+        start = 0
+        for _ in range(max_requests):
+            html = fetch_search_html(args.query, args.location, start=start)
+            if args.save_html and start == 0:
                 args.save_html.parent.mkdir(parents=True, exist_ok=True)
                 args.save_html.write_text(html, encoding="utf-8")
             batch = parse_search_results(html)
-            jobs.extend(batch)
             if not batch:
+                break
+            new = [j for j in batch if j["link"] not in seen]
+            for j in new:
+                seen.add(j["link"])
+            jobs.extend(new)
+            if not new:
+                break  # only repeats — reached the tail
+            start += len(batch)
+            if len(jobs) >= target:
                 break
             polite_delay()
     else:

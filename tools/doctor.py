@@ -1,10 +1,10 @@
 """doctor — whole-pipeline readiness check for a new (or returning) user.
 
-Where preflight_check.py gates a *live scrape* (AdsPower + LinkedIn session),
-this validates that the WHOLE setup described in SETUP.md is actually done, so a
-new user finds a missing step now instead of three phases downstream. It is the
-deterministic counterpart to SETUP.md's prose: every onboarding step gets a
-machine check with the exact fix printed on failure.
+Where preflight_check.py gates a *live scrape* (browser egress on the active
+driver), this validates that the WHOLE setup described in SETUP.md is actually
+done, so a new user finds a missing step now instead of three phases downstream.
+It is the deterministic counterpart to SETUP.md's prose: every onboarding step
+gets a machine check with the exact fix printed on failure.
 
 Checks (✅ pass / ❌ required-fail / ⚠️ warn-only):
   1. Python deps importable           (requirements.txt installed)
@@ -17,8 +17,10 @@ Checks (✅ pass / ❌ required-fail / ⚠️ warn-only):
                                         and has the schema's required fields)
   7. data/profile/ populated          (warn — input to build_master_profile)
   8. config/search.yaml valid         (warn — reminder it ships with example targets)
-  9. AdsPower creds present in .env   (warn — only the scrape phase needs them;
-                                        run preflight_check.py for the live probe)
+  9. Browser driver configured        (warn — driver-aware: proxy needs JOBAPP_PROXY,
+                                        adspower needs its creds; run preflight --live)
+ 10. application_answers.json is yours (warn — only the auto-apply form-fill leg
+                                        needs it; ships as a redacted sample)
 
 Exit code: 0 if all REQUIRED checks pass, 1 otherwise — CI/agents can gate on it.
 Secrets are never printed; client_email is an address, not a secret.
@@ -57,8 +59,8 @@ def check_deps() -> dict:
     """Every third-party module the pipeline imports (from requirements.txt)."""
     mods = {
         "dotenv": "python-dotenv", "yaml": "pyyaml", "playwright": "playwright",
-        "bs4": "beautifulsoup4", "requests": "requests", "pdfplumber": "pdfplumber",
-        "docx": "python-docx", "yake": "yake",
+        "patchright": "patchright", "bs4": "beautifulsoup4", "requests": "requests",
+        "pdfplumber": "pdfplumber", "docx": "python-docx", "yake": "yake",
         "googleapiclient": "google-api-python-client", "google.auth": "google-auth",
     }
     missing = []
@@ -71,7 +73,8 @@ def check_deps() -> dict:
     return _check(
         "Python deps importable", ok, True,
         "all requirements present" if ok else f"missing: {', '.join(sorted(missing))}",
-        "" if ok else "run: pip install -r requirements.txt && playwright install chromium",
+        "" if ok else "run: pip install -r requirements.txt && "
+                      "playwright install chromium && patchright install chromium",
     )
 
 
@@ -211,18 +214,62 @@ def check_search_yaml() -> dict:
                   "edit searches/instagram_accounts/filters to your own roles & locations")
 
 
-def check_adspower_env() -> dict:
-    name = "AdsPower creds in .env"
-    key = os.environ.get("ADSPOWER_API_KEY", "").strip()
-    pid = os.environ.get("ADSPOWER_JOBAPP_PROFILE_ID", "").strip()
-    missing = [n for n, v in (("ADSPOWER_API_KEY", key), ("ADSPOWER_JOBAPP_PROFILE_ID", pid)) if not v]
-    ok = not missing
-    return _check(
-        name, ok, False,
-        "present — run preflight_check.py --check-linkedin for the live probe"
-        if ok else f"missing: {', '.join(missing)} (only the scrape phase needs these)",
-        "" if ok else "fill them in .env, then: python tools/scraping/preflight_check.py",
-    )
+def check_browser_driver() -> dict:
+    """Driver-aware browser readiness (warn-only — only the scrape/apply legs need
+    a browser). Mirrors _browser._select_driver: proxy (default) | adspower | direct.
+    Kept in sync with tools/_browser.py and tools/scraping/preflight_check.py."""
+    name = "Browser for scraping/applying"
+    live = "live check: python tools/scraping/preflight_check.py --live"
+    driver = (os.environ.get("JOBAPP_BROWSER_DRIVER") or "").strip().lower()
+    if driver not in ("proxy", "adspower", "direct"):
+        driver = "adspower" if os.environ.get("ADSPOWER_JOBAPP_PROFILE_ID") else "direct"
+
+    if driver == "proxy":
+        proxy = (os.environ.get("JOBAPP_PROXY") or "").strip()
+        host = (os.environ.get("JOBAPP_PROXY_HOST") or "").strip()
+        if proxy or host:
+            return _check(name, True, False, f"proxy driver — proxy configured. {live}")
+        return _check(name, False, False,
+                      "proxy driver selected but JOBAPP_PROXY is empty",
+                      "add a residential proxy to .env: JOBAPP_PROXY='host:port:user:pass'")
+
+    if driver == "adspower":
+        key = os.environ.get("ADSPOWER_API_KEY", "").strip()
+        pid = os.environ.get("ADSPOWER_JOBAPP_PROFILE_ID", "").strip()
+        missing = [n for n, v in (("ADSPOWER_API_KEY", key),
+                                  ("ADSPOWER_JOBAPP_PROFILE_ID", pid)) if not v]
+        if missing:
+            return _check(name, False, False,
+                          f"adspower driver but missing: {', '.join(missing)} (needs a PAID AdsPower plan)",
+                          "fill them in .env — or switch to JOBAPP_BROWSER_DRIVER=proxy (recommended)")
+        return _check(name, True, False, f"adspower driver — creds present. {live}")
+
+    return _check(name, False, False,
+                  "no browser configured (direct/offline) — live scrape & apply will be blocked",
+                  "set JOBAPP_BROWSER_DRIVER=proxy and JOBAPP_PROXY='host:port:user:pass' in .env")
+
+
+def check_application_answers() -> dict:
+    """The recurring form answers (address, links, salary, sponsorship, EEO) the
+    auto-apply form-fill leg types into application forms. Warn-only: only Phase 6
+    (fill_application) needs it. Ships as a redacted sample."""
+    name = "application_answers is yours"
+    real = _REPO_ROOT / "profile" / "application_answers.json"
+    if not real.exists():
+        return _check(name, False, False, "profile/application_answers.json not found",
+                      "cp profile/application_answers.sample.json profile/application_answers.json "
+                      "and fill in your real address/links/salary (needed for fill_application)")
+    try:
+        data = json.loads(real.read_text())
+    except Exception as e:
+        return _check(name, False, False, f"application_answers.json is not valid JSON: {e}",
+                      "fix the JSON, or re-copy from application_answers.sample.json")
+    ident = data.get("identity", {}) or {}
+    contact = data.get("contact", {}) or {}
+    if ident.get("first_name") == "First" or contact.get("email") == "you@example.com":
+        return _check(name, False, False, "still the redacted sample placeholder",
+                      "edit profile/application_answers.json with your real values")
+    return _check(name, True, False, "real form answers present")
 
 
 def run_checks(*, no_net: bool) -> list[dict]:
@@ -235,7 +282,8 @@ def run_checks(*, no_net: bool) -> list[dict]:
         check_profile(no_net),
         check_profile_inputs(),
         check_search_yaml(),
-        check_adspower_env(),
+        check_browser_driver(),
+        check_application_answers(),
     ]
 
 
