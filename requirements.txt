@@ -4,6 +4,9 @@ pyyaml                 # config/search.yaml
 
 # Scraping
 playwright             # browser automation; post-install: playwright install chromium
+patchright             # undetected Playwright fork — clears Cloudflare managed
+                       # challenges (Indeed JD pages). post-install: patchright install chromium
+                       # Enabled by JOBAPP_UNDETECTED=1; falls back to playwright if absent.
 beautifulsoup4         # HTML parsing
 requests               # HTTP client (fallbacks, listing fetch)
 

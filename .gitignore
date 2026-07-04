@@ -31,3 +31,6 @@ __pycache__/
 
 # Claude Code runtime artifacts
 .claude/scheduled_tasks.lock
+
+# Logged-in browser profiles (session cookies — never commit)
+.sessions/
