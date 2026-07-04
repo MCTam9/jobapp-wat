@@ -34,7 +34,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _browser import click_add_section, open_browser, polite_delay, settle  # noqa: E402
+from _browser import (_select_driver, click_add_section, dismiss_cookies,  # noqa: E402
+                      open_apply_browser, polite_delay, settle)
 from apply.form_extract_fields import _parse_add_sections  # noqa: E402
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -45,7 +46,8 @@ _DEFAULT_MASTER = _REPO_ROOT / "profile" / "master_profile.json"
 # select_combobox opens a custom dropdown and clicks a matching role="option" item
 # (and nothing else) — it has no button/submit codepath, so the never-submit
 # invariant holds.
-ALLOWED_ACTIONS = {"fill", "select_option", "check", "set_input_files", "select_combobox"}
+ALLOWED_ACTIONS = {"fill", "select_option", "check", "set_input_files", "select_combobox",
+                   "check_radio"}
 
 
 # --------------------------------------------------------------------------- #
@@ -71,6 +73,9 @@ def flatten_answers(app: dict, master: dict) -> dict:
     put("first_name", ident.get("first_name", ""))
     put("last_name", ident.get("last_name", ""))
     put("full_name", ident.get("full_name", ""))
+    # legal_name is deliberately distinct from full_name (legal docs omit "Vincent").
+    put("legal_name", ident.get("legal_name", "") or ident.get("full_name", ""))
+    put("preferred_name", ident.get("preferred_name", ""))
 
     contact = app.get("contact", {}) or {}
     put("email", contact.get("email", ""))
@@ -298,15 +303,23 @@ def _select_combobox(frame, selector: str, value: str) -> None:
 
 def execute_plan(plan: dict, *, url: str, profile_id: str | None,
                  screenshot: Path | None,
-                 add_sections: list[tuple[str, int]] | None = None) -> dict:
+                 add_sections: list[tuple[str, int]] | None = None,
+                 hold_s: float = 0) -> dict:
     """Fill the live form per the plan. The only clicks are select_combobox option
     clicks and (optionally) guarded 'Add another <hint>' section clicks — never a
-    submit/next control. Leaves the window open."""
+    submit/next control.
+
+    On the proxy driver the browser is launched by us and closes when this returns,
+    so pass `hold_s` to keep the window open that long for the user to review and
+    submit (AdsPower keeps its own window open, so hold_s is only needed for proxy).
+    Nothing is ever auto-submitted regardless of hold."""
     assert_safe(plan)
     done, failed = 0, []
-    with open_browser(headless=False, profile_id=profile_id) as page:
+    with open_apply_browser(profile_id=profile_id) as page:
         page.goto(url, wait_until="load", timeout=60_000)
         settle(page)
+        if dismiss_cookies(page):
+            settle(page)
         # Recreate repeated entries (e.g. 2nd Education / Work Experience) so their
         # fields exist before we fill them — guarded: never a submit/next control.
         for hint, times in (add_sections or []):
@@ -339,6 +352,14 @@ def execute_plan(plan: dict, *, url: str, profile_id: str | None,
                 page.screenshot(path=str(screenshot), full_page=True)
             except Exception:
                 pass
+        if hold_s and hold_s > 0:
+            print(f"\n  Window held open for ~{int(hold_s)}s — review and SUBMIT it "
+                  "yourself. Nothing is auto-submitted; it closes when the timer ends.",
+                  flush=True)
+            try:
+                page.wait_for_timeout(int(hold_s * 1000))
+            except Exception:
+                pass
     return {"filled": done, "failed": failed}
 
 
@@ -366,6 +387,9 @@ def main() -> int:
     ap.add_argument("--cover-letter", type=Path, help="cover-letter PDF to upload")
     ap.add_argument("--screenshot", type=Path, help="write a screenshot of the filled form here")
     ap.add_argument("--profile-id", default=None, help="AdsPower profile id override")
+    ap.add_argument("--hold", type=float, default=0,
+                    help="seconds to keep the window open after filling so you can review + "
+                         "submit (needed on the proxy driver, which else closes on exit)")
     ap.add_argument("--add-section", action="append", default=[], metavar="HINT=N",
                     help="before filling, click the 'Add another <HINT>' control N times "
                          "to recreate repeated entries (e.g. education=1 work=3). Must "
@@ -390,11 +414,11 @@ def main() -> int:
         print("\n  dry-run: nothing filled.", flush=True)
         return 0
 
-    effective = args.profile_id or os.environ.get("ADSPOWER_JOBAPP_PROFILE_ID")
-    if not effective:
-        print("  error: ADSPOWER_JOBAPP_PROFILE_ID (or --profile-id) is required for a "
-              "live fill — a visible window is needed so you can verify and submit.",
-              file=sys.stderr)
+    if _select_driver(args.profile_id) == "direct":
+        print("  error: no apply browser configured. Either set "
+              "JOBAPP_BROWSER_DRIVER=proxy and run login_session.py (recommended), "
+              "or provide --profile-id / ADSPOWER_JOBAPP_PROFILE_ID. A visible "
+              "window is needed so you can verify and submit.", file=sys.stderr)
         return 2
 
     url = form_map.get("url", "")
@@ -403,7 +427,8 @@ def main() -> int:
         return 2
 
     result = execute_plan(plan, url=url, profile_id=args.profile_id,
-                          screenshot=args.screenshot, add_sections=add_sections)
+                          screenshot=args.screenshot, add_sections=add_sections,
+                          hold_s=args.hold)
     print(f"\n  filled {result['filled']}/{len(plan['actions'])} field(s); "
           f"{len(result['failed'])} failed. Window left open — review and submit yourself.",
           flush=True)

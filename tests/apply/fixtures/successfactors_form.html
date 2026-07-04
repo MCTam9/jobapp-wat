@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>SF-like application form</title></head>
+<body>
+  <div class="jobApplication">
+    <h1>Application</h1>
+
+    <!-- 1) plain light-DOM field -->
+    <label for="fn">First Name</label>
+    <input id="fn" name="firstName" type="text">
+
+    <!-- 2) field inside an OPEN shadow root (web component) — invisible to
+         BeautifulSoup on serialized HTML, reachable by the live scanner -->
+    <sf-shadow-field></sf-shadow-field>
+
+    <!-- 3) field inside a nested iframe (srcdoc → its own frame) -->
+    <iframe id="inner" title="inner"
+            srcdoc="&lt;label for='ph'&gt;Phone Number&lt;/label&gt;&lt;input id='ph' name='phone' type='tel'&gt;"></iframe>
+
+    <!-- 4) native select -->
+    <label for="country">Country</label>
+    <select id="country" name="country">
+      <option>Select…</option>
+      <option>United Kingdom</option>
+      <option>United States</option>
+    </select>
+
+    <!-- 5) an unmapped free-text question (drives the unmatched/needs_answer path) -->
+    <label for="why">Why do you want to work here?</label>
+    <textarea id="why" name="motivation"></textarea>
+  </div>
+
+  <script>
+    class SfShadowField extends HTMLElement {
+      connectedCallback() {
+        const sr = this.attachShadow({ mode: 'open' });
+        sr.innerHTML =
+          '<label>Email Address</label>' +
+          '<input aria-label="Email Address" type="email" name="email">';
+      }
+    }
+    customElements.define('sf-shadow-field', SfShadowField);
+  </script>
+</body>
+</html>

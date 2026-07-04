@@ -12,10 +12,21 @@ on screen for Vincent to verify and submit himself. **No fabrication**
 - "Fill out the application for <job>", after `tailor_application` has produced
   `output/<Company>_<Role>/CV.pdf` + `CoverLetter.pdf`.
 
+## Two paths — pick by portal type
+- **LIVE path (default for SPA portals: SAP SuccessFactors — EY, Dentons — and any
+  shadow-DOM / multi-step form).** One long-lived browser the human drives (login,
+  wizard navigation, captchas); a tool attaches over CDP and fills the *current*
+  step against LIVE element handles. Fixes stale selectors, shadow DOM, and wizards.
+  See **"Live apply session"** below. Prefer this whenever the two-pass path missed
+  fields or the portal is a SPA.
+- **Two-pass path (fallback for STATIC forms: Greenhouse / Lever / generic).** The
+  original `form_extract_fields.py` → `form_fill_fields.py` file-handoff. Simpler,
+  fine for static server-rendered forms. Steps in **"Two-pass path"** below.
+
 ## Do NOT use for
-- Submitting an application (always manual).
-- Multi-page wizards in one shot — v1 fills only the currently-loaded page; the
-  user clicks Next/Continue and the workflow is re-run per page (see Risks).
+- Submitting an application (always manual, both paths).
+- Auto-advancing a multi-page wizard — neither path clicks Next; the human advances
+  and the fill is re-run per step (the live tool detects and reports the Next button).
 
 ## The WAT split
 | Step | Who | Why |
@@ -28,10 +39,14 @@ on screen for Vincent to verify and submit himself. **No fabrication**
 ## Tools
 | Tool | Role | Status |
 |---|---|---|
-| `tools/apply/form_extract_fields.py` | Pass 1 — application URL → form-map JSON | Built |
-| `tools/apply/form_fill_fields.py` | Pass 2 — fill from form map + answers; `--dry-run` | Built |
+| `tools/apply/apply_session.py` | **LIVE path** — open one long-lived headful CDP browser (per-portal profile + proxy) the human logs into + navigates. Run in background. | Built |
+| `tools/apply/form_autofill_live.py` | **LIVE path** — attach over CDP, scan the current step's LIVE DOM (pierces shadow roots + iframes), map + fill in one session; `--dry-run`. Writes `.tmp/autofill_report.json`. | Built |
+| `tools/scraping/login_session.py --portal <name>` | Bank a portal login into its per-portal `.sessions/<slug>` profile (linkedin \| sap_ey \| sap_dentons). | Built |
+| `tools/apply/form_extract_fields.py` | Two-pass Pass 1 — application URL → form-map JSON | Built |
+| `tools/apply/form_fill_fields.py` | Two-pass Pass 2 — fill from form map + answers; `--dry-run` | Built |
 | `tools/apply/probe_combobox.py` | Diagnostic — dump what a combobox renders for a typed query (debug `no_option_match`); read-only, selects nothing | Built |
 | `form_extract_fields.py --list-add-buttons` | Diagnostic — list every "Add another …" control text on the page (to pick `--add-section` hints); read-only | Built |
+| `config/site_adapters.yaml` | Per-portal quirks (match markers, combobox selectors, `field_overrides`, wizard hints). The **self-improvement surface** for the live path. | Built |
 
 ## Inputs
 | Input | Source |
@@ -49,12 +64,70 @@ on screen for Vincent to verify and submit himself. **No fabrication**
   overrides: {canonical_key: value} }`. Value resolution in the fill tool:
   `overrides` > `application_answers.json` > `master_profile.json`.
 
-## Steps
-1. Confirm the tailored package exists and `ADSPOWER_JOBAPP_PROFILE_ID` is set
-   (the visible window is required so Vincent can verify + submit).
+## Browser for the apply flow
+The apply tools open a **headful, logged-in** window via `open_apply_browser()`,
+which picks the session automatically:
+- **Proxy apply session (default, AdsPower-free):** the residential-proxy driver
+  bound to the persistent profile `.sessions/linkedin`. Log in ONCE first with
+  `python tools/scraping/login_session.py` (through the same proxy IP); the tools
+  reuse that session. Override the dir with `JOBAPP_APPLY_PROFILE_DIR`.
+- **AdsPower (backup):** pass `--profile-id <id>` (or set `JOBAPP_BROWSER_DRIVER=
+  adspower` + `ADSPOWER_JOBAPP_PROFILE_ID`) to use the old CDP path instead.
+If neither is configured (driver resolves to `direct`), the fill tool refuses —
+a visible, logged-in window is required so Vincent can verify + submit.
+
+## Proxy driver: hold the window open (`--hold`)
+AdsPower keeps its own window open after Playwright disconnects; the **proxy driver
+launches its own Chromium and closes it when the fill script exits**, so without a
+hold the filled form vanishes before the user can submit. On the proxy driver ALWAYS
+pass `form_fill_fields.py --hold <seconds>` (e.g. 1800) and run it in the background
+so the window persists for review + submit. Nothing is auto-submitted regardless.
+
+## Live apply session (SPA portals: SAP SuccessFactors — EY / Dentons)
+
+Why this exists: the two-pass path captures selectors in one browser session and
+re-resolves them in a second. On a SPA the generated ids and iframe URLs mutate
+between the passes, so the selectors go stale; BeautifulSoup also can't see
+shadow-DOM widgets, and the fill tool can't traverse a wizard. The live path does
+scan+map+fill in ONE attach against live element handles, so nothing goes stale,
+open shadow roots + iframes are pierced automatically, and the human owns the risky
+parts (login, wizard steps, captchas).
+
+Security: tools NEVER touch credentials — the human logs in. Each portal has its
+own gitignored `.sessions/<slug>` cookie jar (never mixed with LinkedIn). Log in
+through the SAME proxy IP you apply from. No auto-submit / no auto-navigate.
+
+**Steps (live):**
+1. **Bank the login once** (first time on a portal):
+   `python tools/scraping/login_session.py --portal sap_ey`  → log in by hand.
+2. **Open the apply session** (run in the BACKGROUND — it blocks to hold the window):
+   `python tools/apply/apply_session.py start --portal sap_ey`
+   In that window, finish any login and **navigate to the first application step**.
+3. **Author `.tmp/answers.json`** — free-text answers keyed **by the field's LABEL**
+   (the live handle is ephemeral, so key by the human question, not a selector) plus
+   any per-role `overrides` keyed by canonical key. Same no-fabrication rule.
+4. **Dry-run, then fill the current step:**
+   `python tools/apply/form_autofill_live.py --portal sap_ey --answers .tmp/answers.json --cv output/<..>/CV.pdf --cover-letter output/<..>/CoverLetter.pdf --screenshot .tmp/filled.png --dry-run`
+   Review the plan + `.tmp/autofill_report.json`; re-run without `--dry-run` to fill
+   the live window.
+5. **Self-improvement loop (the adaptive bit):** for each entry in the report's
+   `unmatched[]`, decide what it is and record the fix in `config/site_adapters.yaml`
+   under that portal — a `field_overrides` regex (`label/name → canonical_key`) for a
+   mis/unmapped field, or fix the `combobox` selectors for a picker that wouldn't
+   open/match. Editing this config is WAT-legal (config, not tool logic). Re-run; the
+   next pass closes the gap. (Consent checkboxes + captchas stay manual — not bugs.)
+6. **Advance the wizard:** the report's `next_step_hints` names the Next button. The
+   human clicks it, then re-run step 4 on the new step. Repeat to the end; the human
+   reviews and **submits**. Then log the application (`track_application`).
+
+## Two-pass path (static forms: Greenhouse / Lever / generic)
+
+Steps
+1. Confirm the tailored package exists and an apply session is ready: either the
+   proxy login session (`login_session.py` has been run) or an AdsPower profile.
 2. **Extract:** `python tools/apply/form_extract_fields.py --url "<apply-url>" --output .tmp/form_map.json`
-   Opens the AdsPower window, scrapes the form. Read `.tmp/form_map.json` — confirm
-   the auto-mapped identity/contact/file fields and read `needs_answer_questions`.
+   Opens the apply-session window, scrapes the form. Read `.tmp/form_map.json` —
+   confirm the auto-mapped identity/contact/file fields and read `needs_answer_questions`.
 3. **Author answers:** write `.tmp/answers.json` — a cohesive answer per free-text
    question (drawing only on `master_profile.json`, the tailored CV/letter, and any
    `.tmp/*_scored.json` match context) plus any per-role `overrides` (e.g. this
@@ -89,9 +162,14 @@ on screen for Vincent to verify and submit himself. **No fabrication**
 - Always `--dry-run` first.
 
 ## Risks / drift notes
-- **Multi-step forms (Workday, LinkedIn Easy Apply):** v1 fills only the loaded
-  page and never advances. Re-run extract + fill per page. Auto-advancing is a
-  deliberate future enhancement.
+- **Multi-step forms (SuccessFactors, Workday, LinkedIn Easy Apply):** use the LIVE
+  path — `form_autofill_live.py` fills the current step and reports the Next button
+  (`next_step_hints`); the human clicks Next and the tool is re-run per step. The
+  two-pass path only ever fills the first loaded page. Neither auto-advances.
+- **SPA / stale selectors / open shadow DOM:** handled by the LIVE path only. It
+  scans + fills in one attach against live handles tagged `data-jobapp-fid`
+  (Playwright's engine pierces open shadow roots and we iterate frames), so the
+  regenerated ids / iframe URLs that break the two-pass path never matter.
 - **Repeatable sections (multiple Education / Work Experience entries):** handled
   via `--add-section HINT=N` (repeatable) on BOTH tools. Before extracting/filling,
   the tool clicks the "Add another <HINT>" control N times to reveal the extra
@@ -132,17 +210,44 @@ on screen for Vincent to verify and submit himself. **No fabrication**
   type-to-filter still finds no option, it falls back to the old behaviour
   (`no_option_match`, manual) — never worse, never a wrong guess. `select_option`
   only drives native `<select>`.
-- **Closed shadow DOM:** still reported unmapped, filled manually.
+- **Substring pattern collisions (mapping bug class):** a canonical pattern can match
+  a substring of an unrelated label. Live example (Rightmove Greenhouse, 2026-07-01):
+  `referral_source: ['referr']` matched "P**referr**ed First Name", so the "how did
+  you hear" value filled the Preferred Name box. Fixed by anchoring (`\breferr`) and
+  adding a dedicated `preferred_name` key (config `form_field_map.yaml` +
+  `flatten_answers` resolves `identity.preferred_name`). Lesson: when a filled field
+  shows a plausible-but-wrong value, suspect a substring pattern hit — always eyeball
+  the screenshot, don't trust the "N/N filled" count alone.
+- **Closed shadow DOM:** OPEN shadow roots are pierced by the live path; genuinely
+  CLOSED roots are still invisible — list the host in the adapter's `shadow_hosts`
+  (documented) and fill those fields manually.
 - **File uploads:** uses the hidden `<input type=file>` (no click). Dropzone-only
   widgets are reported `no_file` for manual drag-drop.
 - **Captchas:** never solved; Vincent handles them in the open window.
-- **Platforms tuned for v1:** Greenhouse / Lever / generic. SmartRecruiters,
-  LinkedIn Easy Apply, Workday are fast-follows (add patterns to
-  `config/form_field_map.yaml` + an `ats_overrides` block).
+- **Anti-spam / reCAPTCHA v3 (LIVE path — learned 2026-07-04, CuspAI/Ashby):** Ashby
+  (and Workday) run invisible reCAPTCHA v3, which scores the whole session's
+  behaviour. A burst of instant programmatic `.fill()`s reads as a bot and the
+  submission is "flagged as possible spam" even though the human clicks Submit.
+  Mitigation: `form_autofill_live.py` now types text CHARACTER BY CHARACTER with
+  mouse + randomised delays BY DEFAULT (`_human_fill`); `--fast` reverts to instant
+  fill only for forms with no bot protection. Human-like typing raises the score but
+  is NOT a guarantee (IP reputation + automation fingerprint also count), so on a
+  flagged form: reload for a fresh reCAPTCHA session, re-fill, then have Vincent add
+  genuine interaction (click into a field or two, move/scroll) before submitting so
+  the session scores as human. If it still flags, fall back to manual fill — the
+  mapping is already proven; the block is the ATS's anti-automation, not our data.
+- **Platforms:** two-pass path tuned for Greenhouse / Lever / generic. LIVE path
+  handles SAP SuccessFactors (EY/Dentons) and other SPA/shadow-DOM portals via
+  `config/site_adapters.yaml` — add a new portal by adding an adapter block (match
+  markers + combobox selectors + field_overrides), no new code.
 
 ## Status
-Built (v1 + custom-dropdown support + type-to-filter autocomplete + repeatable
-sections). Pure cores unit-tested in `tests/apply/test_form_mapping.py` (25
+Built (two-pass v1 + custom-dropdown + type-to-filter + repeatable sections; LIVE
+attach-and-fill path for SPA/SuccessFactors). LIVE path unit-tested in
+`tests/apply/test_autofill_live.py` (8 passing) incl. a headless fixture proving the
+scanner pierces an OPEN shadow root + a nested iframe and fills via `data-jobapp-fid`
+— plus adapter detection, `field_overrides` precedence, and never-submit safety.
+Two-pass pure cores unit-tested in `tests/apply/test_form_mapping.py` (25
 passing) against Greenhouse/Lever/generic fixtures incl. combobox detection, the
 `select_combobox` plan path, the `async_combobox` flag + value-passthrough for
 type-to-filter fields, and the `--add-section` spec parser; extract→dry-run-fill

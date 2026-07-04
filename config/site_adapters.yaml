@@ -1,0 +1,49 @@
+# Per-site adapters for the LIVE autofill tool (tools/apply/form_autofill_live.py).
+#
+# The generic field map (config/form_field_map.yaml) handles static ATSs
+# (Greenhouse/Lever). SPA portals — SAP SuccessFactors and friends — render fields
+# with generated ids, web-component (shadow-DOM) widgets, and custom dropdowns that
+# the generic path can't reliably fill. Each adapter here captures a portal's quirks
+# so the live tool can adapt WITHOUT new code — this is the self-improvement surface:
+# when a fill run reports `unmatched` fields, add a field_override or fix a combobox
+# selector HERE and the next run closes the gap (see workflows/fill_application.md).
+#
+# Keys under `adapters:` are ATS/portal names. Fields per adapter:
+#   match.html_markers   substrings; if any appears in the page text → this adapter
+#   match.host_patterns  fnmatch globs; if any matches the tab URL → this adapter
+#   waits                CSS selectors to wait for before scanning (form settle)
+#   shadow_hosts         CSS of CLOSED-shadow-root hosts to skip (open roots are
+#                        pierced automatically; usually leave empty)
+#   combobox             custom-dropdown driving:
+#     open_selector      element clicked to open the listbox (relative to the field)
+#     input_selector     where to type for type-to-filter lists
+#     option_selector    the rendered option elements to click (never a button)
+#     types_to_filter    true → type the value to populate an async/virtualised list
+#   field_overrides      canonical_key -> [label/name/id regex]; checked FIRST when
+#                        mapping (confidence 0.97). Record new label→key fixes here.
+#   wizard.next_hints    button texts that advance a step — DETECTION ONLY, never
+#                        clicked (the human clicks Next, then re-runs the tool)
+#   wizard.step_indicator_selector  optional: the active-step marker, for reporting
+
+adapters:
+  successfactors:
+    match:
+      html_markers: ['successfactors', 'careersection', 'sfcareer', 'bizx', 'jobapply', 'sap sf']
+      host_patterns: ['*.sapsf.com', '*.successfactors.com', 'careers.ey.com', '*dentons*']
+    waits: ['.jobApplication', '[data-sf-role]', 'form']
+    shadow_hosts: []
+    combobox:
+      open_selector:   'button[role="combobox"], .dropDownSelect, [aria-haspopup="listbox"]'
+      input_selector:  'input[role="combobox"], input[aria-autocomplete="list"], .searchInput'
+      option_selector: '[role="option"], li[role="option"], .listItem'
+      types_to_filter: true
+    field_overrides:
+      first_name: ['first.?name', 'given.?name', 'forename']
+      last_name: ['last.?name', 'family.?name', 'surname']
+      email: ['e-?mail']
+      phone: ['phone', 'mobile', 'contact number']
+      requires_sponsorship: ['sponsorship', 'work permit', 'require.*visa']
+      work_authorisation: ['right to work', 'eligible to work', 'legally authori']
+    wizard:
+      next_hints: ['next', 'continue', 'save and continue', 'save and next']
+      step_indicator_selector: '.wizardStep.active, [aria-current="step"]'

@@ -19,6 +19,7 @@ Env: ADSPOWER_JOBAPP_PROFILE_ID (+ ADSPOWER_API_KEY) for the live visible window
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import re
 import sys
@@ -29,10 +30,11 @@ from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _browser import (_ADD_SECTION_RE, _SUBMIT_LIKE_RE, click_add_section,  # noqa: E402
-                      open_browser, settle)
+                      dismiss_cookies, open_apply_browser, settle)
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _DEFAULT_MAP = _REPO_ROOT / "config" / "form_field_map.yaml"
+_DEFAULT_ADAPTERS = _REPO_ROOT / "config" / "site_adapters.yaml"
 
 # input @type values we never fill (no value to enter / would advance/submit).
 _SKIP_INPUT_TYPES = {"hidden", "submit", "button", "reset", "image"}
@@ -65,6 +67,38 @@ def load_field_patterns(path: Path = _DEFAULT_MAP) -> tuple[dict, dict]:
     return data.get("field_patterns", {}), data.get("ats_overrides", {})
 
 
+def load_site_adapters(path: Path = _DEFAULT_ADAPTERS) -> dict:
+    """Return the per-site adapter registry (keyed by ATS/host) from the YAML.
+
+    Each adapter captures per-portal quirks the generic field map can't express:
+    match markers (html_markers / host_patterns), settle `waits`, custom
+    `combobox` selectors (open/input/option + types_to_filter), `field_overrides`
+    (canonical_key -> [label/name regex] checked FIRST in map_canonical_key), and
+    `wizard` next-button hints (DETECTION ONLY — never clicked). Missing file →
+    empty registry (the live tool then falls back to generic behaviour)."""
+    if not path.exists():
+        return {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return data.get("adapters", {})
+
+
+def detect_adapter(text: str, url: str, adapters: dict) -> tuple[str | None, dict]:
+    """Pick the site adapter whose `match` fingerprints the given page text/URL.
+    Returns (ats_name, adapter) or (None, {}). Checks html_markers against the
+    combined page text and host_patterns (fnmatch globs) against the URL."""
+    low = (text or "").lower()
+    url_low = (url or "").lower()
+    for name, adapter in (adapters or {}).items():
+        match = adapter.get("match", {}) or {}
+        markers = [m.lower() for m in match.get("html_markers", []) or []]
+        if any(m in low for m in markers):
+            return name, adapter
+        for pat in match.get("host_patterns", []) or []:
+            if fnmatch.fnmatch(url_low, pat.lower()) or fnmatch.fnmatch(url_low, f"*{pat.lower()}*"):
+                return name, adapter
+    return None, {}
+
+
 # --------------------------------------------------------------------------- #
 # Pure helpers (offline-testable)
 # --------------------------------------------------------------------------- #
@@ -78,6 +112,12 @@ def detect_ats(html: str) -> str:
         return "workday"
     if "smartrecruiters" in low:
         return "smartrecruiters"
+    # SAP SuccessFactors (EY, Dentons, and many enterprise careers portals). Its
+    # markup uses generated ids + web-component widgets, so the generic path fails;
+    # the live tool (form_autofill_live.py) handles it via config/site_adapters.yaml.
+    if any(m in low for m in ("successfactors", "careersection", "sfcareer",
+                              "bizx", "jobapply")):
+        return "successfactors"
     return "generic"
 
 
@@ -98,10 +138,17 @@ def _match_token(token: str, sig: dict, haystack: str) -> bool:
 
 def map_canonical_key(sig: dict, field_patterns: dict,
                       ats_overrides: dict | None = None,
-                      ats: str | None = None) -> tuple[str | None, float]:
-    """Best-effort canonical key for a field signature. ATS overrides win (0.95),
-    then generic patterns (0.85); unmatched returns (None, 0.0)."""
+                      ats: str | None = None,
+                      field_overrides: dict | None = None) -> tuple[str | None, float]:
+    """Best-effort canonical key for a field signature. Per-site `field_overrides`
+    (from a site adapter) win first (0.97) — this is where the self-improvement
+    loop records portal-specific label→key fixes — then ATS overrides (0.95), then
+    generic patterns (0.85); unmatched returns (None, 0.0)."""
     haystack = _haystack(sig)
+    if field_overrides:
+        for key, patterns in field_overrides.items():
+            if any(_match_token(t, sig, haystack) for t in (patterns or [])):
+                return key, 0.97
     if ats and ats_overrides and ats in ats_overrides:
         for key, patterns in ats_overrides[ats].items():
             if any(_match_token(t, sig, haystack) for t in patterns):
@@ -318,9 +365,11 @@ def fetch_form_map(url: str, field_patterns: dict, ats_overrides: dict,
     fields (e.g. a 2nd Education / Work Experience entry) are captured into the map.
     The click is guarded (never a submit/next control, asserts no navigation)."""
     maps = []
-    with open_browser(headless=False, profile_id=profile_id) as page:
+    with open_apply_browser(profile_id=profile_id) as page:
         page.goto(url, wait_until="load", timeout=60_000)
         settle(page)
+        if dismiss_cookies(page):     # some ATS render the form only post-consent
+            settle(page)
         for hint, times in (add_sections or []):
             made = click_add_section(page, hint, times=times)
             print(f"  add-section {hint!r}: clicked {made}/{times}", flush=True)
@@ -370,7 +419,7 @@ def main() -> int:
         if not args.url:
             print("  error: --url is required for --list-add-buttons", file=sys.stderr)
             return 2
-        with open_browser(headless=False, profile_id=args.profile_id) as page:
+        with open_apply_browser(profile_id=args.profile_id) as page:
             page.goto(args.url, wait_until="load", timeout=60_000)
             settle(page)
             cands = page.locator("button, [role='button'], a")
