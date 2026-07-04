@@ -33,22 +33,53 @@ a board later = a new `<board>_search.py`, nothing else changes.
 | search criteria | `config/search.yaml` | queries × locations, filters, pages |
 | AdsPower running | desktop app + `.env` | `ADSPOWER_JOBAPP_PROFILE_ID` set, proxy attached, logged into LinkedIn |
 
-## Pre-flight (live runs) — run the gate, don't eyeball it
-Step 0 of any live run. Replaces the old manual checklist with a deterministic
-tool that exits non-zero until the environment is actually ready:
-```bash
-python tools/scraping/preflight_check.py                  # core gate
-python tools/scraping/preflight_check.py --check-linkedin # + live session probe (heavier)
-```
-It verifies: (1) AdsPower Local API reachable, (2) `.env` has `ADSPOWER_API_KEY`
-+ `ADSPOWER_JOBAPP_PROFILE_ID`, (3) the profile id resolves in AdsPower, and
-(with `--check-linkedin`) that the profile is still logged into LinkedIn. Sheets
-config is reported warn-only (tracker phase, not scraping). Do NOT proceed to the
-searches until this prints `READY`.
+## Browser driver — proxy (default) vs AdsPower (backup)
+`tools/_browser.py` has three selectable drivers, set by `JOBAPP_BROWSER_DRIVER`
+in `.env` (`proxy` | `adspower` | `direct`):
 
-Without the AdsPower creds the tools fall back to direct headless Chromium — fine
-for offline `--html-file` parser testing, NOT for live LinkedIn/Indeed (they block
-datacenter IPs), which is exactly what the gate stops you from doing blind.
+- **`proxy` (current default)** — launches a local Playwright/patchright Chromium
+  bound to the residential proxy in `JOBAPP_PROXY` (`host:port:user:pass`). This is
+  the **AdsPower-free** live-scrape path; no logged-in session (guest search only,
+  not the apply flow). Env knobs (all optional):
+  - `JOBAPP_UNDETECTED=1` *(default on)* — use `patchright` to clear Cloudflare
+    managed challenges (see the Cloudflare section below). Falls back to stock
+    playwright if patchright isn't installed.
+  - `JOBAPP_BLOCK_ASSETS=1` *(default on)* — abort image/media/font requests; cuts
+    residential-proxy bandwidth (the metered cost) ~70%. Safe: JDs are HTML.
+  - `JOBAPP_HEADFUL=1` — run headful (rarely needed now; does NOT by itself beat a
+    managed challenge — patchright is what does).
+  - `JOBAPP_BROWSER_PROFILE_DIR=<path>` — opt-in persistent profile. OFF by default
+    because an unsolved-challenge profile accrues a flagged fingerprint; only point
+    it at a dir to reuse a `cf_clearance` you solved manually on this same proxy IP.
+- **`adspower` (backup)** — the original AdsPower CDP path (logged-in profile +
+  proxy). **DEAD on a free AdsPower plan**: as of 2026-07, AdsPower's Local API
+  (`browser/start`, `user/list`) returns *"This feature is only available in paid
+  subscriptions"* — the `local-api-mcp-typescript` MCP hits the same paywall, and
+  an API key can't override it (it's the account tier, not the key). The CLI /
+  headless build uses the same Local API, so it's gated too. To restore: put the
+  profile on a **paid** AdsPower account, set `JOBAPP_BROWSER_DRIVER=adspower`,
+  refresh `ADSPOWER_API_KEY` + `ADSPOWER_JOBAPP_PROFILE_ID`.
+- **`direct`** — plain headless Chromium, no proxy. Offline `--html-file` parser
+  testing only; datacenter IP is blocked by the live boards.
+
+## Pre-flight (live runs) — run the gate, don't eyeball it
+Step 0 of any live run. The gate is **driver-aware** (prints the active driver)
+and exits non-zero until the environment is actually ready:
+```bash
+python tools/scraping/preflight_check.py          # core gate
+python tools/scraping/preflight_check.py --live   # + live browser probe (heavier)
+```
+- **proxy driver**: verifies (1) `JOBAPP_PROXY` parses, (2) Playwright importable,
+  and (with `--live`) launches Chromium on the proxy to confirm the **egress IP +
+  country** (via ipinfo.io) and that LinkedIn guest search isn't hard-walled.
+  A healthy live run shows e.g. `egress 81.161.52.115 (GB) via BT` + `guest search
+  rendered`.
+- **adspower driver**: verifies Local API reachable, `.env` creds, profile
+  resolves, and (with `--live`) the LinkedIn session.
+
+Sheets config is reported warn-only (tracker phase, not scraping). Do NOT proceed
+to the searches until this prints `READY`. (`--check-linkedin` is kept as an alias
+for `--live`.)
 
 ## Steps
 1. **Search each board** for each `searches` entry, writing stubs to `.tmp/`:
@@ -126,10 +157,49 @@ the OS/UA isn't pinned it can land on **mobile/iOS**, which serves a different D
 and breaks the desktop parsers. The tool now pins a macOS desktop UA +
 1440×900; if you ever see a mobile layout, re-run with `--update`.
 
+## Cloudflare on Indeed JD pages — root cause + fix (RESOLVED 2026-07-03)
+Indeed *search* scrapes fine, but per-listing **detail** pages throw a Cloudflare
+"Additional Verification Required" managed challenge. Root cause (proven by
+A/B/C testing, not guessed):
+- **It's CDP automation detection, not headless-ness.** Headful (`JOBAPP_HEADFUL=1`)
+  did NOT clear it — vanilla Playwright leaks the `Runtime.enable` CDP call that
+  Cloudflare fingerprints. This is exactly what AdsPower's patched kernel hid.
+- **A persistent profile made it WORSE.** After repeated failed challenges the
+  profile accrues a flagged fingerprint and gets *harder*-challenged than a fresh
+  ephemeral context — so persistence is now opt-in/off by default.
+- **Over-injected JS stealth is itself a tell** (a `navigator.webdriver`-undefined
+  getter, a non-native WebGL override, a Mac-UA browser claiming an Intel GPU).
+
+**Fix: `patchright`** (undetected Playwright fork) via `JOBAPP_UNDETECTED=1`
+(now the default; falls back to stock playwright if not installed —
+`pip install patchright && patchright install chromium`). It hides the CDP tells,
+so the challenge returns "Verification successful…" and issues `cf_clearance`;
+`goto_resilient()` then polls + does one reload to load the real page. Verified:
+BCG/Barclays/etc. Indeed JDs that returned a 354-char interstitial now return the
+full JD. `job_scrape_listing.py` still marks any *un*-cleared page `_jd_blocked`
+(empty description) so a stray interstitial never pollutes YAKE keywords.
+
+## Pagination — page the full depth, not a strided sample (fixed 2026-07-03)
+Both search adapters used to advance the `start` offset by a fixed stride (LinkedIn
++25, Indeed +10) for `--pages` iterations. The guest endpoints return ~10–15 cards
+per call, so a +25 stride SKIPPED results (LinkedIn fetched jobs 0–9 then 25–34,
+missing 10–24) and 2 iterations capped each query at ~16–20. That buried real fits
+(EY, Dentons "Applied AI Engineer" ranked past the top 20). Fixed: advance `start`
+by the actual batch size and page until a target (`pages × ~25` LinkedIn / `× ~15`
+Indeed) or an empty/all-duplicate page, capped at 40 requests. Verified: LinkedIn
+"AI Engineer" London went 20 → **59** unique.
+
+**Coverage vs volume:** deeper paging × the broadened `search.yaml` (13 queries incl.
+`Applied AI Engineer`, `Machine Learning Engineer`, `Data Scientist`, `AI Consultant`)
+means a full run now pulls **~3× more** per query across more queries — much better
+coverage, but longer wall-clock + more residential-proxy bandwidth. Trim `--pages`
+or the query list for a quick pass; use the full set for a thorough sweep.
+
 ## Recovery
 - **Empty results / CAPTCHA / login wall** → the board changed its DOM or the
   proxy/profile got flagged. Capture the live HTML (`--save-html`), inspect, and
   update the parser's selector ladder. Don't increase volume to compensate.
+  On the proxy driver a managed challenge often just needs `JOBAPP_HEADFUL=1`.
 - **Selectors drifted** → boards rev their class names often. Fix against a fresh
   `--save-html` capture; add it as a fixture + test.
 - **AdsPower unreachable** → desktop app closed or Local API off (see `_browser.py`

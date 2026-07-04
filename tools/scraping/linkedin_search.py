@@ -31,6 +31,12 @@ from _browser import open_browser, polite_delay  # noqa: E402
 
 GUEST_SEARCH = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
 SOURCE = "LinkedIn"
+# The guest endpoint returns ~10 cards per call (NOT 25). We advance `start` by
+# the actual batch size and keep paging, so `--pages` means ~this many *pages of
+# 25* worth of jobs, not two 25-strided requests that skip 10-24. _MAX_REQUESTS
+# caps the loop so a stuck/looping response can't spin forever.
+_JOBS_PER_PAGE = 25
+_MAX_REQUESTS = 40
 
 
 def build_search_url(query: str, location: str, *, start: int = 0) -> str:
@@ -99,22 +105,32 @@ def main() -> int:
         html = args.html_file.read_text(encoding="utf-8")
         jobs = parse_search_results(html)
     elif args.query:
-        jobs = []
-        for page_n in range(args.pages):
-            html = fetch_search_html(args.query, args.location, start=page_n * 25)
-            if args.save_html and page_n == 0:
+        jobs, seen = [], set()
+        target = max(1, args.pages) * _JOBS_PER_PAGE
+        start = 0
+        for _ in range(_MAX_REQUESTS):
+            html = fetch_search_html(args.query, args.location, start=start)
+            if args.save_html and start == 0:
                 args.save_html.parent.mkdir(parents=True, exist_ok=True)
                 args.save_html.write_text(html, encoding="utf-8")
             batch = parse_search_results(html)
-            jobs.extend(batch)
             if not batch:
-                break  # no more results
+                break  # ran off the end of the results
+            new = [j for j in batch if j["link"] not in seen]
+            for j in new:
+                seen.add(j["link"])
+            jobs.extend(new)
+            if not new:
+                break  # only repeats now — we've reached the tail
+            start += len(batch)          # advance by what this window returned
+            if len(jobs) >= target:
+                break
             polite_delay()
     else:
         print("  error: --query or --html-file is required", file=sys.stderr)
         return 2
 
-    # dedup by link within this run
+    # dedup by link within this run (no-op for the paged path, which deduped inline)
     seen, deduped = set(), []
     for j in jobs:
         if j["link"] in seen:
