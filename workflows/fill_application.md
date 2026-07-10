@@ -44,6 +44,7 @@ on screen for Vincent to verify and submit himself. **No fabrication**
 | `tools/scraping/login_session.py --portal <name>` | Bank a portal login into its per-portal `.sessions/<slug>` profile (linkedin \| sap_ey \| sap_dentons). | Built |
 | `tools/apply/form_extract_fields.py` | Two-pass Pass 1 — application URL → form-map JSON | Built |
 | `tools/apply/form_fill_fields.py` | Two-pass Pass 2 — fill from form map + answers; `--dry-run` | Built |
+| `tools/apply/select_yesno.py` | Answer custom-rendered **Yes/No** questions the fillers leave `unmatched` (Ashby-style: label/sibling-named controls in shadow DOM / iframes). Attaches over CDP, groups each Yes/No pair with its question, clicks the requested option. `--dry-run` lists them; answers map question-substring → Yes/No. Same never-submit safety. | Built |
 | `tools/apply/probe_combobox.py` | Diagnostic — dump what a combobox renders for a typed query (debug `no_option_match`); read-only, selects nothing | Built |
 | `form_extract_fields.py --list-add-buttons` | Diagnostic — list every "Add another …" control text on the page (to pick `--add-section` hints); read-only | Built |
 | `config/site_adapters.yaml` | Per-portal quirks (match markers, combobox selectors, `field_overrides`, wizard hints). The **self-improvement surface** for the live path. | Built |

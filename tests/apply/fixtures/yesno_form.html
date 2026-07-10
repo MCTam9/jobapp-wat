@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Yes/No fixture</title></head>
+<body>
+  <h1>Application</h1>
+
+  <!-- Q1 inside an OPEN shadow root; Yes/No are WRAPPING-LABEL checkboxes
+       (accessible name resolved via closest('label')) -->
+  <yn-shadow></yn-shadow>
+
+  <!-- Q2 inside a nested iframe (its own frame); Yes/No are checkboxes named by a
+       PRECEDING SIBLING text node (accessible name via previousElementSibling) -->
+  <iframe id="inner" title="inner"
+    srcdoc="&lt;div class='q'&gt;&lt;p&gt;Do you require visa sponsorship?&lt;/p&gt;&lt;span&gt;Yes&lt;/span&gt;&lt;input id='q2yes' type='checkbox'&gt;&lt;span&gt;No&lt;/span&gt;&lt;input id='q2no' type='checkbox'&gt;&lt;/div&gt;"></iframe>
+
+  <!-- never-submit target: must NOT be clicked (text is not Yes/No) -->
+  <button type="submit" id="sub" onclick="window.__submitted = true">Submit Application</button>
+
+  <script>
+    class YnShadow extends HTMLElement {
+      connectedCallback() {
+        const sr = this.attachShadow({ mode: 'open' });
+        sr.innerHTML =
+          '<div class="q"><p>Are you authorized to work in the UK?</p>' +
+          '<label>Yes<input id="q1yes" type="checkbox"></label>' +
+          '<label>No<input id="q1no" type="checkbox"></label></div>';
+      }
+    }
+    customElements.define('yn-shadow', YnShadow);
+  </script>
+</body>
+</html>
