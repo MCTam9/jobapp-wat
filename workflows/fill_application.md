@@ -237,7 +237,15 @@ Steps
   reverts to instant fill only for forms with no bot protection. (2026-07-10: the
   two-pass tool was still instant-filling and tripped Cloudflare on a Workable form;
   Vincent finished it manually in a human session and it passed. Now fixed so the
-  two-pass path human-types too.) Human-like typing raises the score but
+  two-pass path human-types too.) **CRUCIAL FOR SUBMIT (learned 2026-07-10,
+  OpenAI/Ashby):** reCAPTCHA explicitly flags the residential PROXY itself ("Using
+  a VPN or proxy" is the first reason it lists), so even a perfectly human-typed
+  fill through the proxy driver gets the SUBMISSION "flagged as possible spam" at
+  submit time. Auto-FILL through the proxy is fine for staging the data, but the
+  final SUBMIT on a reCAPTCHA-gated portal (Ashby, Workday, Workable/Cloudflare)
+  must be done by the HUMAN from their OWN browser and network (no proxy) on a
+  clean IP, or the whole application completed manually there. Do not keep
+  re-submitting through the proxy window; it will keep flagging. Human-like typing raises the score but
   is NOT a guarantee (IP reputation + automation fingerprint also count), so on a
   flagged form: reload for a fresh reCAPTCHA session, re-fill, then have Vincent add
   genuine interaction (click into a field or two, move/scroll) before submitting so
