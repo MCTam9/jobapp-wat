@@ -41,6 +41,17 @@ never submit** (README invariant #1). **No fabrication** (invariant #2).
 - Pair heavy verbs with **hard numbers** (m², £, counts), never invented scope.
   Cut adjectives/intensifiers ~40%.
 - Pull only real metrics from `profile/master_profile.json`; never invent figures.
+- **Cover letters: NEVER confess an Essential / required-criteria gap.** A sifter
+  quotes the confession straight back as the rejection reason. Do not write "I have
+  not done X", "my Y is not yet at production scale", "I am not a chartered Z", or
+  otherwise list what the candidate lacks. Fold any gap into a forward-looking
+  strength (what he owns, what he brings, how fast he closes distance) without
+  claiming the missing skill. Learnable JD skills belong on the CV as flagged
+  to-dos (a "Currently building" line) and in the tracker notes, NOT in the letter.
+  See memory `no-gap-confessions` + `cv-jd-learnable-skills`. (Added 2026-07-10:
+  batch-tailoring subagents kept inserting a "here is what I lack" paragraph into
+  every letter; this rule is the fix. If you spawn a subagent to draft, put this
+  rule in its prompt explicitly, do not rely on it reading this file alone.)
 
 ## Markdown formats
 - **CV** (`render_cv_pdf.py`): `# Name` (renders uppercase Color Basic) / `**Title**` /
@@ -89,7 +100,9 @@ staged package) is an inconsistency to fix, not a normal state. See
 `track_application.md` for the reciprocal rule.
 
 ## Hard rules
-- Never auto-submit. Never invent skills/dates/metrics/employers. Surface gaps.
+- Never auto-submit. Never invent skills/dates/metrics/employers. Surface gaps to
+  the user in tracker notes, NEVER confess Essential-criteria gaps in the cover
+  letter (see the cover-letter rule under Writing rules).
 - Never leave a tailored package unlogged, or a logged tailored role without its
   `cv_version` / `cover_letter` paths.
 
