@@ -3,8 +3,10 @@
 Consumes the Pass-1 form map, the agent-authored answers JSON, the recurring
 answers store (profile/application_answers.json) and master profile, plus the
 tailored CV / cover-letter PDFs. Resolves a value for each field and FILLS it —
-text via fill, dropdowns via select_option, single radios via check, files via
-set_input_files — then screenshots and STOPS.
+text typed CHARACTER BY CHARACTER (human-like, to pass Cloudflare/reCAPTCHA bot
+scoring; `--fast` for instant fill on unprotected forms), dropdowns via
+select_option, single radios via check, files via set_input_files, then
+screenshots and STOPS.
 
 NEVER SUBMITS. The action vocabulary is exactly {fill, select_option, check,
 set_input_files, select_combobox}. The only click codepath, select_combobox, opens
@@ -30,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import sys
 from pathlib import Path
 
@@ -301,10 +304,40 @@ def _select_combobox(frame, selector: str, value: str) -> None:
     target.click(timeout=8_000)
 
 
+def _human_fill(page, loc, value: str) -> None:
+    """Type a text field the way a person would: scroll in, hover, click to focus,
+    clear, then enter it CHARACTER BY CHARACTER with randomised delays. This emits
+    real focus/key/input events and behavioural entropy, which is what Cloudflare
+    Turnstile and reCAPTCHA v3 score on. A plain `.fill()` sets the whole value in
+    one synthetic event and reads as a bot, tripping the challenge even though the
+    human clicks Submit (learned on a Workable/Cloudflare form, 2026-07-10). Mirrors
+    `form_autofill_live._human_fill`. `--fast` reverts to instant fill for forms
+    with no bot protection."""
+    try:
+        loc.scroll_into_view_if_needed(timeout=5_000)
+    except Exception:
+        pass
+    try:
+        loc.hover(timeout=3_000)
+        page.wait_for_timeout(int(random.uniform(80, 220)))
+    except Exception:
+        pass
+    loc.click(timeout=8_000)
+    try:
+        loc.fill("", timeout=3_000)          # clear any prior value
+    except Exception:
+        pass
+    for ch in value:                          # real keystrokes, never Enter
+        loc.press_sequentially(ch, delay=random.uniform(35, 120), timeout=8_000)
+        if random.random() < 0.06:            # occasional longer "thinking" pause
+            page.wait_for_timeout(int(random.uniform(120, 350)))
+    page.wait_for_timeout(int(random.uniform(120, 300)))
+
+
 def execute_plan(plan: dict, *, url: str, profile_id: str | None,
                  screenshot: Path | None,
                  add_sections: list[tuple[str, int]] | None = None,
-                 hold_s: float = 0) -> dict:
+                 hold_s: float = 0, humanize: bool = True) -> dict:
     """Fill the live form per the plan. The only clicks are select_combobox option
     clicks and (optionally) guarded 'Add another <hint>' section clicks — never a
     submit/next control.
@@ -331,7 +364,10 @@ def execute_plan(plan: dict, *, url: str, profile_id: str | None,
             try:
                 loc = _frame_for(page, a.get("frame", "main")).locator(a["selector"]).first
                 if a["action"] == "fill":
-                    loc.fill(a["value"], timeout=8_000)
+                    if humanize:
+                        _human_fill(page, loc, a["value"])
+                    else:
+                        loc.fill(a["value"], timeout=8_000)
                 elif a["action"] == "select_option":
                     loc.select_option(label=a["value"], timeout=8_000)
                 elif a["action"] == "check":
@@ -394,6 +430,10 @@ def main() -> int:
                     help="before filling, click the 'Add another <HINT>' control N times "
                          "to recreate repeated entries (e.g. education=1 work=3). Must "
                          "match the --add-section used at extract. Repeatable.")
+    ap.add_argument("--fast", action="store_true",
+                    help="instant .fill instead of human-like per-character typing. "
+                         "Faster, but trips Cloudflare Turnstile / reCAPTCHA v3 bot "
+                         "scoring — only use on forms with NO bot protection.")
     ap.add_argument("--dry-run", action="store_true", help="print the plan, touch nothing")
     args = ap.parse_args()
 
@@ -428,7 +468,7 @@ def main() -> int:
 
     result = execute_plan(plan, url=url, profile_id=args.profile_id,
                           screenshot=args.screenshot, add_sections=add_sections,
-                          hold_s=args.hold)
+                          hold_s=args.hold, humanize=not args.fast)
     print(f"\n  filled {result['filled']}/{len(plan['actions'])} field(s); "
           f"{len(result['failed'])} failed. Window left open — review and submit yourself.",
           flush=True)

@@ -222,15 +222,22 @@ Steps
   CLOSED roots are still invisible — list the host in the adapter's `shadow_hosts`
   (documented) and fill those fields manually.
 - **File uploads:** uses the hidden `<input type=file>` (no click). Dropzone-only
-  widgets are reported `no_file` for manual drag-drop.
+  widgets are reported `no_file` for manual drag-drop. (2026-07-10: Workable's
+  resume box is a dropzone; even after mapping its hidden input to `cv_upload` the
+  upload did not register in the UI and needed a manual attach. Treat the Workable
+  resume field as a manual step.)
 - **Captchas:** never solved; Vincent handles them in the open window.
-- **Anti-spam / reCAPTCHA v3 (LIVE path — learned 2026-07-04, CuspAI/Ashby):** Ashby
-  (and Workday) run invisible reCAPTCHA v3, which scores the whole session's
-  behaviour. A burst of instant programmatic `.fill()`s reads as a bot and the
-  submission is "flagged as possible spam" even though the human clicks Submit.
-  Mitigation: `form_autofill_live.py` now types text CHARACTER BY CHARACTER with
-  mouse + randomised delays BY DEFAULT (`_human_fill`); `--fast` reverts to instant
-  fill only for forms with no bot protection. Human-like typing raises the score but
+- **Anti-spam / bot scoring (BOTH paths — Ashby/Workday reCAPTCHA v3 learned
+  2026-07-04; Workable/Cloudflare Turnstile learned 2026-07-10):** these portals
+  score the whole session's behaviour. A burst of instant programmatic `.fill()`s
+  reads as a bot and the submission is "flagged as possible spam" (or Cloudflare
+  verification fails) even though the human clicks Submit. Mitigation: BOTH
+  `form_autofill_live.py` AND the two-pass `form_fill_fields.py` now type text
+  CHARACTER BY CHARACTER with randomised delays BY DEFAULT (`_human_fill`); `--fast`
+  reverts to instant fill only for forms with no bot protection. (2026-07-10: the
+  two-pass tool was still instant-filling and tripped Cloudflare on a Workable form;
+  Vincent finished it manually in a human session and it passed. Now fixed so the
+  two-pass path human-types too.) Human-like typing raises the score but
   is NOT a guarantee (IP reputation + automation fingerprint also count), so on a
   flagged form: reload for a fresh reCAPTCHA session, re-fill, then have Vincent add
   genuine interaction (click into a field or two, move/scroll) before submitting so
