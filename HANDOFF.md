@@ -16,6 +16,50 @@ generic, shareable status here.
 
 ---
 
+## 2026-07-10 — Word `.docx` CV + agency-form tooling; tracker dedup delete; conversion gotchas documented
+
+**Done:**
+- New `tools/render_cv_docx.py`: renders the CV-markdown dialect (same as
+  `render_cv_pdf.py`) to a native Word `.docx`, for recruiters/agencies that ask
+  for Word rather than PDF. Name/heading face defaults to the portable Helvetica
+  Neue; `CV_DISPLAY_FONT_NAME` opts into a display face (a `.docx` renders on the
+  recipient's machine, so a custom font would otherwise just fall back).
+- New `tools/tracker/delete_row.py`: safe single-row delete by `--link` (or
+  `--row`/`--company`), `--dry-run` first. Sole sanctioned use is removing an
+  accidental DUPLICATE; the tracker otherwise never deletes rows.
+- Filled an agency "profile summary" form on the recruiter's OWN template with
+  the table preserved (answers dropped into the existing cells, no rebuild).
+- Both new tools committed to `master`.
+
+**Gotchas learned (documented so we don't re-hit):**
+- `textutil -convert docx` SILENTLY FLATTENS Word tables into paragraphs. To
+  convert a legacy `.doc` → `.docx` with tables intact, drive Microsoft Word via
+  AppleScript (`osascript`: open + `save as … file format format document`);
+  `textutil -convert html` also preserves tables (fallback). Then fill cells with
+  python-docx.
+- python-docx table `tblPr` has a REQUIRED child order (CT_TblPr): `tblBorders`
+  must precede `tblLook` — appending it last yields a file Word refuses to open.
+  Insert before the first of shd/tblLayout/tblCellMar/tblLook.
+- A recruiter-sourced role may already be logged under the AGENCY name while you
+  log it under the CLIENT name, with different links — this defeats BOTH link and
+  company dedup and creates a duplicate. Search agency + client + role title
+  before logging; merge with `set_fields.py` onto the keeper, then `delete_row.py`
+  the surplus.
+
+**Memory updated:** em-dash ban now covers ALL output (chat prose + email drafts,
+not just rendered CV/letter); the cross-reference memory gained the
+agency-vs-client dedup trap.
+
+**In progress:** none.
+**Blocked:** none.
+**Next:** none pending on tooling.
+**Retro / system-health:** the `.doc`→`.docx` table loss cost a couple of rebuild
+rounds before the Word/AppleScript route was found — now documented. A duplicate
+tracker row slipped past dedup because agency ≠ client naming; `delete_row.py`
+plus the search-both-names rule closes that loop.
+
+---
+
 ## 2026-07-04 — live SuccessFactors/SPA autofill shipped; scraping + onboarding hardened; merged to master
 
 **Done:**
