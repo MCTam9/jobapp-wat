@@ -181,6 +181,17 @@ def parse(md):
     return "\n".join(out)
 
 
+def _page_count(pdf_path):
+    """Rendered PDF page count via macOS Spotlight metadata (no third-party dep);
+    None if it can't be determined. Used to warn when a CV spills past one page."""
+    try:
+        out = subprocess.run(["mdls", "-name", "kMDItemNumberOfPages", "-raw", pdf_path],
+                             capture_output=True, text=True, timeout=10).stdout.strip()
+        return int(out) if out.isdigit() else None
+    except Exception:
+        return None
+
+
 def render(md_path, pdf_path):
     with open(md_path, "r", encoding="utf-8") as f:
         body = parse(f.read())
@@ -211,7 +222,12 @@ def main(argv):
     for md in args:
         pdf = out if out else os.path.splitext(md)[0] + ".pdf"
         render(md, pdf)
-        print(f"rendered  {md}  ->  {pdf}")
+        pages = _page_count(pdf)
+        if pages and pages > 1:
+            print(f"rendered  {md}  ->  {pdf}   ⚠ {pages} PAGES — a CV must be ONE "
+                  f"page; trim content (bullets/profile/education sub-lines).")
+        else:
+            print(f"rendered  {md}  ->  {pdf}")
     return 0
 
 
