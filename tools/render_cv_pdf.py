@@ -182,12 +182,25 @@ def parse(md):
 
 
 def _page_count(pdf_path):
-    """Rendered PDF page count via macOS Spotlight metadata (no third-party dep);
-    None if it can't be determined. Used to warn when a CV spills past one page."""
+    """Rendered PDF page count by reading the PDF directly (pypdf); None if it can't
+    be determined. Used to warn when a CV spills past one page.
+
+    NB: do NOT use macOS Spotlight (`mdls kMDItemNumberOfPages`) here — its metadata
+    lags file writes, so re-rendering the same path returns the *previous* render's
+    page count and silently misses genuine overflows.
+    """
     try:
-        out = subprocess.run(["mdls", "-name", "kMDItemNumberOfPages", "-raw", pdf_path],
-                             capture_output=True, text=True, timeout=10).stdout.strip()
-        return int(out) if out.isdigit() else None
+        from pypdf import PdfReader
+        return len(PdfReader(pdf_path).pages)
+    except Exception:
+        pass
+    # Fallback with no third-party dep: count page objects in the raw PDF, being
+    # careful not to match the /Pages tree node (its "Page" is followed by "s").
+    try:
+        with open(pdf_path, "rb") as f:
+            data = f.read()
+        n = len(re.findall(rb"/Type\s*/Page(?![sX])", data))
+        return n or None
     except Exception:
         return None
 
