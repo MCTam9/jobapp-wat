@@ -6,13 +6,21 @@ Same engine as render_cv_pdf.py (system Chrome + system HelveticaNeue), but a le
 layout: roomier leading, a contact letterhead, a small recipient/date block, and
 left-aligned prose paragraphs with **bold** lead-ins.
 
-Markdown format expected (the NAME closes the letter; no header letterhead):
-    Recipient line(s) / Company / Date
+Markdown format expected (CANONICAL: contact lives in the TOP letterhead; the
+sign-off is the NAME only):
+    # NAME              <- top letterhead, rendered in Color Basic
+    contact line(s)     <- email / phone, below the name
+    ---
+    Recipient line(s) / Company / City
     Dear ...,
     <one paragraph per line, blank line between>
     Yours sincerely,
-    NAME            <- rendered in Color Basic
-    contact line    <- below the name
+    NAME                <- sign-off name (contact NOT repeated here)
+
+Contact appears ONCE. If a markdown still carries contact lines below the sign-off
+AND a top letterhead, the renderer suppresses the duplicated bottom lines so the
+letter can't gain a phantom extra block (a past cause of 2-page overflow). A letter
+that overflows one page prints a ⚠ warning (mirrors render_cv_pdf.py).
 
 Usage:
     python tools/render_letter_pdf.py output/CoverLetter_Example_Computational.md
@@ -70,6 +78,14 @@ def parse(md):
     lines = md.splitlines()
     out = []
     i, n = 0, len(lines)
+    # Contact strings seen in the top letterhead, so we can suppress a duplicate
+    # copy under the sign-off (which would otherwise render an extra block and can
+    # push the letter onto a 2nd page).
+    letterhead_contacts: set[str] = set()
+
+    def _norm(s: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", s.lower())
+
     while i < n and not lines[i].strip():
         i += 1
     # top letterhead: name (Color Basic) + contact lines until the '---' divider
@@ -79,6 +95,10 @@ def parse(md):
         while i < n and lines[i].strip() != "---":
             if lines[i].strip():
                 out.append(f'<div class="contact">{inline(lines[i].strip())}</div>')
+                # Split "London / email / phone" into tokens for per-line dedup below.
+                for tok in re.split(r"\s*/\s*", lines[i].strip()):
+                    if _norm(tok):
+                        letterhead_contacts.add(_norm(tok))
             i += 1
         if i < n and lines[i].strip() == "---":
             out.append('<hr class="rule">')
@@ -103,13 +123,34 @@ def parse(md):
             out.append(f'<p class="signoff">{inline(para)}</p>')
             if k + 1 < len(body):
                 out.append(f'<div class="sig-name">{inline(body[k + 1])}</div>')
-            # every line after the name is its own contact line (email, phone, ...)
+            # Lines after the name are contact lines — but only render those NOT
+            # already shown in the top letterhead (canonical is name-only here).
             for contact in body[k + 2:]:
+                if _norm(contact) in letterhead_contacts:
+                    continue
                 out.append(f'<div class="sig-contact">{inline(contact)}</div>')
             break
         out.append(f"<p>{inline(para)}</p>")
         k += 1
     return "\n".join(out)
+
+
+def _page_count(pdf_path):
+    """Rendered PDF page count (pypdf, with a raw-parse fallback); None if unknown.
+    Used to warn when a cover letter spills past one page. Same approach as
+    render_cv_pdf.py — do NOT use Spotlight metadata (it lags file writes)."""
+    try:
+        from pypdf import PdfReader
+        return len(PdfReader(pdf_path).pages)
+    except Exception:
+        pass
+    try:
+        with open(pdf_path, "rb") as f:
+            data = f.read()
+        n = len(re.findall(rb"/Type\s*/Page(?![sX])", data))
+        return n or None
+    except Exception:
+        return None
 
 
 def render(md_path, pdf_path):
@@ -135,7 +176,12 @@ def main(argv):
     for md in argv:
         pdf = os.path.splitext(md)[0] + ".pdf"
         render(md, pdf)
-        print(f"rendered  {md}  ->  {pdf}")
+        pages = _page_count(pdf)
+        if pages and pages > 1:
+            print(f"rendered  {md}  ->  {pdf}   ⚠ {pages} PAGES — a cover letter must "
+                  f"be ONE page; tighten paragraphs or remove a duplicated contact block.")
+        else:
+            print(f"rendered  {md}  ->  {pdf}")
     return 0
 
 
