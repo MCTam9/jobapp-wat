@@ -38,7 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _browser import (_select_driver, click_add_section, dismiss_cookies,  # noqa: E402
-                      open_apply_browser, polite_delay, settle)
+                      open_apply_browser, polite_delay, settle, use_apply_driver)
 from apply.form_extract_fields import _parse_add_sections  # noqa: E402
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -425,7 +425,8 @@ def main() -> int:
     ap.add_argument("--profile-id", default=None, help="AdsPower profile id override")
     ap.add_argument("--hold", type=float, default=0,
                     help="seconds to keep the window open after filling so you can review + "
-                         "submit (needed on the proxy driver, which else closes on exit)")
+                         "submit (needed on the own/proxy drivers, which launch their own "
+                         "window and else close it on exit; run this tool in the background)")
     ap.add_argument("--add-section", action="append", default=[], metavar="HINT=N",
                     help="before filling, click the 'Add another <HINT>' control N times "
                          "to recreate repeated entries (e.g. education=1 work=3). Must "
@@ -454,11 +455,14 @@ def main() -> int:
         print("\n  dry-run: nothing filled.", flush=True)
         return 0
 
+    # Apply on the OWN driver (real Chrome, home IP, no proxy) by default, independent
+    # of scraping's JOBAPP_BROWSER_DRIVER. An explicit --profile-id still means AdsPower.
+    use_apply_driver(args.profile_id)
     if _select_driver(args.profile_id) == "direct":
-        print("  error: no apply browser configured. Either set "
-              "JOBAPP_BROWSER_DRIVER=proxy and run login_session.py (recommended), "
-              "or provide --profile-id / ADSPOWER_JOBAPP_PROFILE_ID. A visible "
-              "window is needed so you can verify and submit.", file=sys.stderr)
+        print("  error: no apply browser configured. Set JOBAPP_APPLY_DRIVER=own "
+              "(default) and run login_session.py --portal <name> first, or provide "
+              "--profile-id / ADSPOWER_JOBAPP_PROFILE_ID. A visible window is needed "
+              "so you can verify and submit.", file=sys.stderr)
         return 2
 
     url = form_map.get("url", "")

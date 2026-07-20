@@ -30,7 +30,7 @@ from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _browser import (_ADD_SECTION_RE, _SUBMIT_LIKE_RE, click_add_section,  # noqa: E402
-                      dismiss_cookies, open_apply_browser, settle)
+                      dismiss_cookies, open_apply_browser, settle, use_apply_driver)
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _DEFAULT_MAP = _REPO_ROOT / "config" / "form_field_map.yaml"
@@ -414,6 +414,10 @@ def main() -> int:
                     help="diagnostic: open the page, print every 'Add another …' "
                          "candidate button text, and exit (use to pick --add-section hints)")
     args = ap.parse_args()
+
+    # Apply on the OWN driver (real Chrome, home IP, no proxy) by default, independent
+    # of scraping's JOBAPP_BROWSER_DRIVER. Harmless on the offline --html-file path.
+    use_apply_driver(args.profile_id)
 
     if args.list_add_buttons:
         if not args.url:

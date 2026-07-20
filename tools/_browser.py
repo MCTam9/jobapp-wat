@@ -19,7 +19,16 @@ explicit `profile_id` is passed:
      NO logged-in session, so it works for guest job search, not the apply flow.
      Set JOBAPP_HEADFUL=1 to run headful if a board challenges the headless UA.
 
-  3. Direct Playwright  (driver "direct"; auto-selected when nothing else is
+  3. Own browser  (driver "own"): real Chrome (channel="chrome") on the user's
+     OWN home IP, NO proxy, bound to a persistent per-portal profile. This is the
+     APPLY path. Applying is authenticated + tied to the real identity, so a real
+     applicant uses their own network — and this removes reCAPTCHA/Turnstile's #1
+     spam signal ("using a VPN or proxy"), which flags the proxy path at SUBMIT
+     even with a perfectly human-typed fill. Presents a genuine fingerprint (no
+     UA/tz spoof). Keep the profile DEDICATED (.sessions/<portal>) so the everyday
+     Chrome identity stays isolated from automation.
+
+  4. Direct Playwright  (driver "direct"; auto-selected when nothing else is
      configured): a plain headless Chromium, no proxy. Fine for offline fixture
      capture / testing, NOT for live LinkedIn/Indeed (they block datacenter IPs).
 
@@ -169,6 +178,37 @@ def _context_kwargs() -> dict:
     )
 
 
+def _own_context_kwargs() -> dict:
+    """Context options for the OWN driver (real Chrome, home IP, apply flow). We
+    deliberately spoof NOTHING here: a genuine Chrome on the real IP should present
+    its real user-agent, locale, timezone and window size. Overriding any of them
+    would re-introduce the very fingerprint inconsistency the proxy path has to
+    fight (e.g. a forced Mac UA on a non-Mac, or en-GB on a differently-localed
+    machine). `no_viewport` lets the real OS window size through instead of
+    Playwright's 1280x720 emulation."""
+    return dict(no_viewport=True, java_script_enabled=True)
+
+
+def _launch_persistent(pw, profile_dir: str, *, headless: bool, proxy: dict | None,
+                       args: list, use_chrome: bool, kwargs: dict):
+    """launch_persistent_context, preferring the REAL Chrome binary
+    (channel='chrome') when `use_chrome` so the fingerprint is a genuine Chrome, not
+    bundled Chromium. Falls back to Chromium if the Chrome channel isn't installed."""
+    if use_chrome:
+        try:
+            return pw.chromium.launch_persistent_context(
+                profile_dir, headless=headless, proxy=proxy, args=args,
+                channel="chrome", **kwargs,
+            )
+        except Exception as e:  # Chrome not installed / channel unavailable
+            print(f"  _browser: real Chrome (channel=chrome) unavailable "
+                  f"({str(e).splitlines()[0]}); falling back to bundled Chromium.",
+                  flush=True)
+    return pw.chromium.launch_persistent_context(
+        profile_dir, headless=headless, proxy=proxy, args=args, **kwargs,
+    )
+
+
 def _install_asset_blocking(context) -> None:
     """Abort image/media/font requests to save residential-proxy bandwidth.
     Opt-out with JOBAPP_BLOCK_ASSETS=0 (e.g. if a board lazy-renders text via a
@@ -249,6 +289,56 @@ def _open_proxy(headless: bool) -> Iterator[Page]:
                     pass
 
 
+@contextmanager
+def _open_own(headless: bool) -> Iterator[Page]:
+    """Real Chrome on the user's OWN home IP — NO proxy. This is the apply-flow
+    path: applying is authenticated + tied to the real identity, so a genuine
+    applicant uses their own network. Crucially it removes reCAPTCHA/Turnstile's
+    #1 spam signal ("using a VPN or proxy"), which flags the residential-proxy path
+    at submit time even with a perfectly human-typed fill.
+
+    Uses a PERSISTENT profile dir (JOBAPP_BROWSER_PROFILE_DIR) so per-portal logins
+    + cookies survive across runs, and the REAL Chrome binary (channel='chrome') for
+    a genuine fingerprint. Headful by default (a visible window is needed so the
+    human verifies + submits); JOBAPP_HEADFUL is not required here. To keep the
+    daily browsing identity isolated, point the profile at a DEDICATED apply dir
+    (.sessions/<portal>), never the user's everyday Chrome profile."""
+    pw_factory, undetected = _sync_playwright_factory()
+    launch_headless = headless and not _env_flag("JOBAPP_HEADFUL")
+    args = [] if undetected else ["--disable-blink-features=AutomationControlled"]
+    profile_dir = (os.environ.get("JOBAPP_BROWSER_PROFILE_DIR") or "").strip()
+
+    with pw_factory() as pw:
+        browser = None
+        if profile_dir:
+            Path(profile_dir).mkdir(parents=True, exist_ok=True)
+            context = _launch_persistent(
+                pw, profile_dir, headless=launch_headless, proxy=None, args=args,
+                use_chrome=True, kwargs=_own_context_kwargs(),
+            )
+        else:
+            # No persistence requested — still real Chrome, no proxy.
+            try:
+                browser = pw.chromium.launch(headless=launch_headless, args=args, channel="chrome")
+            except Exception:
+                browser = pw.chromium.launch(headless=launch_headless, args=args)
+            context = browser.new_context(**_own_context_kwargs())
+        if not undetected:
+            context.add_init_script(_STEALTH_JS)
+        _install_asset_blocking(context)
+        page = context.pages[0] if context.pages else context.new_page()
+        try:
+            yield page
+        finally:
+            for closer in (context.close, (browser.close if browser else None)):
+                if closer is None:
+                    continue
+                try:
+                    closer()
+                except Exception:
+                    pass
+
+
 def _adspower_start_profile(profile_id: str, api_key: str, api_base: str) -> str:
     """Launch the AdsPower profile and return its CDP websocket URL. Idempotent:
     if already running, AdsPower returns the existing CDP URL."""
@@ -301,7 +391,7 @@ def _select_driver(profile_id: str | None) -> str:
     if profile_id:
         return "adspower"
     driver = (os.environ.get("JOBAPP_BROWSER_DRIVER") or "").strip().lower()
-    if driver in ("adspower", "proxy", "direct"):
+    if driver in ("adspower", "proxy", "direct", "own"):
         return driver
     return "adspower" if os.environ.get("ADSPOWER_JOBAPP_PROFILE_ID") else "direct"
 
@@ -330,6 +420,11 @@ def open_browser(*, headless: bool = True, profile_id: str | None = None) -> Ite
             yield page
         return
 
+    if driver == "own":
+        with _open_own(headless) as page:
+            yield page
+        return
+
     # driver == "direct": plain headless Chromium, no proxy (offline/testing).
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=headless)
@@ -345,6 +440,28 @@ def open_browser(*, headless: bool = True, profile_id: str | None = None) -> Ite
             browser.close()
 
 
+def apply_driver_default() -> str:
+    """The browser driver the APPLY tools use, kept INDEPENDENT of scraping's global
+    `JOBAPP_BROWSER_DRIVER` (which stays on `proxy` for datacenter-IP evasion). Apply
+    defaults to `own` — real Chrome on the home IP, no proxy — because the proxy IP is
+    reCAPTCHA/Turnstile's #1 spam signal at submit. Override with `JOBAPP_APPLY_DRIVER`
+    (own|proxy|adspower)."""
+    return (os.environ.get("JOBAPP_APPLY_DRIVER") or "own").strip().lower()
+
+
+def use_apply_driver(profile_id: str | None = None) -> str:
+    """Force THIS process onto the apply driver (see `apply_driver_default`) unless an
+    explicit AdsPower `profile_id` is in play (which always means adspower). Sets
+    `JOBAPP_BROWSER_DRIVER` for the current process only, so scraping's global setting
+    is untouched. Call at the top of an apply tool's main() before opening a browser.
+    Returns the resolved driver."""
+    if profile_id:
+        return "adspower"
+    driver = apply_driver_default()
+    os.environ["JOBAPP_BROWSER_DRIVER"] = driver
+    return driver
+
+
 @contextmanager
 def open_apply_browser(*, profile_id: str | None = None) -> Iterator[Page]:
     """Headful browser for the APPLY flow, which needs a persisted, logged-in
@@ -353,14 +470,18 @@ def open_apply_browser(*, profile_id: str | None = None) -> Iterator[Page]:
     - AdsPower when a profile id is set (explicit `profile_id`, or
       JOBAPP_BROWSER_DRIVER=adspower with ADSPOWER_JOBAPP_PROFILE_ID) — the
       original behaviour, preserved.
-    - Otherwise the proxy driver bound to the persistent apply-session profile
-      (JOBAPP_APPLY_PROFILE_DIR or JOBAPP_BROWSER_PROFILE_DIR, default
-      .sessions/linkedin). Create/refresh that session with
-      `python tools/scraping/login_session.py` before applying.
+    - The `own` driver (default for apply): real Chrome on the home IP, NO proxy,
+      bound to the persistent per-portal apply profile. Removes reCAPTCHA's
+      "VPN/proxy" flag at submit. This is the recommended path.
+    - The `proxy` driver: the residential-proxy Chromium bound to the same
+      persistent apply profile (legacy; the proxy IP is what gets flagged at
+      submit — use `own` instead unless you specifically need the proxy).
+    Create/refresh the session with `python tools/scraping/login_session.py`
+    (JOBAPP_APPLY_PROFILE_DIR or JOBAPP_BROWSER_PROFILE_DIR, default .sessions/linkedin).
 
     Always headful — a visible window is required so the user verifies and submits.
     """
-    if _select_driver(profile_id) == "proxy":
+    if _select_driver(profile_id) in ("proxy", "own"):
         prof = (os.environ.get("JOBAPP_APPLY_PROFILE_DIR")
                 or os.environ.get("JOBAPP_BROWSER_PROFILE_DIR")
                 or str(_DEFAULT_APPLY_PROFILE))
@@ -412,25 +533,40 @@ def apply_profile_dir(portal: str | None = None, slug: str | None = None) -> Pat
 
 
 @contextmanager
-def launch_apply_session(*, profile_dir: str, cdp_port: int = _DEFAULT_CDP_PORT) -> Iterator[Page]:
-    """Launch the headful apply browser bound to the residential proxy + a
-    PERSISTENT per-portal profile, exposing a CDP endpoint on `cdp_port` so the
-    live fill tool can attach to THIS SAME process. The human logs in and
-    navigates in this window; it stays open until the caller exits. Assets are NOT
-    blocked (the human needs the real UI). Never submits — it just opens a window."""
-    proxy = resolve_proxy()
-    if not proxy:
-        raise RuntimeError(
-            "apply session needs a proxy: set JOBAPP_PROXY='host:port:user:pass' in .env."
-        )
+def launch_apply_session(*, profile_dir: str, cdp_port: int = _DEFAULT_CDP_PORT,
+                         use_proxy: bool = False) -> Iterator[Page]:
+    """Launch the headful apply browser + a PERSISTENT per-portal profile, exposing
+    a CDP endpoint on `cdp_port` so the live fill tool can attach to THIS SAME
+    process. The human logs in and navigates in this window; it stays open until the
+    caller exits. Assets are NOT blocked (the human needs the real UI). Never
+    submits — it just opens a window.
+
+    Default (`use_proxy=False`): the OWN path — real Chrome on the home IP, NO proxy.
+    This is what clears reCAPTCHA/Turnstile at submit (the proxy IP is their #1 spam
+    signal). Point `profile_dir` at a DEDICATED .sessions/<portal> dir so the user's
+    everyday Chrome identity stays isolated from automation.
+
+    `use_proxy=True`: legacy residential-proxy path (bundled Chromium bound to
+    JOBAPP_PROXY). The proxy is what gets flagged at submit — kept only as a fallback."""
+    proxy = None
+    if use_proxy:
+        proxy = resolve_proxy()
+        if not proxy:
+            raise RuntimeError(
+                "apply session with --proxy needs JOBAPP_PROXY='host:port:user:pass' in .env."
+            )
     pw_factory, undetected = _sync_playwright_factory()
     args = [f"--remote-debugging-port={int(cdp_port)}"]
     if not undetected:
         args.append("--disable-blink-features=AutomationControlled")
     Path(profile_dir).mkdir(parents=True, exist_ok=True)
+    # OWN path: real Chrome + genuine fingerprint (no UA/tz spoof). Proxy path keeps
+    # the consistent-spoof Mac fingerprint bundled Chromium needs to look plausible.
+    ctx_kwargs = _context_kwargs() if use_proxy else _own_context_kwargs()
     with pw_factory() as pw:
-        context = pw.chromium.launch_persistent_context(
-            profile_dir, headless=False, proxy=proxy, args=args, **_context_kwargs(),
+        context = _launch_persistent(
+            pw, profile_dir, headless=False, proxy=proxy, args=args,
+            use_chrome=not use_proxy, kwargs=ctx_kwargs,
         )
         if not undetected:
             context.add_init_script(_STEALTH_JS)
