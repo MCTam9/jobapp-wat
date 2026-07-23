@@ -62,6 +62,7 @@ def _guard_no_nav(page, before_url: str, action: str) -> None:
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _DEFAULT_APP_ANSWERS = _REPO_ROOT / "profile" / "application_answers.json"
 _DEFAULT_MASTER = _REPO_ROOT / "profile" / "master_profile.json"
+_DEFAULT_FIELD_MAP = _REPO_ROOT / "config" / "form_field_map.yaml"
 
 # The ONLY actions the executor will perform. Anything else aborts the run.
 # select_combobox opens a custom dropdown and clicks a matching role="option" item
@@ -74,62 +75,91 @@ ALLOWED_ACTIONS = {"fill", "select_option", "check", "set_input_files", "select_
 # --------------------------------------------------------------------------- #
 # Pure helpers (offline-testable)
 # --------------------------------------------------------------------------- #
-def flatten_answers(app: dict, master: dict) -> dict:
-    """Flatten the nested stores into canonical_key -> value. Only non-empty
-    values are set, so a blank in application_answers.json never overrides a
-    master fallback (and is later skipped, never fabricated)."""
+# Declarative canonical_key <- dotted-path map. Roots: `master` (master_profile.json)
+# and `app` (application_answers.json). ORDER IS PRECEDENCE: a later non-empty value
+# overrides an earlier one (so master fallbacks come first, app values override).
+# Adding a new field is now a one-line entry here, OR an `answer_paths:` entry in
+# config/form_field_map.yaml (loaded below) — no edit to the function body.
+_ANSWER_PATHS: list[tuple[str, str]] = [
+    ("full_name", "master.name"),
+    ("email", "master.contact.email"),
+    ("phone", "master.contact.phone"),
+    ("first_name", "app.identity.first_name"),
+    ("last_name", "app.identity.last_name"),
+    ("full_name", "app.identity.full_name"),
+    # legal_name is deliberately distinct from full_name (legal docs omit "Vincent");
+    # full_name is the fallback, legal_name overrides it when present.
+    ("legal_name", "app.identity.full_name"),
+    ("legal_name", "app.identity.legal_name"),
+    ("preferred_name", "app.identity.preferred_name"),
+    ("email", "app.contact.email"),
+    ("phone", "app.contact.phone"),
+    ("address_line1", "app.address.line1"),
+    ("city", "app.address.city"),
+    ("postcode", "app.address.postcode"),
+    ("country", "app.address.country"),
+    ("linkedin_url", "app.links.linkedin_url"),
+    ("portfolio_url", "app.links.portfolio_url"),
+    ("github_url", "app.links.github_url"),
+    ("requires_sponsorship", "app.work_logistics.requires_sponsorship"),
+    ("work_authorisation", "app.work_logistics.work_authorisation_text"),
+    ("notice_period", "app.work_logistics.notice_period"),
+    ("salary_expectation", "app.work_logistics.salary_expectation"),
+    ("available_start_date", "app.work_logistics.available_start_date"),
+    ("willing_to_relocate", "app.work_logistics.willing_to_relocate"),
+    ("referral_source", "app.referral.how_did_you_hear"),
+    ("how_did_you_hear", "app.referral.how_did_you_hear"),
+    ("gender", "app.eeo_defaults.gender"),
+    ("ethnicity", "app.eeo_defaults.ethnicity"),
+    ("disability_status", "app.eeo_defaults.disability_status"),
+    ("veteran_status", "app.eeo_defaults.veteran_status"),
+]
+
+
+def _dig(root: dict, dotted: str):
+    """Resolve a dotted path into a nested dict; '' if any hop is missing."""
+    cur = root
+    for part in dotted.split("."):
+        if not isinstance(cur, dict):
+            return ""
+        cur = cur.get(part)
+        if cur is None:
+            return ""
+    return cur if isinstance(cur, str) else ("" if cur is None else str(cur))
+
+
+def _extra_answer_paths(map_path: Path) -> list[tuple[str, str]]:
+    """Optional `answer_paths:` extension from config/form_field_map.yaml — a list of
+    `{key: <canonical_key>, path: <root.dotted.path>}` (or `{<key>: <path>}`) so a new
+    field can be wired in pure config. Best-effort: missing file/section -> []."""
+    try:
+        import yaml
+        data = yaml.safe_load(map_path.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return []
+    out: list[tuple[str, str]] = []
+    for row in (data.get("answer_paths") or []):
+        if isinstance(row, dict) and "key" in row and "path" in row:
+            out.append((str(row["key"]), str(row["path"])))
+        elif isinstance(row, dict):
+            for k, v in row.items():
+                out.append((str(k), str(v)))
+    return out
+
+
+def flatten_answers(app: dict, master: dict, *, map_path: Path | None = None) -> dict:
+    """Flatten the nested stores into canonical_key -> value, driven by the
+    declarative `_ANSWER_PATHS` table (plus any `answer_paths:` config extension).
+    Only non-empty values are set, so a blank in application_answers.json never
+    overrides a master fallback (and is later skipped, never fabricated)."""
+    roots = {"app": app or {}, "master": master or {}}
+    paths = _ANSWER_PATHS + _extra_answer_paths(map_path or _DEFAULT_FIELD_MAP)
     vals: dict[str, str] = {}
-
-    def put(key, value):
-        if value:
-            vals[key] = value
-
-    # master fallbacks first
-    put("full_name", master.get("name", ""))
-    mc = master.get("contact", {}) or {}
-    put("email", mc.get("email", ""))
-    put("phone", mc.get("phone", ""))
-
-    ident = app.get("identity", {}) or {}
-    put("first_name", ident.get("first_name", ""))
-    put("last_name", ident.get("last_name", ""))
-    put("full_name", ident.get("full_name", ""))
-    # legal_name is deliberately distinct from full_name (legal docs omit "Vincent").
-    put("legal_name", ident.get("legal_name", "") or ident.get("full_name", ""))
-    put("preferred_name", ident.get("preferred_name", ""))
-
-    contact = app.get("contact", {}) or {}
-    put("email", contact.get("email", ""))
-    put("phone", contact.get("phone", ""))
-
-    addr = app.get("address", {}) or {}
-    put("address_line1", addr.get("line1", ""))
-    put("city", addr.get("city", ""))
-    put("postcode", addr.get("postcode", ""))
-    put("country", addr.get("country", ""))
-
-    links = app.get("links", {}) or {}
-    put("linkedin_url", links.get("linkedin_url", ""))
-    put("portfolio_url", links.get("portfolio_url", ""))
-    put("github_url", links.get("github_url", ""))
-
-    wl = app.get("work_logistics", {}) or {}
-    put("requires_sponsorship", wl.get("requires_sponsorship", ""))
-    put("work_authorisation", wl.get("work_authorisation_text", ""))
-    put("notice_period", wl.get("notice_period", ""))
-    put("salary_expectation", wl.get("salary_expectation", ""))
-    put("available_start_date", wl.get("available_start_date", ""))
-    put("willing_to_relocate", wl.get("willing_to_relocate", ""))
-
-    ref = app.get("referral", {}) or {}
-    put("referral_source", ref.get("how_did_you_hear", ""))
-    put("how_did_you_hear", ref.get("how_did_you_hear", ""))
-
-    eeo = app.get("eeo_defaults", {}) or {}
-    put("gender", eeo.get("gender", ""))
-    put("ethnicity", eeo.get("ethnicity", ""))
-    put("disability_status", eeo.get("disability_status", ""))
-    put("veteran_status", eeo.get("veteran_status", ""))
+    for key, dotted in paths:
+        root_name, _, rest = dotted.partition(".")
+        v = _dig(roots.get(root_name, {}), rest)
+        if v:
+            vals[key] = v
     return vals
 
 
@@ -169,7 +199,9 @@ def resolve_fills(form_map: dict, answers: dict, app_answers: dict, master: dict
 
     for f in form_map.get("fields", []):
         sel, ftype, key = f.get("selector", ""), f.get("type"), f.get("canonical_key")
-        ft_ans = free_text.get(sel, "")
+        # Answer keyed by selector OR by field label — so an answers file authored for
+        # the live path (label-keyed) also resolves here, and vice-versa (no footgun).
+        ft_ans = free_text.get(sel, "") or free_text.get(f.get("label", ""), "")
 
         # Agent-authored answer for THIS field, by selector. Covers free-text
         # textareas AND unique dropdown questions (e.g. "pick the best capability"),

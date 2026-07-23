@@ -251,7 +251,9 @@ def build_plan(descriptors: list[dict], answers: dict, app_answers: dict, master
         # Agent-authored free-text answer for THIS field, keyed by its LABEL (the
         # live fid is ephemeral, so we key by the stable human question). Covers
         # free-text textareas AND unique dropdown questions with no canonical key.
-        ft_ans = free_text.get(label, "") or free_text.get(d.get("label", ""), "")
+        # Also accept a selector key so a two-pass answers file resolves here too.
+        ft_ans = (free_text.get(label, "") or free_text.get(d.get("label", ""), "")
+                  or free_text.get(d.get("selector", ""), ""))
 
         # Radios (native OR custom): select by VISIBLE option text. Ashby/SF radios
         # carry uuid `value` attributes, so value-attr matching fails — we match the
@@ -542,6 +544,28 @@ def detect_site_adapter(page, adapters: dict) -> tuple[str | None, dict]:
     return detect_adapter(combined, page.url, adapters)
 
 
+def _override_scaffold(unmatched: list[dict], adapter_key: str | None) -> str:
+    """Turn each `unmatched[]` field into a ready-to-paste `field_overrides:` line so
+    the self-improvement loop is a fill-in-the-key, not a hand-transcription. The
+    human replaces <FILL_canonical_key> with the right key (see form_field_map.yaml).
+    Emitting a scaffold — not applying it — keeps this WAT-legal (config, not code)."""
+    if not unmatched:
+        return ""
+    tgt = adapter_key or "<your_adapter>"
+    lines = [f"# Paste under adapters.{tgt}.field_overrides in config/site_adapters.yaml,",
+             "# replacing <FILL_canonical_key> with the right key (see form_field_map.yaml):",
+             "field_overrides:"]
+    for u in unmatched:
+        label = str(u.get("label", "")).strip()
+        name = (u.get("attrs", {}) or {}).get("name", "")
+        # A conservative substring hint from the label's first few words (lower-cased).
+        hint = " ".join(re.sub(r"[^a-z0-9 ]", "", label.lower()).split()[:4]).strip()
+        hint = hint or re.sub(r"[^a-z0-9]", "", str(name).lower())[:20]
+        lines.append(f"  # {label[:60]} (role={u.get('role', '')}, name={str(name)[:24]})")
+        lines.append(f"  # <FILL_canonical_key>: ['{hint}']")
+    return "\n".join(lines)
+
+
 def _print_plan(plan: dict, *, show_values: bool = False) -> None:
     print(f"\n  PLAN: {len(plan['actions'])} field(s) to fill, "
           f"{len(plan['skipped'])} skipped, {len(plan['unmatched'])} unmatched\n", flush=True)
@@ -637,6 +661,7 @@ def main() -> int:
 
         next_hints = detect_next_step(page, adapter)
 
+    scaffold = _override_scaffold(plan["unmatched"], args.portal)
     report = {
         "url": page.url,
         "ats": ats or "generic",
@@ -645,12 +670,16 @@ def main() -> int:
         "failed": result["failed"],
         "skipped": plan["skipped"],
         "unmatched": plan["unmatched"],
+        "field_overrides_scaffold": scaffold,
         "next_step_hints": next_hints,
         "dry_run": bool(args.dry_run),
     }
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"\n  report → {args.report}", flush=True)
+    if scaffold:
+        print("\n  UNMATCHED fields — paste-ready adapter fix:\n", flush=True)
+        print("\n".join("    " + ln for ln in scaffold.splitlines()), flush=True)
 
     if args.dry_run:
         print("  dry-run: nothing filled.", flush=True)

@@ -47,3 +47,75 @@ adapters:
     wizard:
       next_hints: ['next', 'continue', 'save and continue', 'save and next']
       step_indicator_selector: '.wizardStep.active, [aria-current="step"]'
+
+  # --- STUBS (best-effort starting points; refine from each run's unmatched[] ) ---
+  # These three ATSs are detected by detect_ats but were previously unconfigured, so
+  # they fell back to the generic path. The selectors below are reasonable defaults
+  # for each platform's known markup; treat any `unmatched`/`no_option_match` as the
+  # cue to tighten a selector or add a field_override here (no code change needed).
+
+  workday:
+    match:
+      html_markers: ['workday', 'myworkday', 'data-automation-id', 'wd-popup']
+      host_patterns: ['*.myworkdayjobs.com', '*.myworkdaysite.com', '*.wd*.myworkdayjobs.com']
+    waits: ['[data-automation-id="jobApplyFlow"]', 'form', '[data-automation-id]']
+    shadow_hosts: []
+    combobox:
+      open_selector:   'button[aria-haspopup="listbox"], [data-automation-id="selectinput"], button[aria-expanded]'
+      input_selector:  'input[data-automation-id], input[aria-autocomplete="list"]'
+      option_selector: '[data-automation-id="promptOption"], li[role="option"], [role="option"]'
+      types_to_filter: true
+    field_overrides:
+      first_name: ['first.?name', 'legalname.*first', 'given.?name']
+      last_name: ['last.?name', 'legalname.*last', 'family.?name', 'surname']
+      email: ['e-?mail']
+      phone: ['phone', 'device number', 'mobile']
+      address_line1: ['address.?line.?1', 'addressline1']
+      city: ['city']
+      postcode: ['postal.?code', 'post.?code', 'zip']
+      country: ['country', 'country.?region']
+      requires_sponsorship: ['sponsorship', 'visa', 'work permit']
+    wizard:
+      next_hints: ['next', 'save and continue', 'continue', 'submit application review']
+      step_indicator_selector: '[data-automation-id="progressBar"] [aria-current], .active'
+
+  smartrecruiters:
+    match:
+      html_markers: ['smartrecruiters', 'smart-recruiters', 'sr-application']
+      host_patterns: ['*.smartrecruiters.com', 'jobs.smartrecruiters.com']
+    waits: ['form', '.application-form', '[data-test]']
+    shadow_hosts: []
+    combobox:
+      open_selector:   '[role="combobox"], .Select-control, [aria-haspopup="listbox"]'
+      input_selector:  'input[role="combobox"], .Select-input input'
+      option_selector: '[role="option"], .Select-option'
+      types_to_filter: true
+    field_overrides:
+      first_name: ['first.?name', 'given.?name']
+      last_name: ['last.?name', 'surname', 'family.?name']
+      email: ['e-?mail']
+      phone: ['phone', 'mobile']
+    wizard:
+      next_hints: ['next', 'continue', 'submit application', 'review']
+
+  ashby:
+    match:
+      html_markers: ['ashby', 'ashbyhq', '_ashby']
+      host_patterns: ['jobs.ashbyhq.com', '*.ashbyhq.com']
+    waits: ['form', '[class*="ApplicationForm"]', 'input']
+    # Ashby renders some widgets in shadow DOM; open roots are pierced automatically.
+    shadow_hosts: []
+    combobox:
+      open_selector:   '[role="combobox"], [aria-haspopup="listbox"]'
+      input_selector:  'input[role="combobox"], input[aria-autocomplete="list"]'
+      option_selector: '[role="option"]'
+      types_to_filter: true
+    field_overrides:
+      first_name: ['first.?name', 'given.?name']
+      last_name: ['last.?name', 'surname', 'family.?name']
+      email: ['e-?mail']
+      phone: ['phone', 'mobile']
+      linkedin_url: ['linkedin']
+      # Ashby Yes/No segmented controls are handled by select_yesno.py, not here.
+    wizard:
+      next_hints: ['next', 'continue', 'submit application']
