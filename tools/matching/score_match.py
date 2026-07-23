@@ -25,6 +25,9 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _jobio import load_jobs  # noqa: E402  (shared loud loader + title<->position)
+
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Saturation points: how much evidence ≈ a perfect score. Title-only saturates
@@ -34,8 +37,9 @@ _TARGET_WITH_JD = 24
 
 
 def _load_jobs(path: Path) -> list[dict]:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return data.get("jobs", []) if isinstance(data, dict) else data
+    # Shared loud loader: accepts list / {'jobs':[...]} / a single bare job dict, and
+    # mirrors title->position so a --url JD fetch scores instead of collapsing to 0.
+    return load_jobs(path)
 
 
 def score_job(job: dict, profile_kw: list[str]) -> dict:

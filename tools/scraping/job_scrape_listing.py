@@ -22,6 +22,7 @@ from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _browser import goto_resilient, open_browser, polite_delay, settle  # noqa: E402
+from _jobio import dump_jobs, normalize_job  # noqa: E402
 
 # Container selectors in priority order — first non-trivial hit wins.
 JD_SELECTORS = [
@@ -273,13 +274,21 @@ def main() -> int:
         print("  error: --url, --input, or --html-file is required", file=sys.stderr)
         return 2
 
+    # Emit the SAME shape as the batch/search stages: a {'jobs': [...]} envelope with
+    # `position` mirrored from `title` and `source`/`location` present, so a --url
+    # fetch feeds score_match / sheets_upsert_job directly (no remap, no silent drop
+    # from `data.get('jobs', [])`). normalize_job fills the title<->position alias.
+    result.setdefault("source", "Company site")
+    result.setdefault("location", "")
+    result = normalize_job(result)
+
     print(f"  {result.get('title','?')} @ {result.get('company','?')} "
           f"— {len(result.get('description',''))} chars", flush=True)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(result, indent=2), encoding="utf-8")
+        dump_jobs(args.output, [result], envelope=True)
     else:
-        print(json.dumps(result, indent=2)[:1500])
+        print(json.dumps({"jobs": [result]}, indent=2)[:1500])
     return 0
 
 

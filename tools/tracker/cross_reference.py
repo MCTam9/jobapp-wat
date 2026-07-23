@@ -32,6 +32,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _jobio import load_jobs  # noqa: E402
 from _sheets import (DEFAULT_TAB, get_sheets_service,  # noqa: E402
                      read_existing_rows)
 
@@ -124,8 +125,7 @@ def main() -> int:
         print("  error: --sheet-id or $JOB_TRACKER_SHEET_ID is required", file=sys.stderr)
         return 2
 
-    data = json.loads(args.input.read_text(encoding="utf-8"))
-    jobs = data.get("jobs", data) if isinstance(data, dict) else data
+    jobs = load_jobs(args.input)   # loud loader: raises on a bad shape, mirrors aliases
 
     service = get_sheets_service()
     tracker_rows = read_existing_rows(service, args.sheet_id, args.tab)

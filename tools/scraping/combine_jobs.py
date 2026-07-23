@@ -25,15 +25,21 @@ from pathlib import Path
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _jobio import load_jobs  # noqa: E402  (shared loud loader + title<->position)
+
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_CONFIG = _REPO_ROOT / "config" / "search.yaml"
 
 
 def _load_stubs(path: Path) -> list[dict]:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if isinstance(data, dict):
-        return data.get("jobs", [])
-    return data if isinstance(data, list) else []
+    # combine globs many files, so warn-and-skip a mis-shaped one rather than abort
+    # the whole batch (loud, but resilient). Single-input stages let load_jobs raise.
+    try:
+        return load_jobs(path)
+    except ValueError as e:
+        print(f"  warn: {e} — skipping", file=sys.stderr)
+        return []
 
 
 def _age_days(posted: str, today: date) -> int | None:
