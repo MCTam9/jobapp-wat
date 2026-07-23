@@ -65,24 +65,40 @@ on screen for Vincent to verify and submit himself. **No fabrication**
   overrides: {canonical_key: value} }`. Value resolution in the fill tool:
   `overrides` > `application_answers.json` > `master_profile.json`.
 
-## Browser for the apply flow
-The apply tools open a **headful, logged-in** window via `open_apply_browser()`,
-which picks the session automatically:
-- **Proxy apply session (default, AdsPower-free):** the residential-proxy driver
-  bound to the persistent profile `.sessions/linkedin`. Log in ONCE first with
-  `python tools/scraping/login_session.py` (through the same proxy IP); the tools
-  reuse that session. Override the dir with `JOBAPP_APPLY_PROFILE_DIR`.
-- **AdsPower (backup):** pass `--profile-id <id>` (or set `JOBAPP_BROWSER_DRIVER=
-  adspower` + `ADSPOWER_JOBAPP_PROFILE_ID`) to use the old CDP path instead.
-If neither is configured (driver resolves to `direct`), the fill tool refuses —
-a visible, logged-in window is required so Vincent can verify + submit.
+## Browser for the apply flow — OWN home IP, no proxy (the block fix)
+The apply tools open a **headful, logged-in** window. **Apply runs on the `own`
+driver by default: real Chrome (`channel="chrome"`) on Vincent's OWN home IP, NO
+proxy.** This is the fix for submissions getting flagged: reCAPTCHA v3 / Turnstile
+list *"using a VPN or proxy"* as their #1 spam signal, so filling+submitting through
+the residential proxy gets flagged even with perfect human-typing. Applying is
+authenticated and tied to Vincent's real identity — a genuine applicant uses their
+own network, so the proxy is simply wrong here (it's right for *scraping*, which is
+untouched and stays on the proxy).
 
-## Proxy driver: hold the window open (`--hold`)
-AdsPower keeps its own window open after Playwright disconnects; the **proxy driver
-launches its own Chromium and closes it when the fill script exits**, so without a
-hold the filled form vanishes before the user can submit. On the proxy driver ALWAYS
-pass `form_fill_fields.py --hold <seconds>` (e.g. 1800) and run it in the background
-so the window persists for review + submit. Nothing is auto-submitted regardless.
+Driver selection is **independent of scraping**: the apply tools force
+`JOBAPP_BROWSER_DRIVER=own` for their own process (via `use_apply_driver()` /
+`apply_session.py`), so scraping's global proxy setting is untouched and both can run
+at once. Override the apply driver with `JOBAPP_APPLY_DRIVER` (own|proxy|adspower).
+- **Own apply session (default):** bound to the persistent per-portal profile
+  (`.sessions/<slug>`). Log in ONCE first with
+  `python tools/scraping/login_session.py --portal <name>` (which now uses the OWN
+  home IP for apply portals, matching where you apply). Override the dir with
+  `JOBAPP_APPLY_PROFILE_DIR`. Keep the profile DEDICATED — never Vincent's everyday
+  Chrome profile — so his daily Google/browsing identity stays isolated from automation.
+- **Proxy apply session (legacy fallback):** `apply_session.py start --proxy` (or
+  `JOBAPP_APPLY_DRIVER=proxy`) reverts to the residential-proxy driver. Only for the
+  rare case the own IP itself is the problem — expect submit-time flagging.
+- **AdsPower (backup):** pass `--profile-id <id>` (or `JOBAPP_APPLY_DRIVER=adspower`
+  + `ADSPOWER_JOBAPP_PROFILE_ID`) to use the old CDP path instead.
+If none is configured (driver resolves to `direct`), the fill tool refuses — a
+visible, logged-in window is required so Vincent can verify + submit.
+
+## Own/proxy driver: hold the window open (`--hold`)
+AdsPower keeps its own window open after Playwright disconnects; the **own and proxy
+drivers launch their own Chromium/Chrome and close it when the fill script exits**, so
+without a hold the filled form vanishes before the user can submit. On the own/proxy
+drivers ALWAYS pass `form_fill_fields.py --hold <seconds>` (e.g. 1800) and run it in the
+background so the window persists for review + submit. Nothing is auto-submitted regardless.
 
 ## Live apply session (SPA portals: SAP SuccessFactors — EY / Dentons)
 
@@ -148,9 +164,18 @@ Steps
   set_input_files, select_combobox}. The single click codepath, `select_combobox`,
   opens a custom dropdown, optionally **types the value** to drive a type-to-filter
   list, and clicks an element whose role is exactly `option` (re-checked immediately
-  before the click) — never a button or submit control, and **never presses Enter**
-  — so it still cannot advance pages or press Apply/Submit. Submission is always
-  Vincent's.
+  before the click) AND whose text is not submit-like (`_SUBMIT_LIKE_RE`, now on BOTH
+  the two-pass and live paths) — never a button or submit control, and **never
+  presses Enter** — so it still cannot advance pages or press Apply/Submit.
+  Submission is always Vincent's.
+- **Navigation tripwire (both paths):** every executor action captures `page.url`
+  before it runs and asserts it unchanged after; any navigation aborts the fill with
+  a loud message and leaves the window for inspection (a fill/select/check must never
+  navigate). This is the universal version of the guard `select_yesno` already used.
+- **PII hygiene:** the printed plan MASKS field values by default (pass `--show-values`
+  to reveal). `--screenshot` PNGs still capture the full filled form (contact/EEO
+  answers) to `.tmp/` — treat them as sensitive. The CDP debug port is bound to
+  `127.0.0.1` (loopback, but unauthenticated — anything local can drive a live session).
 - Never fabricate: blank source value → skip + report (`skipped_no_value`). Consent
   checkboxes are always left for Vincent.
 - The only other click is the guarded **add-section** click (`--add-section`): it
@@ -238,20 +263,22 @@ Steps
   reverts to instant fill only for forms with no bot protection. (2026-07-10: the
   two-pass tool was still instant-filling and tripped Cloudflare on a Workable form;
   Vincent finished it manually in a human session and it passed. Now fixed so the
-  two-pass path human-types too.) **CRUCIAL FOR SUBMIT (learned 2026-07-10,
-  OpenAI/Ashby):** reCAPTCHA explicitly flags the residential PROXY itself ("Using
-  a VPN or proxy" is the first reason it lists), so even a perfectly human-typed
-  fill through the proxy driver gets the SUBMISSION "flagged as possible spam" at
-  submit time. Auto-FILL through the proxy is fine for staging the data, but the
-  final SUBMIT on a reCAPTCHA-gated portal (Ashby, Workday, Workable/Cloudflare)
-  must be done by the HUMAN from their OWN browser and network (no proxy) on a
-  clean IP, or the whole application completed manually there. Do not keep
-  re-submitting through the proxy window; it will keep flagging. Human-like typing raises the score but
-  is NOT a guarantee (IP reputation + automation fingerprint also count), so on a
-  flagged form: reload for a fresh reCAPTCHA session, re-fill, then have Vincent add
-  genuine interaction (click into a field or two, move/scroll) before submitting so
-  the session scores as human. If it still flags, fall back to manual fill — the
-  mapping is already proven; the block is the ATS's anti-automation, not our data.
+  two-pass path human-types too.) **ROOT-CAUSE FIX (2026-07-20): the apply flow now
+  runs on the `own` driver — real Chrome on Vincent's OWN home IP, NO proxy — by
+  default.** reCAPTCHA v3 explicitly flags the residential PROXY itself ("Using a VPN
+  or proxy" is the first reason it lists), so the OLD proxy-driver apply flow got the
+  SUBMISSION "flagged as possible spam" even with perfect human-typing — the prior
+  workaround was for the human to submit from their own network. Now that the whole
+  fill+submit happens on the home IP in a real Chrome, that flag reason is gone at the
+  source: Vincent submits directly in the same window. Fill still human-types by
+  default (behavioural score) and the human still clicks Submit (invariant #1), which
+  further raises the score. Scraping is unchanged (still on the proxy; the two flows
+  now use different networks simultaneously). If a portal STILL flags on the own IP
+  (rare — usually a low behavioural score, not the IP): reload for a fresh reCAPTCHA
+  session, re-fill, add genuine interaction (click a field, scroll) before submitting;
+  if it still flags, fall back to manual fill — the mapping is proven, the block is the
+  ATS's anti-automation, not our data. The legacy proxy path is still available via
+  `apply_session.py --proxy` / `JOBAPP_APPLY_DRIVER=proxy`.
 - **Platforms:** two-pass path tuned for Greenhouse / Lever / generic. LIVE path
   handles SAP SuccessFactors (EY/Dentons) and other SPA/shadow-DOM portals via
   `config/site_adapters.yaml` — add a new portal by adding an adapter block (match

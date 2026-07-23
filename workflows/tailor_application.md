@@ -65,11 +65,15 @@ never submit** (README invariant #1). **No fabrication** (invariant #2).
   `institution`, so it didn't fit the entry pattern and got tacked onto the RCA
   line; profile now carries `institution: "A Levels"` and both master CVs show the
   canonical line.)
-- **Letter** (`render_letter_pdf.py`): NO name letterhead, NO date. Recipient
-  block (company + city on separate lines) / `Dear ...,` / a bold `**Re: <role>**`
-  subject line / one paragraph per line / `Yours sincerely,` / NAME (Helvetica
-  Neue) / email and phone on separate lines below the name (no city). Aim ~one
-  full page, 5 paragraphs addressing the JD's specific asks.
+- **Letter** (`render_letter_pdf.py`): contact appears ONCE, in a TOP letterhead
+  (`# NAME` / `London, UK / email / phone` / `---`), exactly as `CoverLetter_Master.md`
+  ships it. Then: recipient block (company + city on separate lines) / `Dear ...,` /
+  a bold `**Re: <role>**` subject line / one paragraph per line / `Yours sincerely,`
+  / NAME only (Helvetica Neue — do NOT repeat email/phone under the sign-off; that
+  duplicate block previously pushed letters onto a 2nd page). No date. Aim ~one full
+  page, 4-5 paragraphs addressing the JD's specific asks. The renderer prints a ⚠ if
+  a letter overflows one page and suppresses a bottom contact block that duplicates
+  the letterhead, but keep the source markdown clean regardless.
 
 ## Steps
 1. Read the JD + master profile. Pick the track framing (tech vs architecture) and

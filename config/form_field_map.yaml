@@ -11,6 +11,14 @@
 #
 # Anything NOT matched here is left unmapped. Free-text textareas that don't match
 # become `needs_answer` questions for the agent to write — never auto-guessed.
+#
+# Optional `answer_paths:` (read by form_fill_fields.flatten_answers) wires a NEW
+# canonical key to a value WITHOUT a Python edit — each entry maps a key to a dotted
+# path rooted at `app` (application_answers.json) or `master` (master_profile.json).
+# Order is precedence (later non-empty overrides earlier). Example:
+#   answer_paths:
+#     - {key: pronouns, path: app.identity.pronouns}
+#     - {key: salary_expectation, path: app.work_logistics.salary_expectation}
 
 # Per-ATS overrides are checked BEFORE the generic patterns when the detected ATS
 # matches (greenhouse | lever | workday | smartrecruiters). Use for board-specific

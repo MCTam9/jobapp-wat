@@ -49,8 +49,8 @@ from _browser import (_DEFAULT_CDP_PORT, _SUBMIT_LIKE_RE, APPLY_PORTALS,  # noqa
                       attach_apply_session, dismiss_cookies, polite_delay, settle)
 from apply.form_extract_fields import (detect_adapter, load_field_patterns,  # noqa: E402
                                        load_site_adapters, map_canonical_key)
-from apply.form_fill_fields import (assert_safe, flatten_answers,  # noqa: E402
-                                    _value_action)
+from apply.form_fill_fields import (NavigationError, assert_safe,  # noqa: E402
+                                    flatten_answers, _guard_no_nav, _mask, _value_action)
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _DEFAULT_APP_ANSWERS = _REPO_ROOT / "profile" / "application_answers.json"
@@ -251,7 +251,9 @@ def build_plan(descriptors: list[dict], answers: dict, app_answers: dict, master
         # Agent-authored free-text answer for THIS field, keyed by its LABEL (the
         # live fid is ephemeral, so we key by the stable human question). Covers
         # free-text textareas AND unique dropdown questions with no canonical key.
-        ft_ans = free_text.get(label, "") or free_text.get(d.get("label", ""), "")
+        # Also accept a selector key so a two-pass answers file resolves here too.
+        ft_ans = (free_text.get(label, "") or free_text.get(d.get("label", ""), "")
+                  or free_text.get(d.get("selector", ""), ""))
 
         # Radios (native OR custom): select by VISIBLE option text. Ashby/SF radios
         # carry uuid `value` attributes, so value-attr matching fails — we match the
@@ -452,12 +454,17 @@ def execute_live(frames: dict, plan: dict, adapter: dict | None, *, humanize: bo
     `.fill`, for forms with no bot protection)."""
     assert_safe(plan)
     combo_cfg = (adapter or {}).get("combobox", {}) or {}
+    # Page handle for the navigation tripwire (same guard select_yesno applies to
+    # Yes/No clicks) — a fill/select/check/combobox must never navigate or submit.
+    _mf = frames.get("main") or next(iter(frames.values()), None)
+    page = _mf.page if _mf is not None else None
     done, failed = 0, []
     for a in plan["actions"]:
         frame = frames.get(a.get("frame", "main"))
         if frame is None:
             failed.append({"selector": a["selector"], "error": f"frame {a.get('frame')} gone"})
             continue
+        before_url = page.url if page is not None else None
         try:
             loc = frame.locator(a["selector"]).first
             action = a["action"]
@@ -473,9 +480,16 @@ def execute_live(frames: dict, plan: dict, adapter: dict | None, *, humanize: bo
                 _select_combobox_live(frame, a["selector"], a["value"], combo_cfg)
             elif action == "check_radio":
                 _select_radio_live(frame, a["group_name"], a["value"])
+            if page is not None and before_url is not None:
+                _guard_no_nav(page, before_url, action)   # submit/navigation tripwire
             done += 1
             print(f"  ✓ {action:16} {a.get('source', a['selector'])[:40]}", flush=True)
             polite_delay(0.3, 0.9)
+        except NavigationError as e:
+            failed.append({"selector": a.get("selector", ""), "error": str(e)})
+            print(f"\n  ✗ ABORT — {e}\n  Stopping fill; the window is left as-is for you "
+                  "to inspect. Nothing was auto-submitted by this tool.", flush=True)
+            break
         except Exception as e:
             failed.append({"selector": a["selector"], "error": str(e).splitlines()[0]})
             print(f"  ✗ {a['action']:16} {a.get('label', a['selector'])[:40]} — "
@@ -530,12 +544,38 @@ def detect_site_adapter(page, adapters: dict) -> tuple[str | None, dict]:
     return detect_adapter(combined, page.url, adapters)
 
 
-def _print_plan(plan: dict) -> None:
+def _override_scaffold(unmatched: list[dict], adapter_key: str | None) -> str:
+    """Turn each `unmatched[]` field into a ready-to-paste `field_overrides:` line so
+    the self-improvement loop is a fill-in-the-key, not a hand-transcription. The
+    human replaces <FILL_canonical_key> with the right key (see form_field_map.yaml).
+    Emitting a scaffold — not applying it — keeps this WAT-legal (config, not code)."""
+    if not unmatched:
+        return ""
+    tgt = adapter_key or "<your_adapter>"
+    lines = [f"# Paste under adapters.{tgt}.field_overrides in config/site_adapters.yaml,",
+             "# replacing <FILL_canonical_key> with the right key (see form_field_map.yaml):",
+             "field_overrides:"]
+    for u in unmatched:
+        label = str(u.get("label", "")).strip()
+        name = (u.get("attrs", {}) or {}).get("name", "")
+        # A conservative substring hint from the label's first few words (lower-cased).
+        hint = " ".join(re.sub(r"[^a-z0-9 ]", "", label.lower()).split()[:4]).strip()
+        hint = hint or re.sub(r"[^a-z0-9]", "", str(name).lower())[:20]
+        lines.append(f"  # {label[:60]} (role={u.get('role', '')}, name={str(name)[:24]})")
+        lines.append(f"  # <FILL_canonical_key>: ['{hint}']")
+    return "\n".join(lines)
+
+
+def _print_plan(plan: dict, *, show_values: bool = False) -> None:
     print(f"\n  PLAN: {len(plan['actions'])} field(s) to fill, "
           f"{len(plan['skipped'])} skipped, {len(plan['unmatched'])} unmatched\n", flush=True)
+    if not show_values:
+        print("  (values masked — pass --show-values to reveal PII; --screenshot PNGs "
+              "capture the full filled form incl. contact/EEO answers)\n", flush=True)
     for a in plan["actions"]:
         preview = a.get("value", a.get("path", ""))
-        print(f"    {a['action']:16} {a.get('source', ''):22} {str(preview)[:50]}", flush=True)
+        shown = str(preview)[:50] if show_values else _mask(preview)
+        print(f"    {a['action']:16} {a.get('source', ''):22} {shown}", flush=True)
     if plan["skipped"]:
         print("\n  SKIPPED (fill manually if needed):", flush=True)
         for s in plan["skipped"]:
@@ -566,6 +606,8 @@ def main() -> int:
     ap.add_argument("--report", type=Path, default=_REPO_ROOT / ".tmp" / "autofill_report.json",
                     help="write the filled/skipped/unmatched report here")
     ap.add_argument("--dry-run", action="store_true", help="print the plan + write the report, fill nothing")
+    ap.add_argument("--show-values", action="store_true",
+                    help="reveal field values in the printed plan (default: masked)")
     ap.add_argument("--fast", action="store_true",
                     help="instant .fill instead of human-like typing. Faster, but trips "
                          "anti-spam / reCAPTCHA-v3 (e.g. Ashby) — only for forms with no bot protection")
@@ -606,7 +648,7 @@ def main() -> int:
                           str(args.cover_letter) if args.cover_letter else None,
                           field_patterns, ats_overrides, ats, adapter)
         assert_safe(plan)
-        _print_plan(plan)
+        _print_plan(plan, show_values=args.show_values)
 
         result = {"filled": 0, "failed": []}
         if not args.dry_run:
@@ -619,6 +661,7 @@ def main() -> int:
 
         next_hints = detect_next_step(page, adapter)
 
+    scaffold = _override_scaffold(plan["unmatched"], args.portal)
     report = {
         "url": page.url,
         "ats": ats or "generic",
@@ -627,12 +670,16 @@ def main() -> int:
         "failed": result["failed"],
         "skipped": plan["skipped"],
         "unmatched": plan["unmatched"],
+        "field_overrides_scaffold": scaffold,
         "next_step_hints": next_hints,
         "dry_run": bool(args.dry_run),
     }
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"\n  report → {args.report}", flush=True)
+    if scaffold:
+        print("\n  UNMATCHED fields — paste-ready adapter fix:\n", flush=True)
+        print("\n".join("    " + ln for ln in scaffold.splitlines()), flush=True)
 
     if args.dry_run:
         print("  dry-run: nothing filled.", flush=True)

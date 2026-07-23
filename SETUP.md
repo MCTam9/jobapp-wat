@@ -108,14 +108,23 @@ time it writes a job.
 
 ### 2b. A "proxy" so job sites don't block the browser
 
-Job boards block robot browsers. A **residential proxy** makes the assistant's
-browser look like a normal home internet connection, so sites load normally. You
-buy one from a proxy provider (search "residential proxy"; they cost a few pounds a
-month). They give you one line that looks like `host:port:username:password` — paste
-it into `.env` after `JOBAPP_PROXY=`. Leave the other browser lines as they are.
+Job boards block robot browsers when you're **searching** them anonymously. A
+**residential proxy** makes the assistant's browser look like a normal home internet
+connection, so sites load normally. You buy one from a proxy provider (search
+"residential proxy"; they cost a few pounds a month). They give you one line that
+looks like `host:port:username:password` — paste it into `.env` after `JOBAPP_PROXY=`.
+Leave the other browser lines as they are.
+
+**Applying is different — it uses your OWN internet, not the proxy.** When you fill
+in and submit a real application, the assistant opens *real Chrome on your own home
+connection* (the `JOBAPP_APPLY_DRIVER=own` line, already the default — leave it). This
+is deliberate: application forms run anti-spam checks (reCAPTCHA) that flag *"VPN or
+proxy"* as the top reason to block a submission, so applying through the proxy would
+get your applications flagged. Using your own connection — exactly like a real person
+applying from home — is what gets them through. You still click Submit yourself.
 
 *(There's an alternative called AdsPower, but its free version no longer works for
-this, so the proxy above is the recommended path. Ignore the AdsPower lines in
+this, so the setup above is the recommended path. Ignore the AdsPower lines in
 `.env` unless you have a paid AdsPower account.)*
 
 ### 2c. Your CV, so it can write as you
@@ -193,8 +202,10 @@ assistant never invents an answer.
 
 **How an assisted application goes:**
 
-1. Say: *"open an apply session for this job"* (paste the link). A real browser
-   window opens on your screen.
+1. Say: *"open an apply session for this job"* (paste the link). A real Chrome
+   window opens on your screen, **on your own home internet** (no proxy — this is
+   what keeps applications from being flagged as spam). The first time you apply on a
+   given site, log in once so it's remembered.
 2. **You** log in to the employer's site if it asks, and click through to the
    application form. (Logins and any "prove you're human" boxes are always yours —
    the assistant never touches your passwords.)

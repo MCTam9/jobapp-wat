@@ -1,13 +1,20 @@
 """Long-lived apply browser for the LIVE autofill flow.
 
-Opens ONE headful Chromium bound to the residential proxy + a per-portal
-persistent profile, exposing a CDP endpoint the live fill tool re-attaches to.
-The human drives THIS window — logs in (password / 2FA / SSO), clears any
-consent, and navigates to the application form — then, in a separate terminal,
-runs `form_autofill_live.py` to fill the current step. Because this one process
-stays alive, the login cookies, wizard position and any solved captcha survive
-across every fill call (a launch-per-call tool can't share the profile — a
+Opens ONE headful browser (real Chrome on the OWN home IP by default, NO proxy) +
+a per-portal persistent profile, exposing a CDP endpoint the live fill tool
+re-attaches to. The human drives THIS window — logs in (password / 2FA / SSO),
+clears any consent, and navigates to the application form — then, in a separate
+terminal, runs `form_autofill_live.py` to fill the current step. Because this one
+process stays alive, the login cookies, wizard position and any solved captcha
+survive across every fill call (a launch-per-call tool can't share the profile — a
 persistent profile dir is single-instance-locked).
+
+Why OWN (no proxy) by default: applying is authenticated and tied to the real
+identity, so a genuine applicant uses their own network. Routing apply through the
+residential proxy is what gets the SUBMISSION flagged — reCAPTCHA/Turnstile list
+"using a VPN or proxy" as their first spam reason. Use `--proxy` only to fall back
+to the legacy residential-proxy path. Scraping still uses the proxy independently
+(this tool sets its own driver and does not touch JOBAPP_BROWSER_DRIVER).
 
 Run it in the BACKGROUND (it blocks to keep the window open):
 
@@ -15,9 +22,11 @@ Run it in the BACKGROUND (it blocks to keep the window open):
     python tools/apply/form_autofill_live.py --portal sap_ey         # in another terminal
 
 Security: this tool NEVER types credentials or submits — it only opens a window.
-Log in through the SAME proxy IP you apply from (portals tie a session to IP +
-fingerprint). First time on a portal, bank the login with
-`python tools/scraping/login_session.py --portal sap_ey` (same profile dir).
+Log in from the SAME network you apply from (portals tie a session to IP +
+fingerprint) — on the OWN path that is just your home connection. First time on a
+portal, bank the login with `python tools/scraping/login_session.py --portal
+sap_ey` (same profile dir). Keep the profile DEDICATED so your everyday Chrome
+identity stays isolated from automation.
 """
 from __future__ import annotations
 
@@ -44,17 +53,26 @@ def main() -> int:
                        help="page to open on start (default: the portal's login/careers URL, else blank)")
     start.add_argument("--cdp-port", type=int, default=_DEFAULT_CDP_PORT,
                        help=f"CDP port the fill tool attaches to (default {_DEFAULT_CDP_PORT})")
+    start.add_argument("--proxy", action="store_true",
+                       help="fall back to the legacy residential-proxy path (real Chrome on "
+                            "your own home IP with no proxy is the default and clears "
+                            "reCAPTCHA/Turnstile at submit)")
     args = ap.parse_args()
 
-    # The proxy driver + undetected kernel are what clear portal anti-bot checks.
-    os.environ.setdefault("JOBAPP_BROWSER_DRIVER", "proxy")
-    os.environ.setdefault("JOBAPP_UNDETECTED", "1")
+    # Apply uses the OWN driver (real Chrome, home IP, no proxy) by default — the
+    # proxy IP is reCAPTCHA/Turnstile's #1 spam signal at submit. This is set only
+    # on THIS tool's process, so scraping's global JOBAPP_BROWSER_DRIVER is untouched.
+    # `--proxy` opts back into the residential-proxy path + undetected kernel.
+    os.environ["JOBAPP_BROWSER_DRIVER"] = "proxy" if args.proxy else "own"
+    if args.proxy:
+        os.environ.setdefault("JOBAPP_UNDETECTED", "1")
 
     preset = APPLY_PORTALS.get(args.portal or "", {})
     profile_dir = args.profile_dir or str(apply_profile_dir(args.portal))
     open_url = args.url or preset.get("url", "")
 
     print(f"  portal      : {args.portal or '(none)'}")
+    print(f"  network     : {'residential proxy (legacy)' if args.proxy else 'OWN home IP, no proxy (real Chrome)'}")
     print(f"  profile dir : {profile_dir}")
     print(f"  cdp port    : {args.cdp_port}")
     print(f"  opening     : {open_url or '(blank tab — navigate manually)'}")
@@ -63,7 +81,8 @@ def main() -> int:
           f"{'--portal ' + args.portal if args.portal else '--cdp-port ' + str(args.cdp_port)}",
           flush=True)
 
-    with launch_apply_session(profile_dir=profile_dir, cdp_port=args.cdp_port) as page:
+    with launch_apply_session(profile_dir=profile_dir, cdp_port=args.cdp_port,
+                              use_proxy=args.proxy) as page:
         if open_url:
             try:
                 page.goto(open_url, wait_until="domcontentloaded", timeout=60_000)

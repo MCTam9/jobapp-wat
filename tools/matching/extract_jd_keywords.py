@@ -20,10 +20,12 @@ from pathlib import Path
 
 import yake
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _jobio import load_jobs  # noqa: E402  (shared loud loader + title<->position)
+
 
 def _load_jobs(path: Path) -> list[dict]:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return data.get("jobs", []) if isinstance(data, dict) else data
+    return load_jobs(path)
 
 
 def extract_keywords(text: str, top: int) -> list[str]:

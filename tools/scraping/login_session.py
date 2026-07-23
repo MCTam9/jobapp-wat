@@ -1,17 +1,19 @@
-"""Interactive login helper — bank a logged-in session into a persistent proxy
-profile so later scrapes run authenticated (e.g. logged-in LinkedIn).
+"""Interactive login helper — bank a logged-in session into a persistent profile
+so later scrapes/applies run authenticated.
 
-The proxy driver is ephemeral by default (fresh context per run, no session).
-This tool instead launches it HEADFUL with a PERSISTENT profile dir, opens the
-login page, and waits while YOU log in by hand (including any 2FA / security
-checkpoint). The session cookies are written to the profile dir continuously, so
-once you're in, later runs that point JOBAPP_BROWSER_PROFILE_DIR at the same dir
-reuse the login.
+Launches a browser HEADFUL with a PERSISTENT profile dir, opens the login page,
+and waits while YOU log in by hand (including any 2FA / security checkpoint). The
+session cookies are written to the profile dir continuously, so once you're in,
+later runs that point JOBAPP_BROWSER_PROFILE_DIR at the same dir reuse the login.
 
-IMPORTANT — log in through the SAME residential proxy IP you'll scrape from.
-LinkedIn ties a session to IP + fingerprint; logging in on your home IP then
-scraping from the proxy looks like a hijack and triggers checkpoints. This tool
-forces the proxy driver so the login happens on the proxy IP.
+IMPORTANT — bank the login on the SAME network the later use runs on (portals tie
+a session to IP + fingerprint; a session that jumps IPs triggers checkpoints):
+  - SCRAPING logins (LinkedIn, and the no-portal default) use the RESIDENTIAL
+    PROXY, because scraping runs on the proxy IP.
+  - APPLY-portal logins (sap_ey, sap_dentons, …) use your OWN home IP + real
+    Chrome (no proxy), matching the apply flow — which now applies on your own IP
+    so reCAPTCHA/Turnstile don't flag the proxy at submit.
+Force a driver with --proxy / --own if the default for a portal isn't what you want.
 
     # 1) one-time interactive login (opens a real browser window):
     python tools/scraping/login_session.py --portal linkedin
@@ -58,6 +60,11 @@ def main() -> int:
                     help="seconds to keep the window open waiting for login")
     ap.add_argument("--headless", action="store_true",
                     help="debug: run headless (won't let you log in — plumbing check only)")
+    drv = ap.add_mutually_exclusive_group()
+    drv.add_argument("--proxy", action="store_true",
+                     help="force the residential-proxy driver (scraping logins)")
+    drv.add_argument("--own", action="store_true",
+                     help="force the own real-Chrome / home-IP driver (apply-portal logins)")
     args = ap.parse_args()
 
     # Resolve portal preset, letting explicit flags win over it.
@@ -68,11 +75,21 @@ def main() -> int:
                         or (str(apply_profile_dir(args.portal)) if args.portal else None)
                         or str(_DEFAULT_PROFILE))
 
-    # Force the proxy driver + persistent profile for this process. Set BEFORE
-    # importing _browser so open_browser() reads them.
-    os.environ["JOBAPP_BROWSER_DRIVER"] = "proxy"
+    # Driver must match the network the session will later run on. Default: LinkedIn
+    # / no-portal → proxy (scraping IP); any other (apply) portal → own home IP.
+    if args.proxy:
+        driver = "proxy"
+    elif args.own:
+        driver = "own"
+    else:
+        driver = "proxy" if args.portal in (None, "linkedin") else "own"
+
+    # Force the driver + persistent profile for this process. Set BEFORE importing
+    # _browser so open_browser() reads them.
+    os.environ["JOBAPP_BROWSER_DRIVER"] = driver
     os.environ["JOBAPP_BROWSER_PROFILE_DIR"] = args.profile_dir
-    os.environ.setdefault("JOBAPP_UNDETECTED", "1")
+    if driver == "proxy":
+        os.environ.setdefault("JOBAPP_UNDETECTED", "1")
     if not args.headless:
         os.environ["JOBAPP_HEADFUL"] = "1"
     # Don't block the login page's own assets — we want the real UI here.
@@ -82,6 +99,7 @@ def main() -> int:
     from _browser import open_browser  # noqa: E402  (after env is set)
 
     Path(args.profile_dir).mkdir(parents=True, exist_ok=True)
+    print(f"  network     : {'residential proxy' if driver == 'proxy' else 'OWN home IP, no proxy (real Chrome)'}")
     print(f"  profile dir : {args.profile_dir}")
     print(f"  opening     : {args.url}")
     print("  → Log in in the browser window (do any 2FA / checkpoint). "

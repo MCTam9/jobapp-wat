@@ -221,8 +221,13 @@ def check_browser_driver() -> dict:
     name = "Browser for scraping/applying"
     live = "live check: python tools/scraping/preflight_check.py --live"
     driver = (os.environ.get("JOBAPP_BROWSER_DRIVER") or "").strip().lower()
-    if driver not in ("proxy", "adspower", "direct"):
+    if driver not in ("proxy", "adspower", "direct", "own"):
         driver = "adspower" if os.environ.get("ADSPOWER_JOBAPP_PROFILE_ID") else "direct"
+
+    if driver == "own":
+        return _check(name, True, False,
+                      "own driver — real Chrome on your home IP, no proxy (the apply path; "
+                      "removes reCAPTCHA/Turnstile's VPN/proxy flag at submit)")
 
     if driver == "proxy":
         proxy = (os.environ.get("JOBAPP_PROXY") or "").strip()

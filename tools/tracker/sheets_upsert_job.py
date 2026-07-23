@@ -22,18 +22,44 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _jobio import load_jobs as _load_jobs  # noqa: E402
 from _sheets import (DEFAULT_TAB, build_header, ensure_header,  # noqa: E402
                      execute_sheet_writes, get_sheets_service, plan_sheet_writes,
                      read_existing_links)
 
 
 def load_jobs(path: Path) -> list[dict]:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if isinstance(data, dict):
-        data = data.get("jobs", [])
-    if not isinstance(data, list):
-        raise ValueError("input must be a JSON list of jobs or {\"jobs\": [...]}")
-    return data
+    # Shared loud loader: list / {'jobs':[...]} / single bare job dict; raises on a
+    # bad shape (single-input stage) and mirrors title<->position + score<->match_score
+    # so a --url JD fetch logs with a populated Position and Match Score.
+    return _load_jobs(path)
+
+
+_REPO = Path(__file__).resolve().parents[2]
+
+
+def validate_jobs(jobs: list[dict]) -> list[str]:
+    """Enforce the tracker invariants that were previously prose-only discipline:
+    every row should carry Sector + Salary, and a TAILORED row (one with a
+    cv_version / cover_letter) must also carry a match_score and point at artifact
+    files that actually exist on disk (the tailor<->log reciprocity). Returns a list
+    of human-readable issues (empty = clean)."""
+    issues: list[str] = []
+    for j in jobs:
+        who = f"{j.get('company', '?')} | {j.get('position', j.get('title', '?'))}"
+        if not str(j.get("sector", "")).strip():
+            issues.append(f"{who}: Sector is blank")
+        if not str(j.get("salary", "")).strip():
+            issues.append(f"{who}: Salary is blank")
+        tailored = j.get("cv_version") or j.get("cover_letter")
+        if tailored:
+            if j.get("match_score") in (None, ""):
+                issues.append(f"{who}: tailored row missing match_score")
+            for key in ("cv_version", "cover_letter"):
+                rel = j.get(key)
+                if rel and not (_REPO / rel).exists():
+                    issues.append(f"{who}: {key} file not found: {rel}")
+    return issues
 
 
 def main() -> int:
@@ -46,6 +72,9 @@ def main() -> int:
                     help="Status for jobs that don't carry one (default: New)")
     ap.add_argument("--dry-run", action="store_true",
                     help="Plan only — print what would be written, touch nothing")
+    ap.add_argument("--require-complete", action="store_true",
+                    help="Abort if any row is missing Sector/Salary, or a tailored row "
+                         "lacks match_score or points at a missing CV/letter file")
     args = ap.parse_args()
 
     if not args.sheet_id:
@@ -54,6 +83,16 @@ def main() -> int:
 
     jobs = load_jobs(args.input)
     print(f"  loaded {len(jobs)} job(s) from {args.input}", flush=True)
+
+    issues = validate_jobs(jobs)
+    if issues:
+        print(f"  ⚠ {len(issues)} tracker-invariant issue(s):", file=sys.stderr)
+        for it in issues:
+            print(f"    - {it}", file=sys.stderr)
+        if args.require_complete:
+            print("  aborting (--require-complete). Fill Sector/Salary/match_score or "
+                  "fix the artifact paths, then re-run.", file=sys.stderr)
+            return 3
 
     service = get_sheets_service()
     ensure_header(service, args.sheet_id, args.tab, build_header())

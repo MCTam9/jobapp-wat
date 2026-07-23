@@ -10,6 +10,43 @@ last one left off. Keep entries short, newest-first, and focused on **state**
 the repo to your own accounts/profile, then `python tools/doctor.py` to verify.
 This file is for ongoing session state only.
 
+---
+
+## 2026-07-20 — apply flow moved off the proxy onto the OWN home IP (root-cause fix for submit-blocking)
+
+**Done:**
+- **Root cause found:** submissions on reCAPTCHA/Turnstile ATSs (Ashby/Workday/Workable/OpenAI)
+  were flagged because the apply flow ran through the residential PROXY — reCAPTCHA lists
+  "using a VPN or proxy" as its #1 spam reason. Fingerprint (patchright) + behaviour
+  (human-typing) were already mitigated; the IP was the unsolved layer. The configured
+  `JOBAPP_PROXY` is a single static IP (no rotation), the worst case for reputation flagging.
+- **Fix — new `own` driver** in `tools/_browser.py`: real Chrome (`channel="chrome"`, falls back
+  to Chromium) on Vincent's OWN home IP, NO proxy, genuine fingerprint (no UA/tz spoof,
+  `no_viewport`). This removes the proxy flag at the source. Applying is authenticated + tied to
+  his real identity, so his own network is the correct — and most robust — path. Rotating
+  residential proxies were considered and rejected (still flagged as proxy; break the session-IP
+  binding; help only scraping).
+- **Apply ≠ scrape network, independently:** `apply_driver_default()`/`use_apply_driver()` force
+  the apply tools onto `own` (override `JOBAPP_APPLY_DRIVER`) without touching scraping's global
+  `JOBAPP_BROWSER_DRIVER=proxy`; both run at once. `apply_session.py` defaults to `own` (`--proxy`
+  opts back); two-pass `form_fill_fields.py`/`form_extract_fields.py` call `use_apply_driver()`;
+  `login_session.py` banks apply-portal logins on the own IP (LinkedIn/scraping stays on proxy).
+- **Human-submit gate preserved** (invariant #1) — the clean own IP removes the flag; the human's
+  real click further raises the score. Isolation: use a DEDICATED `.sessions/<portal>` profile,
+  never Vincent's everyday Chrome, so his daily identity stays out of automation.
+- Docs updated (`workflows/fill_application.md`, `.env.example`, `doctor.py` `own` branch). Tests:
+  44/44 apply pass incl. 8 new in `tests/apply/test_browser_driver.py`. Smoke-tested live: `own`
+  driver egresses on the home IP (not the proxy) with real Chrome 150.
+
+**In progress:** none.
+
+**Blocked:** none.
+
+**Next:**
+- Live end-to-end confirm on a real Ashby/Workable posting: fill on `own`, human submits, verify
+  NOT flagged (the exact failure this fixes). Bank each apply-portal login with
+  `login_session.py --portal <name>` (now on the own IP) before first use.
+
 Your own working notes are private: keep them in `HANDOFF.local.md` (gitignored)
 if they contain names, contacts, sheet IDs, or other personal data. Commit only
 generic, shareable status here.
