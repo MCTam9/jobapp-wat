@@ -37,9 +37,27 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _browser import (_select_driver, click_add_section, dismiss_cookies,  # noqa: E402
-                      open_apply_browser, polite_delay, settle, use_apply_driver)
+from _browser import (_SUBMIT_LIKE_RE, _select_driver, click_add_section,  # noqa: E402
+                      dismiss_cookies, open_apply_browser, polite_delay, settle,
+                      use_apply_driver)
 from apply.form_extract_fields import _parse_add_sections  # noqa: E402
+
+
+class NavigationError(RuntimeError):
+    """Raised when the page URL changes during a fill action — a fill/select/check
+    must NEVER navigate or submit, so a URL change means the tool tripped a submit
+    or a link. The executor aborts the fill (does not continue typing into a page
+    that has moved on)."""
+
+
+def _guard_no_nav(page, before_url: str, action: str) -> None:
+    """Assert the page did not navigate as a side effect of `action`. This is the
+    universal 'did this submit/navigate?' tripwire — the same guard select_yesno.py
+    applies to Yes/No clicks, now around every executor action."""
+    if page.url != before_url:
+        raise NavigationError(
+            f"page navigated after {action!r} ({before_url} -> {page.url}); "
+            "aborting fill — a fill/select/check must never navigate or submit.")
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _DEFAULT_APP_ANSWERS = _REPO_ROOT / "profile" / "application_answers.json"
@@ -301,6 +319,15 @@ def _select_combobox(frame, selector: str, value: str) -> None:
     if (target.get_attribute("role", timeout=4_000) or "") != "option":
         combo.press("Escape")
         raise RuntimeError("refusing to click a non-option element")
+    # Parity with the live path: refuse an option whose text is submit-like, so a
+    # "Continue"/"Submit" element mis-marked role=option can never be clicked.
+    try:
+        otext = (target.inner_text(timeout=2_000) or "").strip()
+    except Exception:
+        otext = ""
+    if _SUBMIT_LIKE_RE.search(otext):
+        combo.press("Escape")
+        raise RuntimeError(f"refusing to click submit-like option {otext!r}")
     target.click(timeout=8_000)
 
 
@@ -361,6 +388,7 @@ def execute_plan(plan: dict, *, url: str, profile_id: str | None,
         if add_sections:
             page.wait_for_timeout(500)
         for a in plan["actions"]:
+            before_url = page.url
             try:
                 loc = _frame_for(page, a.get("frame", "main")).locator(a["selector"]).first
                 if a["action"] == "fill":
@@ -377,9 +405,15 @@ def execute_plan(plan: dict, *, url: str, profile_id: str | None,
                 elif a["action"] == "select_combobox":
                     _select_combobox(_frame_for(page, a.get("frame", "main")),
                                      a["selector"], a["value"])
+                _guard_no_nav(page, before_url, a["action"])   # submit/navigation tripwire
                 done += 1
                 print(f"  ✓ {a['action']:16} {a.get('source', a['selector'])[:40]}", flush=True)
                 polite_delay(0.3, 0.9)
+            except NavigationError as e:
+                failed.append({"selector": a.get("selector", ""), "error": str(e)})
+                print(f"\n  ✗ ABORT — {e}\n  Stopping fill; the window is left as-is for "
+                      "you to inspect. Nothing was auto-submitted by this tool.", flush=True)
+                break
             except Exception as e:
                 failed.append({"selector": a["selector"], "error": str(e).splitlines()[0]})
                 print(f"  ✗ {a['action']:16} {a['selector'][:40]} — {str(e).splitlines()[0]}", flush=True)
@@ -399,12 +433,28 @@ def execute_plan(plan: dict, *, url: str, profile_id: str | None,
     return {"filled": done, "failed": failed}
 
 
-def _print_plan(plan: dict) -> None:
+def _mask(value: str) -> str:
+    """Redact a value for display: keep the first char + length, hide the rest so
+    PII (email/phone/address/salary/EEO answers) doesn't sit in terminal logs. An
+    empty/short value shows as its length only."""
+    s = str(value)
+    if not s:
+        return "(empty)"
+    if len(s) <= 2:
+        return "•" * len(s)
+    return f"{s[0]}{'•' * min(len(s) - 1, 8)} [{len(s)} chars]"
+
+
+def _print_plan(plan: dict, *, show_values: bool = False) -> None:
     print(f"\n  PLAN: {len(plan['actions'])} field(s) to fill, "
           f"{len(plan['skipped'])} skipped\n", flush=True)
+    if not show_values:
+        print("  (values masked — pass --show-values to reveal PII; note --screenshot "
+              "PNGs capture the full filled form incl. contact/EEO answers)\n", flush=True)
     for a in plan["actions"]:
         preview = a.get("value", a.get("path", ""))
-        print(f"    {a['action']:16} {a['source']:22} {str(preview)[:50]}", flush=True)
+        shown = str(preview)[:50] if show_values else _mask(preview)
+        print(f"    {a['action']:16} {a['source']:22} {shown}", flush=True)
     if plan["skipped"]:
         print("\n  SKIPPED (review and fill manually if needed):", flush=True)
         for s in plan["skipped"]:
@@ -436,6 +486,9 @@ def main() -> int:
                          "Faster, but trips Cloudflare Turnstile / reCAPTCHA v3 bot "
                          "scoring — only use on forms with NO bot protection.")
     ap.add_argument("--dry-run", action="store_true", help="print the plan, touch nothing")
+    ap.add_argument("--show-values", action="store_true",
+                    help="reveal field values in the printed plan (default: masked, so "
+                         "PII/answers don't land in terminal logs)")
     args = ap.parse_args()
 
     add_sections = _parse_add_sections(args.add_section)
@@ -449,7 +502,7 @@ def main() -> int:
                          str(args.cv) if args.cv else None,
                          str(args.cover_letter) if args.cover_letter else None)
     assert_safe(plan)
-    _print_plan(plan)
+    _print_plan(plan, show_values=args.show_values)
 
     if args.dry_run:
         print("\n  dry-run: nothing filled.", flush=True)

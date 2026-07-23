@@ -556,7 +556,12 @@ def launch_apply_session(*, profile_dir: str, cdp_port: int = _DEFAULT_CDP_PORT,
                 "apply session with --proxy needs JOBAPP_PROXY='host:port:user:pass' in .env."
             )
     pw_factory, undetected = _sync_playwright_factory()
-    args = [f"--remote-debugging-port={int(cdp_port)}"]
+    # Bind the CDP debug endpoint to loopback explicitly. Chrome defaults to
+    # 127.0.0.1, but CDP on localhost is UNAUTHENTICATED — any local process can
+    # drive this logged-in apply session while it is alive. Explicit-loopback keeps
+    # it off any network interface; on a single-user Mac this is the accepted surface.
+    args = [f"--remote-debugging-port={int(cdp_port)}",
+            "--remote-debugging-address=127.0.0.1"]
     if not undetected:
         args.append("--disable-blink-features=AutomationControlled")
     Path(profile_dir).mkdir(parents=True, exist_ok=True)

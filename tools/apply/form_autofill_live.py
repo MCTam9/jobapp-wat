@@ -49,8 +49,8 @@ from _browser import (_DEFAULT_CDP_PORT, _SUBMIT_LIKE_RE, APPLY_PORTALS,  # noqa
                       attach_apply_session, dismiss_cookies, polite_delay, settle)
 from apply.form_extract_fields import (detect_adapter, load_field_patterns,  # noqa: E402
                                        load_site_adapters, map_canonical_key)
-from apply.form_fill_fields import (assert_safe, flatten_answers,  # noqa: E402
-                                    _value_action)
+from apply.form_fill_fields import (NavigationError, assert_safe,  # noqa: E402
+                                    flatten_answers, _guard_no_nav, _mask, _value_action)
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _DEFAULT_APP_ANSWERS = _REPO_ROOT / "profile" / "application_answers.json"
@@ -452,12 +452,17 @@ def execute_live(frames: dict, plan: dict, adapter: dict | None, *, humanize: bo
     `.fill`, for forms with no bot protection)."""
     assert_safe(plan)
     combo_cfg = (adapter or {}).get("combobox", {}) or {}
+    # Page handle for the navigation tripwire (same guard select_yesno applies to
+    # Yes/No clicks) — a fill/select/check/combobox must never navigate or submit.
+    _mf = frames.get("main") or next(iter(frames.values()), None)
+    page = _mf.page if _mf is not None else None
     done, failed = 0, []
     for a in plan["actions"]:
         frame = frames.get(a.get("frame", "main"))
         if frame is None:
             failed.append({"selector": a["selector"], "error": f"frame {a.get('frame')} gone"})
             continue
+        before_url = page.url if page is not None else None
         try:
             loc = frame.locator(a["selector"]).first
             action = a["action"]
@@ -473,9 +478,16 @@ def execute_live(frames: dict, plan: dict, adapter: dict | None, *, humanize: bo
                 _select_combobox_live(frame, a["selector"], a["value"], combo_cfg)
             elif action == "check_radio":
                 _select_radio_live(frame, a["group_name"], a["value"])
+            if page is not None and before_url is not None:
+                _guard_no_nav(page, before_url, action)   # submit/navigation tripwire
             done += 1
             print(f"  ✓ {action:16} {a.get('source', a['selector'])[:40]}", flush=True)
             polite_delay(0.3, 0.9)
+        except NavigationError as e:
+            failed.append({"selector": a.get("selector", ""), "error": str(e)})
+            print(f"\n  ✗ ABORT — {e}\n  Stopping fill; the window is left as-is for you "
+                  "to inspect. Nothing was auto-submitted by this tool.", flush=True)
+            break
         except Exception as e:
             failed.append({"selector": a["selector"], "error": str(e).splitlines()[0]})
             print(f"  ✗ {a['action']:16} {a.get('label', a['selector'])[:40]} — "
@@ -530,12 +542,16 @@ def detect_site_adapter(page, adapters: dict) -> tuple[str | None, dict]:
     return detect_adapter(combined, page.url, adapters)
 
 
-def _print_plan(plan: dict) -> None:
+def _print_plan(plan: dict, *, show_values: bool = False) -> None:
     print(f"\n  PLAN: {len(plan['actions'])} field(s) to fill, "
           f"{len(plan['skipped'])} skipped, {len(plan['unmatched'])} unmatched\n", flush=True)
+    if not show_values:
+        print("  (values masked — pass --show-values to reveal PII; --screenshot PNGs "
+              "capture the full filled form incl. contact/EEO answers)\n", flush=True)
     for a in plan["actions"]:
         preview = a.get("value", a.get("path", ""))
-        print(f"    {a['action']:16} {a.get('source', ''):22} {str(preview)[:50]}", flush=True)
+        shown = str(preview)[:50] if show_values else _mask(preview)
+        print(f"    {a['action']:16} {a.get('source', ''):22} {shown}", flush=True)
     if plan["skipped"]:
         print("\n  SKIPPED (fill manually if needed):", flush=True)
         for s in plan["skipped"]:
@@ -566,6 +582,8 @@ def main() -> int:
     ap.add_argument("--report", type=Path, default=_REPO_ROOT / ".tmp" / "autofill_report.json",
                     help="write the filled/skipped/unmatched report here")
     ap.add_argument("--dry-run", action="store_true", help="print the plan + write the report, fill nothing")
+    ap.add_argument("--show-values", action="store_true",
+                    help="reveal field values in the printed plan (default: masked)")
     ap.add_argument("--fast", action="store_true",
                     help="instant .fill instead of human-like typing. Faster, but trips "
                          "anti-spam / reCAPTCHA-v3 (e.g. Ashby) — only for forms with no bot protection")
@@ -606,7 +624,7 @@ def main() -> int:
                           str(args.cover_letter) if args.cover_letter else None,
                           field_patterns, ats_overrides, ats, adapter)
         assert_safe(plan)
-        _print_plan(plan)
+        _print_plan(plan, show_values=args.show_values)
 
         result = {"filled": 0, "failed": []}
         if not args.dry_run:

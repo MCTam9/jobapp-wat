@@ -164,9 +164,18 @@ Steps
   set_input_files, select_combobox}. The single click codepath, `select_combobox`,
   opens a custom dropdown, optionally **types the value** to drive a type-to-filter
   list, and clicks an element whose role is exactly `option` (re-checked immediately
-  before the click) — never a button or submit control, and **never presses Enter**
-  — so it still cannot advance pages or press Apply/Submit. Submission is always
-  Vincent's.
+  before the click) AND whose text is not submit-like (`_SUBMIT_LIKE_RE`, now on BOTH
+  the two-pass and live paths) — never a button or submit control, and **never
+  presses Enter** — so it still cannot advance pages or press Apply/Submit.
+  Submission is always Vincent's.
+- **Navigation tripwire (both paths):** every executor action captures `page.url`
+  before it runs and asserts it unchanged after; any navigation aborts the fill with
+  a loud message and leaves the window for inspection (a fill/select/check must never
+  navigate). This is the universal version of the guard `select_yesno` already used.
+- **PII hygiene:** the printed plan MASKS field values by default (pass `--show-values`
+  to reveal). `--screenshot` PNGs still capture the full filled form (contact/EEO
+  answers) to `.tmp/` — treat them as sensitive. The CDP debug port is bound to
+  `127.0.0.1` (loopback, but unauthenticated — anything local can drive a live session).
 - Never fabricate: blank source value → skip + report (`skipped_no_value`). Consent
   checkboxes are always left for Vincent.
 - The only other click is the guarded **add-section** click (`--add-section`): it
