@@ -25,13 +25,12 @@ that overflows one page prints a ⚠ warning (mirrors render_cv_pdf.py).
 Usage:
     python tools/render_letter_pdf.py output/CoverLetter_Example_Computational.md
 """
-import sys
 import os
 import re
-import html
-import subprocess
+import sys
 
-CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+# Shared markdown->PDF helpers (inline bold, page count, and the auto-fit renderer).
+from _render_common import inline, render_fit  # noqa: E402
 
 # Optional display font for the name letterhead. Set CV_DISPLAY_FONT to an .otf/.ttf
 # path to use a custom face; otherwise the name falls back to the sans-serif stack.
@@ -62,13 +61,6 @@ p { margin: 0 0 15pt 0; }
 .sig-contact { font-size: 8.8pt; color: #8a8a8a; line-height: 1.5; margin: 0; }
 strong { font-weight: 700; }
 """
-
-
-def inline(text):
-    text = html.escape(text)
-    text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
-    text = text.replace("--", "&ndash;") if False else text  # keep em dashes as written
-    return text
 
 
 def parse(md):
@@ -135,38 +127,12 @@ def parse(md):
     return "\n".join(out)
 
 
-def _page_count(pdf_path):
-    """Rendered PDF page count (pypdf, with a raw-parse fallback); None if unknown.
-    Used to warn when a cover letter spills past one page. Same approach as
-    render_cv_pdf.py — do NOT use Spotlight metadata (it lags file writes)."""
-    try:
-        from pypdf import PdfReader
-        return len(PdfReader(pdf_path).pages)
-    except Exception:
-        pass
-    try:
-        with open(pdf_path, "rb") as f:
-            data = f.read()
-        n = len(re.findall(rb"/Type\s*/Page(?![sX])", data))
-        return n or None
-    except Exception:
-        return None
-
-
 def render(md_path, pdf_path):
+    """Render the letter to one page, auto-shrinking the type if it would overflow.
+    Returns (pages, scale)."""
     with open(md_path, "r", encoding="utf-8") as f:
         body = parse(f.read())
-    doc = f"<!doctype html><html><head><meta charset='utf-8'><style>{CSS}</style></head><body>{body}</body></html>"
-    tmp_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(md_path))), ".tmp")
-    os.makedirs(tmp_dir, exist_ok=True)
-    html_path = os.path.join(tmp_dir, os.path.splitext(os.path.basename(md_path))[0] + ".html")
-    with open(html_path, "w", encoding="utf-8") as f:
-        f.write(doc)
-    subprocess.run([
-        CHROME, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
-        f"--print-to-pdf={pdf_path}", "file://" + html_path,
-    ], check=True, capture_output=True)
-    return pdf_path
+    return render_fit(md_path, pdf_path, css=CSS, body=body)
 
 
 def main(argv):
@@ -175,13 +141,13 @@ def main(argv):
         return 1
     for md in argv:
         pdf = os.path.splitext(md)[0] + ".pdf"
-        render(md, pdf)
-        pages = _page_count(pdf)
+        pages, scale = render(md, pdf)
+        note = "" if scale == 1.0 else f" (auto-fit {scale:.3f})"
         if pages and pages > 1:
-            print(f"rendered  {md}  ->  {pdf}   ⚠ {pages} PAGES — a cover letter must "
-                  f"be ONE page; tighten paragraphs or remove a duplicated contact block.")
+            print(f"rendered  {md}  ->  {pdf}   ⚠ {pages} PAGES even at min scale "
+                  f"{scale:.3f} — genuinely too long; tighten a paragraph.")
         else:
-            print(f"rendered  {md}  ->  {pdf}")
+            print(f"rendered  {md}  ->  {pdf}{note}")
     return 0
 
 

@@ -15,13 +15,13 @@ Notes / quirks learned:
   - Contact-line segments still holding a literal "[link]" placeholder are dropped, so
     an un-filled Portfolio/LinkedIn URL never prints. Re-run once the URLs are added.
 """
-import sys
 import os
 import re
-import html
-import subprocess
+import sys
 
-CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+# Shared markdown->PDF helpers (inline bold, page count, and the auto-fit renderer).
+# render_cv_pdf.py runs as `python tools/render_cv_pdf.py`, so tools/ is on sys.path[0].
+from _render_common import inline, render_fit  # noqa: E402
 
 # Optional display font for the name letterhead. Set CV_DISPLAY_FONT to an .otf/.ttf
 # path to use a custom face; otherwise the name falls back to the sans-serif stack.
@@ -90,13 +90,6 @@ li { margin: 0 0 2.8pt 0; padding-left: 1pt; }
 strong { font-weight: 700; }
 .skills li { margin-bottom: 2.8pt; }
 """
-
-
-def inline(text):
-    """Escape HTML, then render **bold** as <strong>."""
-    text = html.escape(text)
-    text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
-    return text
 
 
 def strip_placeholder_contacts(line):
@@ -181,44 +174,12 @@ def parse(md):
     return "\n".join(out)
 
 
-def _page_count(pdf_path):
-    """Rendered PDF page count by reading the PDF directly (pypdf); None if it can't
-    be determined. Used to warn when a CV spills past one page.
-
-    NB: do NOT use macOS Spotlight (`mdls kMDItemNumberOfPages`) here — its metadata
-    lags file writes, so re-rendering the same path returns the *previous* render's
-    page count and silently misses genuine overflows.
-    """
-    try:
-        from pypdf import PdfReader
-        return len(PdfReader(pdf_path).pages)
-    except Exception:
-        pass
-    # Fallback with no third-party dep: count page objects in the raw PDF, being
-    # careful not to match the /Pages tree node (its "Page" is followed by "s").
-    try:
-        with open(pdf_path, "rb") as f:
-            data = f.read()
-        n = len(re.findall(rb"/Type\s*/Page(?![sX])", data))
-        return n or None
-    except Exception:
-        return None
-
-
 def render(md_path, pdf_path):
+    """Render the CV to one page, auto-shrinking the type if it would overflow.
+    Returns (pages, scale)."""
     with open(md_path, "r", encoding="utf-8") as f:
         body = parse(f.read())
-    doc = f"<!doctype html><html><head><meta charset='utf-8'><style>{CSS}</style></head><body>{body}</body></html>"
-    tmp_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(md_path))), ".tmp")
-    os.makedirs(tmp_dir, exist_ok=True)
-    html_path = os.path.join(tmp_dir, os.path.splitext(os.path.basename(md_path))[0] + ".html")
-    with open(html_path, "w", encoding="utf-8") as f:
-        f.write(doc)
-    subprocess.run([
-        CHROME, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
-        f"--print-to-pdf={pdf_path}", "file://" + html_path,
-    ], check=True, capture_output=True)
-    return pdf_path
+    return render_fit(md_path, pdf_path, css=CSS, body=body)
 
 
 def main(argv):
@@ -234,13 +195,13 @@ def main(argv):
         return 1
     for md in args:
         pdf = out if out else os.path.splitext(md)[0] + ".pdf"
-        render(md, pdf)
-        pages = _page_count(pdf)
+        pages, scale = render(md, pdf)
+        note = "" if scale == 1.0 else f" (auto-fit {scale:.3f})"
         if pages and pages > 1:
-            print(f"rendered  {md}  ->  {pdf}   ⚠ {pages} PAGES — a CV must be ONE "
-                  f"page; trim content (bullets/profile/education sub-lines).")
+            print(f"rendered  {md}  ->  {pdf}   ⚠ {pages} PAGES even at min scale "
+                  f"{scale:.3f} — genuinely too long; trim a bullet or a profile line.")
         else:
-            print(f"rendered  {md}  ->  {pdf}")
+            print(f"rendered  {md}  ->  {pdf}{note}")
     return 0
 
 
