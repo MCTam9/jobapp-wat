@@ -1,9 +1,21 @@
 # Workflow: scrape_jobs
 
 ## Objective
-Search the configured job boards for roles matching `config/search.yaml`, through
-the AdsPower anti-detect browser + residential proxy, and produce a deduped list
-of job stubs (and, on demand, full job descriptions) for downstream matching.
+Search the configured job sources for roles matching `config/search.yaml`, and produce
+a deduped list of job stubs (and, on demand, full job descriptions) for downstream
+matching. There are TWO classes of source, and a complete sweep uses both:
+
+1. **Aggregators** (LinkedIn, Indeed, Dezeen) — scraped through a real browser on a
+   residential proxy, because they actively block automation.
+2. **Company ATS boards** (Workable, Ashby, Greenhouse, Lever, SmartRecruiters) —
+   public JSON APIs, no browser and no proxy. Added 2026-07-30 (see below).
+
+**Why class 2 exists (do not skip it).** The pipeline was aggregator-only until an
+audit of seven roles Vincent found himself: FOUR of them (Seamflow, Zero100 and both
+AECOM AI roles) appeared NOWHERE in 2,960 scraped stubs, because they live only on
+company ATS boards. Two of those four were the best-fitting roles in the batch. An
+aggregator-only sweep systematically misses ATS-hosted startups and scale-ups, which
+is exactly Vincent's best-converting segment.
 
 ## When to use
 - "Find jobs", "scrape LinkedIn/Indeed for X roles", "what's open for Part II /
@@ -19,6 +31,8 @@ of job stubs (and, on demand, full job descriptions) for downstream matching.
 | `tools/scraping/linkedin_search.py` | LinkedIn guest job search → stubs | Built |
 | `tools/scraping/indeed_search.py` | Indeed search → stubs | Built |
 | `tools/scraping/dezeen_search.py` | Dezeen Jobs (dezeenjobs.com) location feed → stubs | Built |
+| `tools/scraping/ats_search.py` | **Company ATS boards → stubs WITH full JDs.** Workable (global search), Ashby / Greenhouse / Lever / SmartRecruiters (per-company). Public JSON APIs: no browser, no proxy. | Built |
+| `config/ats_boards.yaml` | Workable query list + per-platform company slugs | Built |
 | `tools/scraping/job_scrape_listing.py` | One listing URL → full JD JSON | Built |
 | `tools/scraping/preflight_check.py` | Gate: AdsPower + .env + profile (+ LinkedIn session) | Built |
 | `tools/scraping/create_profile.py` | One-time: create/update the AdsPower profile + proxy | Built |
@@ -103,9 +117,57 @@ for `--live`.)
    through AdsPower: a plain fetch returns 403 (`cf-mitigated: challenge`,
    "Just a moment"). The real-browser profile runs the challenge JS and clears it;
    `dezeen_search.py` aborts with a clear message if the challenge survives.
-2. **Combine + filter**: merge the per-search JSONs, apply `config/search.yaml`
-   `filters` (exclude_title, location_allow, max_age_days), dedup by link →
-   `.tmp/jobs_raw.json`.
+
+1b. **Sweep the company ATS boards** (cheap — run this EVERY sweep, and run it FIRST
+   if you are short on time, because it costs no proxy bandwidth and returns JDs):
+   ```bash
+   python tools/scraping/ats_search.py --all-boards --max-age-days 14 \
+       --output .tmp/ats_all.json
+   ```
+   Or one platform at a time:
+   ```bash
+   python tools/scraping/ats_search.py --platform workable \
+       --query "AI Engineer" --location London --pages 2 --output .tmp/ats_wk.json
+   python tools/scraping/ats_search.py --platform ashby --company seamflow \
+       --output .tmp/ats_ashby.json
+   ```
+   Two things make this path different from the aggregators:
+   - **No browser, no proxy, no Cloudflare.** Plain HTTPS + JSON. Nothing to challenge,
+     no metered residential bandwidth, and it does not break when a DOM changes.
+   - **JDs come back INLINE** (Workable / Ashby / Greenhouse / Lever), so results are
+     scorable with NO second fetch — the expensive, block-prone `job_scrape_listing`
+     step is skipped entirely. Verified live: 31/31 shortlisted roles scored with real
+     JDs and zero extra fetches. **Exception: SmartRecruiters'** list endpoint returns
+     no description, so those still need a per-posting fetch before scoring.
+
+   **Coverage is only as good as the slug list.** Only Workable has a GLOBAL search;
+   Ashby/Greenhouse/Lever/SmartRecruiters are per-company, so they find nothing for a
+   company not in `config/ats_boards.yaml`. Whenever a company turns up that uses one
+   of these platforms, add its slug (the path segment of its board URL) — that converts
+   a one-off find into a permanently monitored board. A wrong slug just 404s, is
+   reported, and is skipped, so guessing costs nothing.
+2. **Combine + filter**: merge the per-search JSONs (aggregator stubs AND
+   `.tmp/ats_*.json` from step 1b — they share one schema, so they merge directly),
+   apply `config/search.yaml` `filters` (exclude_title, location_allow, max_age_days),
+   dedup by link → `.tmp/jobs_raw.json`.
+   ```bash
+   python tools/scraping/combine_jobs.py --inputs .tmp/li_ai_engineer.json ... \
+       .tmp/ats_all.json --max-age-days 14 --dropped-output .tmp/dropped_audit.json \
+       --output .tmp/jobs_raw.json
+   ```
+   **NEVER pass a bare `.tmp/li_*.json` glob.** `.tmp/` accumulates files across
+   sessions, so a glob silently merges STALE scrapes from previous runs into today's
+   result (hit 2026-07-30: a glob pulled ~80 old files and inflated a 326-stub run to
+   2,205). List today's files explicitly, and in bash use an ARRAY (`"${FILES[@]}"`) —
+   an unquoted string variable arrives at argparse as one path.
+   - `--max-age-days N` overrides `filters.max_age_days` for a one-off window without
+     editing the checked-in config. It prints which window it used.
+   - `--dropped-output` writes every filtered-out job annotated with `_dropped_by`
+     (title/location/age). **Audit it.** Counts alone hide FALSE drops: this is how the
+     `location_allow: ["london"]` bug surfaced, which was silently binning genuinely
+     London roles whose location string never says "London" ("Camden", "Bromley BR1",
+     "Putney", "Shepherd's Bush") — 13 of 45 location drops, ~29%. `location_allow`
+     now lists the 32 boroughs + common districts.
    **`keep_title_override` (Part II rescue)**: a seniority word in `exclude_title`
    (notably `lead `) was silently dropping legitimate Part II / junior roles like
    "Part 2 project lead or recently qualified architect" (Jan Kattein, 2026-06-25).
@@ -116,7 +178,10 @@ for `--live`.)
    terms unambiguously junior so a genuine "Senior …" post is never rescued.
    `combine_jobs.py` prints a "Part II rescued from title block: N" line (no silent
    behaviour); regression tests in `tests/scraping/test_combine.py`.
-3. **Fetch full JDs** for the shortlist only (not every stub — saves volume):
+3. **Fetch full JDs** for the shortlist only (not every stub — saves volume).
+   **Skip this entirely for anything that came from step 1b** except SmartRecruiters:
+   Workable/Ashby/Greenhouse/Lever stubs already carry their JD, and re-fetching them
+   through the browser just re-exposes them to Cloudflare for no gain.
    ```bash
    python tools/scraping/job_scrape_listing.py --url "<listing-url>" \
        --output .tmp/jd_<slug>.json
@@ -130,10 +195,22 @@ for `--live`.)
    python tools/tracker/cross_reference.py --input .tmp/jobs_raw.json \
        --output .tmp/jobs_new.json
    ```
-   It buckets each job as already-applied / closed / in-tracker / new and writes
-   only the genuinely new ones to --output. Caveat: company match can't resolve
-   ACRONYMS (e.g. RSHP vs "Rogers Stirk Harbour") — spot-check marquee names by
-   full name before trusting "new". Present/score from the `new` bucket only.
+   It buckets each job as already-applied / closed / in-tracker / **same-company-new-
+   role** / new, and writes the genuinely-new ones (including same-company-new-role)
+   to --output.
+   - **`same_company_new_role` (added 2026-07-30)**: a COMPANY-only match says nothing
+     about the ROLE. Distyl's live "AI Engineer" was binned as closed purely because an
+     "AI Strategist" application there had been rejected — a real miss, of a real fit.
+     The tool now compares titles and keeps a different role, annotated with the prior
+     history. Recovered +45 roles across one sweep. Read the history before applying:
+     a firm that has rejected him once may still be worth a different role, but it is a
+     judgement call, not an automatic yes.
+   - Caveat: company match can't resolve ACRONYMS (e.g. RSHP vs "Rogers Stirk Harbour")
+     — spot-check marquee names by full name before trusting "new".
+   - **No silent caps when presenting.** Score/present from the new buckets, and if you
+     show a top-N, SAY it is a top-N. Goodlord (a genuinely strong fit) was lost once by
+     presenting "top 18" of 281 without saying so — it ranked #81 on the title-only
+     pre-rank and scored 60 on the real JD.
 5. Hand off: `match_and_score` consumes the JDs; `track_application` records the
    finds as `New` in the tracker.
 
@@ -209,6 +286,29 @@ or the query list for a quick pass; use the full set for a thorough sweep.
 No fit scoring, no application, no writing to the tracker. It scrapes and parses,
 nothing more — judgment stays with the agent in later workflows.
 
+## Indeed has NO post-date on its search cards (fixed 2026-07-30)
+Indeed's result cards carry title/salary/type/benefits but **no "Posted N days ago"**
+text, so every Indeed stub arrived with an empty `posted` and sailed through the age
+filter (which never drops on doubt). A date window therefore did not apply to Indeed at
+all — 69/69 stubs were kept as "unknown age". There is no selector to fix; the data is
+not in the card. Fixed at the source instead: `indeed_search.py --max-age-days N` sets
+Indeed's own `fromage=N` query param, filtering SERVER-SIDE. Always pass it when a run
+is date-scoped.
+
+## Query set is TUNED FROM MEASURED YIELD, not intuition (2026-07-30)
+`config/search.yaml`'s `searches` was retuned by running every query and counting how
+many results survived filtering AND pre-ranked >= 60. Findings worth preserving:
+- **"Full Stack Engineer" was the highest-yield query of the whole sweep** (7 high
+  scorers, 24 new roles) and was MISSING. Vincent's strongest shipped artifact is a
+  production Next.js/TypeScript/Stripe storefront, so full-stack/product-engineer is a
+  CORE track, not an adjacent one.
+- `DfMA` / `Modern Methods of Construction` / `Design for Manufacture and Assembly`
+  returned ZERO usable rows: they were pinned to location "United Kingdom" and the
+  london-only filter then deleted every hit. Pure wasted bandwidth; repointed at London.
+- Literal Part II titles ("Part 2 Architectural Assistant", "Junior Architect") each
+  yielded fits and were all absent; the AEC side had only abstract titles.
+Re-measure periodically. A query that stops yielding is a candidate for removal.
+
 ## Status (2026-06-12)
 **Selectors verified live** against the JobApp-LinkedIn AdsPower profile (MPP UK
 residential proxy). First full run: 5 searches × 2 boards × 2 pages → 194 stubs →
@@ -218,3 +318,17 @@ link's `span[title]`. Live fixtures captured (`tests/scraping/fixtures/*_live.ht
 with regression tests in `tests/scraping/test_parsers.py` (5 passing). Step 2
 combine/filter/dedup is now a real tool (`combine_jobs.py`), not ad-hoc.
 Pre-flight is a gate (`preflight_check.py`); profile setup is `create_profile.py`.
+
+## Status update (2026-07-30) — ATS boards added
+`ats_search.py` closes the aggregator-only coverage gap. Verified live across all five
+platforms: a Workable global search for "AI Engineer"/London returns **Zero100 on page
+one** (a role absent from 2,960 aggregator stubs), and the Ashby adapter returns
+Seamflow's Applied AI Engineer. Full `--all-boards` sweep: 1,788 postings → 682 unique
+in-window → 34 after London/title filters → 31 new after cross-reference, all scored
+from inline JDs with zero extra fetches. 11 unit tests in
+`tests/scraping/test_ats_search.py` cover every parser plus HTML stripping, date
+normalisation, the never-drop-on-doubt age rule and dedup, so a platform changing its
+JSON shape fails in tests rather than silently returning zero jobs.
+
+**Recommended order for a full sweep:** ATS boards (step 1b, cheap) → aggregators
+(step 1) → combine with explicit file list → cross-reference → score.

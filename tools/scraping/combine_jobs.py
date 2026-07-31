@@ -78,12 +78,26 @@ def _age_days(posted: str, today: date) -> int | None:
     return None
 
 
-def filter_jobs(jobs: list[dict], filters: dict, today: date) -> tuple[list[dict], dict]:
-    """Apply the search.yaml filters. Returns (kept, drop_counts_by_reason)."""
+def filter_jobs(jobs: list[dict], filters: dict, today: date,
+                dropped_sink: list[dict] | None = None) -> tuple[list[dict], dict]:
+    """Apply the search.yaml filters. Returns (kept, drop_counts_by_reason).
+
+    Pass `dropped_sink` to collect every dropped job annotated with `_dropped_by`
+    ('title' | 'location' | 'age'). Counts alone hide FALSE drops — a mis-tuned
+    exclude_title term or a board writing "United Kingdom" instead of "London"
+    silently bins a real fit. Auditing the dropped list is how those surface."""
     exclude_title = [t.lower() for t in (filters.get("exclude_title") or [])]
     keep_override = [t.lower() for t in (filters.get("keep_title_override") or [])]
     location_allow = [l.lower() for l in (filters.get("location_allow") or [])]
     max_age = filters.get("max_age_days")
+
+    def _drop(job: dict, reason: str, detail: str = "") -> None:
+        if dropped_sink is not None:
+            rec = dict(job)
+            rec["_dropped_by"] = reason
+            if detail:
+                rec["_dropped_detail"] = detail
+            dropped_sink.append(rec)
 
     kept: list[dict] = []
     drops = {"title": 0, "location": 0, "age": 0, "rescued": 0}
@@ -100,14 +114,17 @@ def filter_jobs(jobs: list[dict], filters: dict, today: date) -> tuple[list[dict
                 drops["rescued"] += 1
             else:
                 drops["title"] += 1
+                _drop(j, "title", next(b for b in exclude_title if b in title))
                 continue
         if location_allow and not any(ok in loc for ok in location_allow):
             drops["location"] += 1
+            _drop(j, "location", j.get("location", ""))
             continue
         if max_age is not None:
             age = _age_days(j.get("posted", ""), today)
             if age is not None and age > max_age:
                 drops["age"] += 1
+                _drop(j, "age", f"{age}d ({j.get('posted','')})")
                 continue
         kept.append(j)
     return kept, drops
@@ -131,9 +148,17 @@ def main() -> int:
                     help="per-search JSON files (globs expanded by the shell)")
     ap.add_argument("--output", type=Path, default=_REPO_ROOT / ".tmp" / "jobs_raw.json")
     ap.add_argument("--config", type=Path, default=_DEFAULT_CONFIG)
+    ap.add_argument("--max-age-days", type=int, default=None,
+                    help="override config filters.max_age_days for a one-off window "
+                         "(e.g. 14 = last 2 weeks); does not touch search.yaml")
+    ap.add_argument("--dropped-output", type=Path, default=None,
+                    help="write every filtered-out job here, annotated with _dropped_by "
+                         "(title/location/age), so false drops can be audited")
     args = ap.parse_args()
 
     filters = (yaml.safe_load(args.config.read_text(encoding="utf-8")) or {}).get("filters", {})
+    if args.max_age_days is not None:
+        filters = {**filters, "max_age_days": args.max_age_days}  # copy: never mutate the loaded config
     today = date.today()
 
     raw: list[dict] = []
@@ -146,20 +171,30 @@ def main() -> int:
         per_file.append((p.name, len(stubs)))
         raw.extend(stubs)
 
-    filtered, drops = filter_jobs(raw, filters, today)
+    dropped_sink: list[dict] | None = [] if args.dropped_output else None
+    filtered, drops = filter_jobs(raw, filters, today, dropped_sink)
     deduped, dup_dropped = dedup(filtered)
+
+    if args.dropped_output is not None and dropped_sink is not None:
+        args.dropped_output.parent.mkdir(parents=True, exist_ok=True)
+        args.dropped_output.write_text(json.dumps(dropped_sink, indent=2), encoding="utf-8")
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(deduped, indent=2), encoding="utf-8")
 
     print("combine_jobs — Step 2 summary")
     print("=" * 40)
+    win = filters.get("max_age_days")
+    print(f"  age window: {win if win is not None else 'none'} day(s)"
+          + ("  (CLI override)" if args.max_age_days is not None else "  (from config)"))
     for name, n in per_file:
         print(f"  {name}: {n} stub(s)")
     print(f"  merged: {len(raw)}")
     print(f"  dropped by filter — title:{drops['title']} location:{drops['location']} age:{drops['age']}")
     print(f"  Part II rescued from title block: {drops.get('rescued', 0)}")
     print(f"  dropped as duplicate link: {dup_dropped}")
+    if args.dropped_output is not None:
+        print(f"  dropped detail → {args.dropped_output} (audit for false drops)")
     print(f"  → {len(deduped)} unique job(s) written to {args.output}")
     return 0
 
