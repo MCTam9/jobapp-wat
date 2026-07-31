@@ -16,13 +16,14 @@ import argparse
 import json
 import re
 import sys
+from html import unescape
 from pathlib import Path
 
 from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _browser import goto_resilient, open_browser, polite_delay, settle  # noqa: E402
-from _jobio import dump_jobs, normalize_job  # noqa: E402
+from _jobio import dump_jobs, load_jobs, normalize_job  # noqa: E402
 
 # Container selectors in priority order — first non-trivial hit wins.
 JD_SELECTORS = [
@@ -105,9 +106,48 @@ def _clean(text: str) -> str:
     return "\n".join(ln for ln in lines if ln)
 
 
+def _jsonld_jobposting(soup) -> dict:
+    """Pull the schema.org JobPosting blob many boards emit (Dezeen, Greenhouse,
+    Indeed, LinkedIn). It states title/company/location/date outright, so it beats
+    guessing at CSS selectors: Dezeen's only <h1> is the SITE banner ("Dezeen
+    Jobs"), which silently became the job title on every single-URL fetch.
+
+    Returns {} when absent or unparseable — callers keep their selector fallback."""
+    for sc in soup.find_all("script", type="application/ld+json"):
+        try:
+            data = json.loads(sc.string or sc.get_text() or "")
+        except (ValueError, TypeError):
+            continue
+        nodes = data if isinstance(data, list) else (data.get("@graph") or [data])
+        for node in nodes:
+            if not isinstance(node, dict) or node.get("@type") != "JobPosting":
+                continue
+            org = node.get("hiringOrganization")
+            company = org.get("name", "") if isinstance(org, dict) else (org or "")
+            loc = node.get("jobLocation")
+            if isinstance(loc, list):
+                loc = loc[0] if loc else {}
+            addr = loc.get("address", "") if isinstance(loc, dict) else ""
+            if isinstance(addr, dict):  # some boards nest a PostalAddress
+                addr = ", ".join(
+                    str(addr[k]) for k in
+                    ("addressLocality", "addressRegion", "addressCountry") if addr.get(k)
+                )
+            return {
+                "title": str(node.get("title") or "").strip(),
+                "company": str(company or "").strip(),
+                "location": str(addr or "").strip(),
+                "posted": str(node.get("datePosted") or "").strip(),
+                "description": str(node.get("description") or ""),
+            }
+    return {}
+
+
 def extract_description(html: str) -> dict:
-    """Return {title, company, description} best-effort from a listing page."""
+    """Return {title, company, location, posted, salary, description} best-effort
+    from a listing page. Structured JobPosting data wins where present."""
     soup = BeautifulSoup(html, "html.parser")
+    meta = _jsonld_jobposting(soup)  # before decompose() strips the ld+json <script>
     for tag in soup(["script", "style", "noscript"]):
         tag.decompose()
 
@@ -141,13 +181,22 @@ def extract_description(html: str) -> dict:
         description = max(blocks, key=len, default="")
 
     description = clean_description(description)
+    if not description and meta.get("description"):
+        # Last resort: the JobPosting blob carries an HTML-escaped body.
+        description = _clean(
+            BeautifulSoup(unescape(meta["description"]), "html.parser").get_text("\n", strip=True)
+        )
     # Many boards (Dezeen especially) print a "Salary: £x - £y" / "Salary:
     # Undisclosed" line in the body. Capture it so it reaches the tracker.
     salary = ""
     m = re.search(r"Salary:\s*([^\n]+)", description)
     if m:
         salary = m.group(1).strip()
-    return {"title": title, "company": company, "salary": salary,
+    return {"title": meta.get("title") or title,
+            "company": meta.get("company") or company,
+            "location": meta.get("location", ""),
+            "posted": meta.get("posted", ""),
+            "salary": salary,
             "description": description}
 
 
@@ -250,13 +299,18 @@ def main() -> int:
     ap.add_argument("--url", help="listing URL to fetch")
     ap.add_argument("--input", type=Path, help="batch: jobs JSON of stubs to enrich with JDs")
     ap.add_argument("--html-file", type=Path, help="parse cached HTML instead of fetching")
+    ap.add_argument("--save-html", type=Path,
+                    help="also write the fetched HTML here (feed it back via --html-file "
+                         "to iterate on selectors without re-fetching a gated board)")
     ap.add_argument("--output", type=Path, help="write JSON result here")
     args = ap.parse_args()
 
     # Batch mode: one session, many listings → enriched jobs list.
     if args.input:
-        data = json.loads(args.input.read_text(encoding="utf-8"))
-        stubs = data.get("jobs", []) if isinstance(data, dict) else data
+        # Shared loud loader. Hand-rolling the envelope unwrap here is exactly
+        # the silent-drop bug _jobio was written to kill: a bare single-job dict
+        # evaporated to [] with no error.
+        stubs = load_jobs(args.input)
         enriched = fetch_batch(stubs)
         got = sum(1 for j in enriched if j.get("description"))
         print(f"\n  batch: {got}/{len(enriched)} JD(s) fetched", flush=True)
@@ -268,7 +322,11 @@ def main() -> int:
     if args.html_file:
         result = extract_description(args.html_file.read_text(encoding="utf-8"))
     elif args.url:
-        result = extract_description(fetch_html(args.url))
+        html = fetch_html(args.url)
+        if args.save_html:
+            args.save_html.parent.mkdir(parents=True, exist_ok=True)
+            args.save_html.write_text(html, encoding="utf-8")
+        result = extract_description(html)
         result["link"] = args.url
     else:
         print("  error: --url, --input, or --html-file is required", file=sys.stderr)

@@ -43,7 +43,12 @@ field_patterns:
   # Anchor to the label start: a loose 'preferred name' also matches the
   # parenthetical in "Full legal name (if different from your preferred name)",
   # stealing that field from full_name (live CuspAI/Ashby form, 2026-07-04).
-  preferred_name: ['^preferred', 'nickname', 'known as', 'goes by']
+  # But the bare '^preferred' anchor was ALSO too loose: on a now-remote.com form
+  # (2026-07-30) it matched "Preferred work arrangement" AND "Preferred employment
+  # type", which would have typed the nickname into two unrelated dropdowns. Same bug
+  # class as the Rightmove 'referr' collision — keep it NAME-scoped.
+  preferred_name: ['^preferred\s+(first\s+|last\s+|full\s+)?name', 'preferred name',
+                   'nickname', 'known as', 'goes by']
   # legal_name is DISTINCT from full_name: legal docs read "Man Cheng Tam" (no
   # "Vincent"), so a "legal name" field must NOT get the professional full_name.
   # Checked before full_name so "Full legal name" resolves here.

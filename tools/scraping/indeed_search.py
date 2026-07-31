@@ -28,9 +28,17 @@ BASE = "https://uk.indeed.com/jobs"
 SOURCE = "Indeed"
 
 
-def build_search_url(query: str, location: str, *, start: int = 0) -> str:
-    qs = urlencode({"q": query, "l": location, "start": start})
-    return f"{BASE}?{qs}"
+def build_search_url(query: str, location: str, *, start: int = 0,
+                     max_age_days: int | None = None) -> str:
+    # Indeed's search cards carry NO posted-date text (verified 2026-07-30: the
+    # card DOM has title/salary/type/benefits but no "Posted N days ago"), so the
+    # downstream age filter in combine_jobs can't bound Indeed results. Indeed's own
+    # `fromage=N` query param filters to the last N days SERVER-SIDE, which is the
+    # reliable way to honour a date window for this board.
+    params = {"q": query, "l": location, "start": start}
+    if max_age_days is not None:
+        params["fromage"] = max_age_days
+    return f"{BASE}?{urlencode(params)}"
 
 
 def _text(node) -> str:
@@ -81,8 +89,9 @@ def parse_search_results(html: str) -> list[dict]:
     return jobs
 
 
-def fetch_search_html(query: str, location: str, *, start: int = 0) -> str:
-    url = build_search_url(query, location, start=start)
+def fetch_search_html(query: str, location: str, *, start: int = 0,
+                      max_age_days: int | None = None) -> str:
+    url = build_search_url(query, location, start=start, max_age_days=max_age_days)
     with open_browser() as page:
         page.goto(url, wait_until="load", timeout=60_000)
         settle(page)
@@ -94,6 +103,10 @@ def main() -> int:
     ap.add_argument("--query")
     ap.add_argument("--location", default="United Kingdom")
     ap.add_argument("--pages", type=int, default=1, help="result pages (~15 jobs each)")
+    ap.add_argument("--max-age-days", type=int, default=None,
+                    help="server-side date window via Indeed's fromage=N (e.g. 14 = "
+                         "last 2 weeks); Indeed cards carry no date, so this is the "
+                         "only reliable way to bound age for this board")
     ap.add_argument("--html-file", type=Path, help="parse cached HTML instead of fetching")
     ap.add_argument("--save-html", type=Path, help="save fetched HTML (page 1) for fixtures")
     ap.add_argument("--output", type=Path, help="write JSON results here")
@@ -110,7 +123,8 @@ def main() -> int:
         target = max(1, args.pages) * jobs_per_page
         start = 0
         for _ in range(max_requests):
-            html = fetch_search_html(args.query, args.location, start=start)
+            html = fetch_search_html(args.query, args.location, start=start,
+                                     max_age_days=args.max_age_days)
             if args.save_html and start == 0:
                 args.save_html.parent.mkdir(parents=True, exist_ok=True)
                 args.save_html.write_text(html, encoding="utf-8")

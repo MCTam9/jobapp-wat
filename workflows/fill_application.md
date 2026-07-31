@@ -151,7 +151,9 @@ Steps
    role's salary). Flag any field where `application_answers.json` is blank and ask
    Vincent rather than guessing.
 4. **Dry-run, then fill:**
-   `python tools/apply/form_fill_fields.py --form-map .tmp/form_map.json --answers .tmp/answers.json --cv output/<..>/CV.pdf --cover-letter output/<..>/CoverLetter.pdf --screenshot .tmp/filled.png --dry-run`
+   `python tools/apply/form_fill_fields.py --form-map .tmp/form_map.json --answers .tmp/answers.json --cv output/<..>/CV.pdf --cover-letter output/<..>/CoverLetter.pdf --screenshot .tmp/filled.png --hold 1800 --dry-run`
+   `--hold` is NOT optional on the own/proxy drivers (see the driver note above):
+   without it the filled window closes before Vincent can review and submit.
    Review the printed plan + the SKIPPED list; then re-run without `--dry-run` to
    fill the live window.
 5. **Hand to Vincent:** the window stays open with everything filled. He checks each
@@ -279,6 +281,23 @@ Steps
   if it still flags, fall back to manual fill — the mapping is proven, the block is the
   ATS's anti-automation, not our data. The legacy proxy path is still available via
   `apply_session.py --proxy` / `JOBAPP_APPLY_DRIVER=proxy`.
+- **`--fast` is now BLOCKED on bot-scoring portals (learned the hard way 2026-07-30).**
+  `--fast` swaps per-character typing for one instant `.fill()`. On Workable (Zero100)
+  that got the session flagged by Cloudflare Turnstile and Vincent had to redo the
+  application by hand. Adapters that score behaviour now carry `bot_protection: true`
+  (workable, ashby, workday, smartrecruiters, teamtailor) and `form_autofill_live.py`
+  IGNORES `--fast` for them, printing a loud override notice. Only use `--fast` on a
+  portal with no bot protection. If asked to "just paste it in", the honest answer for
+  these portals is that humanised typing costs a minute and protects the submission.
+- **Do NOT re-fill the same form repeatedly.** Every pass re-mutates every field, and
+  repeated programmatic rewriting of one form in a single session is itself a bot
+  signal, independent of typing speed. The Zero100 form was filled FOUR times (initial,
+  radio retry, a factual correction, a final paste) before it was flagged. Get the
+  answers right in `answers.json` BEFORE the first fill: dry-run, read the plan, read
+  the questions off a screenshot if labels are truncated, and only then execute. If a
+  correction is unavoidable, prefer editing that one field by hand in the open window.
+  Also note a filled textarea's LABEL absorbs its content, so its `free_text` key stops
+  matching on a second pass — another reason one clean pass beats four.
 - **Platforms:** two-pass path tuned for Greenhouse / Lever / generic. LIVE path
   handles SAP SuccessFactors (EY/Dentons) and other SPA/shadow-DOM portals via
   `config/site_adapters.yaml` — add a new portal by adding an adapter block (match

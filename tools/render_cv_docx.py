@@ -23,10 +23,13 @@ Markdown dialect (identical to render_cv_pdf.py):
 
 No external services; needs python-docx (already in requirements.txt).
 """
+import argparse
 import sys
 import os
 import re
 
+# render_cv_docx.py runs as `python tools/render_cv_docx.py`, so tools/ is sys.path[0].
+from _cli import EXIT_USAGE, die, run  # noqa: E402
 from docx import Document
 from docx.shared import Pt, RGBColor, Mm
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -203,23 +206,28 @@ def render(md_path, docx_path):
     return docx_path
 
 
-def main(argv):
-    args, out = [], None
-    it = iter(argv)
-    for a in it:
-        if a in ("-o", "--out"):
-            out = next(it)
-        else:
-            args.append(a)
-    if not args:
-        print(__doc__)
-        return 1
-    for md in args:
-        docx_path = out if out else os.path.splitext(md)[0] + ".docx"
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("md", nargs="+", help="CV markdown file(s) to render")
+    ap.add_argument("--output", "--out", "-o", dest="output", default=None,
+                    help="write here (default: alongside the input, with .docx)")
+    return ap
+
+
+def main() -> int:
+    args = build_parser().parse_args()
+    if args.output and len(args.md) > 1:
+        die(f"--output takes one input, got {len(args.md)}; "
+            f"rendering them all to one path would keep only the last", EXIT_USAGE)
+    for md in args.md:
+        if not os.path.exists(md):
+            die(f"input not found: {md}", EXIT_USAGE)
+        docx_path = args.output if args.output else os.path.splitext(md)[0] + ".docx"
         render(md, docx_path)
         print(f"rendered  {md}  ->  {docx_path}")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    run(main)

@@ -398,7 +398,15 @@ def _select_radio_live(frame, group_name: str, value: str) -> None:
             const nx = r.nextElementSibling; if (nx) return nx.textContent;
             return '';
           };
-          radios.forEach(r => r.removeAttribute('data-jobapp-radio'));
+          // Clear the marker DOCUMENT-WIDE, not just within this group. Clearing only
+          // `radios` left the previous group's marker in place, so the Python side's
+          // `input[data-jobapp-radio="1"]`.first resolved to the EARLIER group's radio
+          // and re-checked it — reporting success while the current group stayed empty.
+          // Live symptom (now-remote.com, 2026-07-30): async_experience=Yes checked
+          // twice, timezone_overlap never checked, tool still printed "17/17, 0 failed".
+          // Any form with 2+ radio groups silently lost every group after the first.
+          document.querySelectorAll('[data-jobapp-radio]')
+                  .forEach(r => r.removeAttribute('data-jobapp-radio'));
           const w = norm(want);
           let hit = radios.find(r => norm(labelOf(r)) === w)
                  || radios.find(r => norm(labelOf(r)).includes(w) && w.length > 1);
@@ -413,7 +421,15 @@ def _select_radio_live(frame, group_name: str, value: str) -> None:
     loc = frame.locator('input[data-jobapp-radio="1"]').first
     if (loc.get_attribute("type", timeout=4_000) or "").lower() != "radio":
         raise RuntimeError("check_radio target is not a radio input")
+    if (loc.get_attribute("name", timeout=4_000) or "") != group_name:
+        # Belt-and-braces against the stale-marker class of bug above: never check a
+        # radio belonging to a DIFFERENT group than the one we were asked to answer.
+        raise RuntimeError(f"check_radio resolved to the wrong group (wanted {group_name!r})")
     loc.check(timeout=8_000)
+    # Read the state back. `.check()` on an ALREADY-checked element succeeds silently,
+    # so without this the tool can report a fill it never performed on this group.
+    if not loc.is_checked(timeout=4_000):
+        raise RuntimeError(f"radio {group_name}={value!r} did not commit")
 
 
 def _human_fill(frame, loc, value: str) -> None:
@@ -650,9 +666,23 @@ def main() -> int:
         assert_safe(plan)
         _print_plan(plan, show_values=args.show_values)
 
+        # --fast disables per-character typing. On a portal that SCORES behaviour
+        # (Cloudflare Turnstile / reCAPTCHA v3) an instant .fill() is one event with no
+        # keystrokes or timing entropy, which reads as a bot. Learned the hard way on
+        # 2026-07-30: a --fast pass on Workable (Zero100) got the session flagged and
+        # Vincent had to redo the application by hand. The safe default now WINS over
+        # the flag — humanised typing is forced back on and the override is announced,
+        # rather than trusting whoever passed --fast to remember which portals score.
+        humanize = not args.fast
+        if args.fast and (adapter or {}).get("bot_protection"):
+            print(f"  ⚠ --fast IGNORED: adapter {ats!r} declares bot_protection "
+                  f"(Turnstile/reCAPTCHA scores behaviour). Typing humanised instead; "
+                  f"this is slower but the submission survives.", flush=True)
+            humanize = True
+
         result = {"filled": 0, "failed": []}
         if not args.dry_run:
-            result = execute_live(frames, plan, adapter, humanize=not args.fast)
+            result = execute_live(frames, plan, adapter, humanize=humanize)
             if args.screenshot:
                 try:
                     page.screenshot(path=str(args.screenshot), full_page=True)

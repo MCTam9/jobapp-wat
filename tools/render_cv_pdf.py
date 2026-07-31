@@ -15,12 +15,14 @@ Notes / quirks learned:
   - Contact-line segments still holding a literal "[link]" placeholder are dropped, so
     an un-filled Portfolio/LinkedIn URL never prints. Re-run once the URLs are added.
 """
+import argparse
 import os
 import re
 import sys
 
 # Shared markdown->PDF helpers (inline bold, page count, and the auto-fit renderer).
 # render_cv_pdf.py runs as `python tools/render_cv_pdf.py`, so tools/ is on sys.path[0].
+from _cli import EXIT_USAGE, die, run  # noqa: E402
 from _render_common import inline, render_fit  # noqa: E402
 
 # Optional display font for the name letterhead. Set CV_DISPLAY_FONT to an .otf/.ttf
@@ -182,19 +184,27 @@ def render(md_path, pdf_path):
     return render_fit(md_path, pdf_path, css=CSS, body=body)
 
 
-def main(argv):
-    args, out = [], None
-    it = iter(argv)
-    for a in it:
-        if a in ("-o", "--out"):
-            out = next(it)
-        else:
-            args.append(a)
-    if not args:
-        print(__doc__)
-        return 1
-    for md in args:
-        pdf = out if out else os.path.splitext(md)[0] + ".pdf"
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("md", nargs="+", help="CV markdown file(s) to render")
+    # --output is the canonical spelling across the toolset; -o/--out are kept
+    # permanently as aliases so existing habits and saved commands keep working.
+    ap.add_argument("--output", "--out", "-o", dest="output", default=None,
+                    help="write here (default: alongside the input, with .pdf)")
+    return ap
+
+
+def main() -> int:
+    args = build_parser().parse_args()
+    if args.output and len(args.md) > 1:
+        die(f"--output takes one input, got {len(args.md)}; "
+            f"rendering them all to one path would keep only the last",
+            EXIT_USAGE)
+    for md in args.md:
+        if not os.path.exists(md):
+            die(f"input not found: {md}", EXIT_USAGE)
+        pdf = args.output if args.output else os.path.splitext(md)[0] + ".pdf"
         pages, scale = render(md, pdf)
         note = "" if scale == 1.0 else f" (auto-fit {scale:.3f})"
         if pages and pages > 1:
@@ -206,4 +216,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    run(main)

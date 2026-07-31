@@ -11,9 +11,11 @@ application (update status + match score + file paths).
 - As the final step of the pipeline chain (after `tailor_application`).
 
 ## Do NOT use for
-- Rebuilding the tracker structure — that was a one-off
-  (`tools/tracker/migrate_sheet1_to_v2.py`, run-once, do not re-run).
-- Deleting rows or editing `Sheet1` (the untouched source of record).
+- Rebuilding the tracker structure. That was a one-off, now archived at
+  `tools/_archive/migrate_sheet1_to_v2.py` and gated behind `--confirm MIGRATE`.
+- Deleting rows: use `tools/tracker/delete_row.py` (see
+  `workflows/tracker_maintenance.md`), never a bare edit. Never edit `Sheet1`,
+  the untouched source of record.
 
 ## Tools
 | Tool | Role |
@@ -23,7 +25,10 @@ application (update status + match score + file paths).
 | `tools/tracker/sheets_set_status.py` | Set one row's Status + Applied date + fill COLOUR by link |
 | `tools/tracker/set_fields.py` | Patch arbitrary cells on an existing row (sector, salary, notes…) by link/row |
 | `tools/tracker/set_status_validation.py` | Tidy the Status dropdown list (Table column type) to the canonical set |
+| `tools/tracker/set_status_formatting.py` | **Install/repair the native conditional-formatting rules that colour each row by its Status text.** This is what makes the colour follow Status *automatically* (dropdown edit, upsert, or `sheets_set_status`) — run it once, or re-run to self-heal missing statuses / clipped ranges. Idempotent. |
 | `tools/tracker/set_column_align.py` | Force consistent horizontal alignment on a column (e.g. Salary → LEFT) |
+| `tools/tracker/fix_dashboard_ranges.py` | **Self-heal the Dashboard** — re-point funnel/pivot formulas to the full `Tracker v2` data region if they've drifted. Run if the Dashboard looks stale. |
+| `tools/tracker/rebuild_dashboard.py` | **Rebuild the whole Dashboard** (funnel with ALL statuses + rates + BY SOURCE/BY SECTOR pivots + legend), idempotent. Use if the layout is broken (e.g. a QUERY pivot shows `#REF!` because its spill collided with the legend). Legend lives in col D so the source pivot in col A can grow unbounded. |
 | `tools/_sheets.py` | Shared service-account client + pure row/plan helpers |
 
 ## Required inputs
@@ -69,9 +74,25 @@ application (update status + match score + file paths).
      bare figures line up. After a bulk log, run
      `set_column_align.py --header Salary --align LEFT` if any cell reverted.
 4. To enrich an existing row after preparing an application, build a small JSON
-   with the same `link` plus the fields to update (`status`, `match_score`,
-   `cv_version`, `cover_letter`, `applied`) and upsert again — matching links
-   update in place.
+   with the same `link` plus only the fields to update (`status`, `match_score`,
+   `cv_version`, `cover_letter`, `applied`) and upsert again: matching links
+   update in place, and an update PATCHES only the keys present. A key you omit
+   is left alone; a key set to `""` is an explicit clear. (Until 2026-07-31 an
+   update rewrote all 17 cells, so this exact instruction blanked Sector, Salary
+   and Notes, and reset an `Applied` row to `New`, which repainted it white.)
+   Pass `--replace-row` only when you deliberately want the whole row rewritten.
+
+   **Artifact paths are validated.** `cv_version` / `cover_letter` must be
+   `output/<Package>/<file>.pdf` and must resolve to a real file. A tailored row
+   that breaks this, or carries no `match_score`, is a HARD abort (exit 3); the
+   escape hatch is `--allow-incomplete`. Blank Sector/Salary on a raw scraped row
+   only warns, since the agent fills those in at triage; `--require-complete`
+   promotes them to an abort.
+
+   **A title-only score is never written.** If `has_jd` is false the score is
+   dropped rather than logged, so every Match Score in the tracker is JD-backed
+   by construction. Re-score with the fetched JD (`match_and_score` step 3) to
+   populate it; `--allow-title-only-score` overrides.
 
    **Tailor ⇄ Log are connected (bidirectional invariant).** Every role that has a
    tailored package under `output/<Company>_<Role>/` MUST have a tracker row
@@ -89,6 +110,13 @@ application (update status + match score + file paths).
    ```
    Colour follows Status by convention (see memory `tracker-color-convention`):
    **new = white, applied = yellow, rejected = red, closed/withdrawn = grey.**
+   As of 2026-07-29 the row fill is enforced **automatically** by native
+   conditional-formatting rules on the tab (`set_status_formatting.py`), so colour
+   tracks Status no matter how it changes — including hand-edits to the dropdown and
+   `sheets_upsert_job.py` writes, which the imperative fill in `sheets_set_status.py`
+   never touched. That imperative fill still runs and is harmless (the CF rule wins on
+   display for any matched status). If a status ever stops colouring, re-run
+   `set_status_formatting.py` to reinstall the rules.
    `rejected` is its OWN setting — use it when *they* turn us down; it is NOT the
    same as `closed` (role no longer open) or `withdrawn` (we pulled out), which
    stay neutral grey. Dead rows are always kept, never deleted. Pass `--link`
@@ -106,6 +134,11 @@ application (update status + match score + file paths).
   byte-for-byte (tracking params differ). Normalise the link upstream or accept
   the dup and merge manually.
 - **Wrong tab** → pass `--tab "Tracker v2"`; default comes from `$JOB_TRACKER_TAB`.
+- **Dashboard funnel/pivots look stale** (don't reflect newly-added rows) → a
+  Dashboard formula's range start drifted below row 2. Because new jobs insert at
+  the TOP of `Tracker v2`, any COUNTIF/COUNTA/QUERY starting below row 2 silently
+  drops the newest rows. Fix: `python tools/tracker/fix_dashboard_ranges.py`
+  (normalises every `'Tracker v2'!` reference back to row 2; `--dry-run` to preview).
 
 ## What this does NOT do
 No status judgment, no scoring, no submitting. It only writes rows the agent/user

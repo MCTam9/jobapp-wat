@@ -27,43 +27,15 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _sheets import (COLUMNS, DEFAULT_TAB, _col_letter, _sheet_gid,  # noqa: E402
-                     get_sheets_service, read_existing_links)
+from _cli import run  # noqa: E402
+from _sheets import (resolve_sheet_id, STATUS_FILLS as _SHARED_FILLS,  # noqa: E402
+                     COLUMNS, DEFAULT_TAB, _col_letter, _sheet_gid,
+                     find_row, get_sheets_service, read_existing_rows)
 
 # The row-fill convention. RGB 0-1.
 _GREY = {"red": 0.85, "green": 0.85, "blue": 0.85}
-STATUS_COLORS = {
-    "new": {"red": 1, "green": 1, "blue": 1},            # white / clear
-    "applied": {"red": 1, "green": 0.9, "blue": 0.45},   # yellow
-    "closed": _GREY,                                      # grey (role closed, neutral)
-    "withdrawn": _GREY,                                  # grey (we pulled out, neutral)
-    "rejected": {"red": 0.96, "green": 0.78, "blue": 0.78},  # red (they said no)
-}
+STATUS_COLORS = {s.lower(): c for s, c in _SHARED_FILLS.items()}
 _COL = {key: i for i, (_, key) in enumerate(COLUMNS)}
-
-
-def _find_row(svc, sid, tab, *, link, company, position) -> tuple[int, str]:
-    """Return (1-based row, matched link). Prefer exact link; else company+position."""
-    if link:
-        row = read_existing_links(svc, sid, tab).get(link.strip())
-        if not row:
-            raise SystemExit(f"  error: link not found in {tab}: {link}")
-        return row, link.strip()
-    # company + position fallback: read Company/Position/Link columns
-    rng = f"{tab}!A2:{_col_letter(_COL['link'])}"
-    rows = svc.spreadsheets().values().get(spreadsheetId=sid, range=rng).execute().get("values", [])
-    def norm(s): return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
-    hits = []
-    for i, r in enumerate(rows, start=2):
-        comp = r[_COL["company"]] if len(r) > _COL["company"] else ""
-        pos = r[_COL["position"]] if len(r) > _COL["position"] else ""
-        if company.lower() in comp.lower() and (not position or norm(position) in norm(pos) or norm(pos) in norm(position)):
-            hits.append((i, r[_COL["link"]] if len(r) > _COL["link"] else ""))
-    if not hits:
-        raise SystemExit(f"  error: no row matches company={company!r} position={position!r}")
-    if len(hits) > 1:
-        raise SystemExit(f"  error: {len(hits)} rows match (rows {[h[0] for h in hits]}); pass --link to disambiguate")
-    return hits[0]
 
 
 def main() -> int:
@@ -74,7 +46,7 @@ def main() -> int:
     ap.add_argument("--status", required=True, help="e.g. Applied, Closed, New, Interview, Rejected")
     ap.add_argument("--applied", help="Applied date (YYYY-MM-DD) to set in the Applied column")
     ap.add_argument("--color", choices=sorted(STATUS_COLORS), help="override the status->colour mapping")
-    ap.add_argument("--sheet-id", default=os.environ.get("JOB_TRACKER_SHEET_ID"))
+    ap.add_argument("--sheet-id", default=None)
     ap.add_argument("--tab", default=DEFAULT_TAB)
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
@@ -82,13 +54,12 @@ def main() -> int:
     if not args.link and not (args.company and args.position):
         print("  error: pass --link, or --company and --position", file=sys.stderr)
         return 2
-    if not args.sheet_id:
-        print("  error: --sheet-id or $JOB_TRACKER_SHEET_ID required", file=sys.stderr)
-        return 2
+    args.sheet_id = resolve_sheet_id(args.sheet_id)
 
     svc = get_sheets_service()
-    row, link = _find_row(svc, args.sheet_id, args.tab,
-                          link=args.link, company=args.company, position=args.position)
+    target = find_row(read_existing_rows(svc, args.sheet_id, args.tab),
+                      link=args.link, company=args.company, position=args.position)
+    row, link = target["_row"], (target.get("link") or "")
 
     color_key = args.color or args.status.lower()
     color = STATUS_COLORS.get(color_key)
@@ -120,4 +91,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run(main)

@@ -23,35 +23,54 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _sheets import (COLUMNS, DEFAULT_TAB, _col_letter,  # noqa: E402
-                     get_sheets_service, read_existing_links)
+from _cli import EXIT_REFUSED, EXIT_USAGE, die, run  # noqa: E402
+from _sheets import (resolve_sheet_id,  # noqa: E402
+                     COLUMNS, CV_ARTIFACT_RE, DEFAULT_TAB, _col_letter, find_row,
+                     get_sheets_service, read_existing_rows)
 
 _KEYS = {key for _, key in COLUMNS}
 _COL = {key: i for i, (_, key) in enumerate(COLUMNS)}
+_REPO = Path(__file__).resolve().parents[2]
+
+CANONICAL_STATUSES = {"New", "Interested", "Applied", "Interview", "Offer",
+                      "Rejected", "Withdrawn", "Closed", "Ghosted"}
+SECTOR_CODES = {"A", "D", "I", "A/D", "D/I", "A/C", "A/P", "Engineer", "Tech",
+                "Contractor", "Civil Service", "Nursery School"}
 
 
-def _find_row(svc, sid, tab, *, link, row, company, position) -> int:
-    if row:
-        return row
-    if link:
-        r = read_existing_links(svc, sid, tab).get(link.strip())
-        if not r:
-            raise SystemExit(f"  error: link not found in {tab}: {link}")
-        return r
-    rng = f"{tab}!A2:{_col_letter(_COL['link'])}"
-    rows = svc.spreadsheets().values().get(spreadsheetId=sid, range=rng).execute().get("values", [])
-    def norm(s): return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
-    hits = []
-    for i, r in enumerate(rows, start=2):
-        comp = r[_COL["company"]] if len(r) > _COL["company"] else ""
-        pos = r[_COL["position"]] if len(r) > _COL["position"] else ""
-        if company.lower() in comp.lower() and (not position or norm(position) in norm(pos)):
-            hits.append(i)
-    if not hits:
-        raise SystemExit(f"  error: no row matches company={company!r}")
-    if len(hits) > 1:
-        raise SystemExit(f"  error: {len(hits)} rows match (rows {hits}); use --row or --link")
-    return hits[0]
+def _artifact(v: str) -> str | None:
+    if not CV_ARTIFACT_RE.match(v):
+        return "must be output/<Package>/<file>.pdf"
+    if not (_REPO / v).is_file():
+        return f"no such file: {v}"
+    return None
+
+
+def _validate(key: str, v: str) -> str | None:
+    """Return an error string, or None if the value is acceptable.
+
+    This tool patches one cell with no checks at all beyond the column NAME
+    being real, which made it the path of least resistance for an agent and the
+    route by which every malformed cv_version reached the live tracker.
+    """
+    v = v.strip()
+    if not v:
+        return None                                   # blanking a cell is legitimate
+    if key == "status" and v not in CANONICAL_STATUSES:
+        return f"not a canonical status. One of: {', '.join(sorted(CANONICAL_STATUSES))}"
+    if key == "sector" and v not in SECTOR_CODES:
+        return f"not a sector code. One of: {', '.join(sorted(SECTOR_CODES))}"
+    if key in ("cv_version", "cover_letter"):
+        return _artifact(v)
+    if key == "match_score":
+        if not v.isdigit() or not 0 <= int(v) <= 100:
+            return "must be an integer 0-100"
+    if key in ("applied", "last_contact", "next_followup", "posted", "deadline"):
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}|\d{2}/\d{2}/\d{4}", v):
+            return "must be a date (YYYY-MM-DD or DD/MM/YYYY)"
+    if key == "link" and not v.startswith(("http://", "https://")):
+        return "must be a URL"
+    return None
 
 
 def main() -> int:
@@ -60,34 +79,40 @@ def main() -> int:
     ap.add_argument("--row", type=int)
     ap.add_argument("--company")
     ap.add_argument("--position")
-    ap.add_argument("--sheet-id", default=os.environ.get("JOB_TRACKER_SHEET_ID"))
+    ap.add_argument("--sheet-id", default=None)
     ap.add_argument("--tab", default=DEFAULT_TAB)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--force", action="store_true",
+                    help="skip value validation (status/sector/date/score/artifact "
+                         "path shape). Use when the tracker legitimately needs a "
+                         "value outside the canonical set")
     ap.add_argument("pairs", nargs="+", help="FIELD=VALUE (keys = COLUMNS keys)")
     args = ap.parse_args()
 
     if not (args.link or args.row or args.company):
         print("  error: pass --link, --row, or --company", file=sys.stderr)
         return 2
-    if not args.sheet_id:
-        print("  error: --sheet-id or $JOB_TRACKER_SHEET_ID required", file=sys.stderr)
-        return 2
+    args.sheet_id = resolve_sheet_id(args.sheet_id)
 
     updates = {}
     for p in args.pairs:
         if "=" not in p:
-            print(f"  error: bad pair {p!r}, expected FIELD=VALUE", file=sys.stderr)
-            return 2
+            die(f"bad pair {p!r}, expected FIELD=VALUE", EXIT_USAGE)
         k, v = p.split("=", 1)
         k = k.strip()
         if k not in _KEYS:
-            print(f"  error: unknown field {k!r}. Valid: {sorted(_KEYS)}", file=sys.stderr)
-            return 2
+            die(f"unknown field {k!r}. Valid: {sorted(_KEYS)}", EXIT_USAGE)
+        if not args.force:
+            err = _validate(k, v)
+            if err:
+                die(f"{k}={v!r}: {err}", EXIT_REFUSED,
+                    fix="correct the value, or pass --force if you truly mean it")
         updates[k] = v
 
     svc = get_sheets_service()
-    row = _find_row(svc, args.sheet_id, args.tab, link=args.link, row=args.row,
-                    company=args.company, position=args.position)
+    row = find_row(read_existing_rows(svc, args.sheet_id, args.tab),
+                   link=args.link, row=args.row,
+                   company=args.company, position=args.position)["_row"]
 
     data = [{"range": f"{args.tab}!{_col_letter(_COL[k])}{row}", "values": [[v]]}
             for k, v in updates.items()]
@@ -103,4 +128,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run(main)

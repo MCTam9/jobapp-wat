@@ -47,6 +47,7 @@ import json
 import os
 import random
 import re
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -54,10 +55,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from dotenv import load_dotenv
 from playwright.sync_api import Page, sync_playwright
 
-load_dotenv()
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _cli import load_env  # noqa: E402
+
+load_env()
 
 _DESKTOP_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
