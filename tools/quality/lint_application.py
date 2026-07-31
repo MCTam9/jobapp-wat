@@ -206,26 +206,34 @@ def main() -> int:
                     help="exit non-zero on any issue (default: only on TRUTH/em-dash/confession)")
     args = ap.parse_args()
 
+    # Glob, don't hardcode: a package can carry one letter per employer
+    # (CoverLetter_BailyGarner.md, CoverLetter_POD.md). Matching only the exact
+    # name "CoverLetter.md" silently skipped those, and a hedge shipped in one.
     docs = {}
-    for name in ("CV.md", "CoverLetter.md"):
-        p = args.package / name
-        if p.exists():
-            docs[name] = p.read_text(encoding="utf-8")
+    for pattern in ("CV*.md", "CoverLetter*.md"):
+        for p in sorted(args.package.glob(pattern)):
+            docs[p.name] = p.read_text(encoding="utf-8")
     if not docs:
-        print(f"  error: no CV.md or CoverLetter.md in {args.package}", file=sys.stderr)
+        print(f"  error: no CV*.md or CoverLetter*.md in {args.package}", file=sys.stderr)
         return 2
 
     print(f"lint_application — {args.package.name}")
     print("=" * 62)
 
     issues = check_truth(docs, canonical_corpus())
-    letter = docs.get("CoverLetter.md", "")
-    if letter:
-        issues += check_ai_ness(letter) + check_confidence(letter)
-    # em-dashes anywhere, including the CV
-    cv_em = docs.get("CV.md", "").count(BANNED_EM_DASH)
-    if cv_em:
-        issues.append(f"AI-NESS: {cv_em} em-dash(es) in CV.md.")
+    # Every letter in the package clears the gate, not just the first. The file
+    # name is appended, never prepended: the hard-fail test below keys off the
+    # CATEGORY prefix, so a "CoverLetter_X.md: " prefix would quietly downgrade
+    # a CONFIDENCE failure to advisory.
+    letters = [n for n in docs if n.startswith("CoverLetter")]
+    for name in letters:
+        found = check_ai_ness(docs[name]) + check_confidence(docs[name])
+        issues += [f"{i}  [{name}]" for i in found] if len(letters) > 1 else found
+    # em-dashes anywhere, including every CV
+    for name in (n for n in docs if n.startswith("CV")):
+        em = docs[name].count(BANNED_EM_DASH)
+        if em:
+            issues.append(f"AI-NESS: {em} em-dash(es) in {name}.")
 
     for i in issues:
         print(f"  ! {i}")

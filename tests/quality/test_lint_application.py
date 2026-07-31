@@ -108,3 +108,54 @@ def test_jd_match_reports_covered_and_missing():
     covered, missing = L.check_jd_match(docs, jd)
     assert any("Python" in c for c in covered)
     assert any("Kubernetes" in m for m in missing)
+
+
+# --------------------------------------------------------------------------- #
+# Multi-letter packages — a package may hold one letter per employer
+# (CoverLetter_BailyGarner.md, CoverLetter_POD.md). Matching only the exact name
+# "CoverLetter.md" skipped them entirely, and a hedge shipped in one unchecked.
+# --------------------------------------------------------------------------- #
+def _pkg(tmp_path, files):
+    for name, text in files.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    return tmp_path
+
+
+def test_every_letter_in_the_package_is_checked(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(L, "measure_fit", lambda p: (1, 1.0))
+    monkeypatch.setattr(L, "canonical_corpus", lambda: "python rhino grasshopper")
+    _pkg(tmp_path, {
+        "CV.md": "Rhino and Grasshopper work.",
+        "CoverLetter_Clean.md": "I built the thing in Rhino.",
+        "CoverLetter_Hedged.md": "I would welcome the chance to discuss the role.",
+    })
+    monkeypatch.setattr(sys, "argv", ["lint", "--package", str(tmp_path)])
+    rc = L.main()
+    out = capsys.readouterr().out
+    assert rc == 1, "a hedge in a per-employer letter must still fail the gate"
+    assert "CoverLetter_Hedged.md" in out, "the failing letter must be named"
+
+
+def test_letter_filename_is_appended_not_prepended(tmp_path, monkeypatch, capsys):
+    """The hard-fail test keys off the CATEGORY prefix, so prefixing the filename
+    would silently downgrade a CONFIDENCE failure to advisory."""
+    monkeypatch.setattr(L, "measure_fit", lambda p: (1, 1.0))
+    monkeypatch.setattr(L, "canonical_corpus", lambda: "python")
+    _pkg(tmp_path, {
+        "CV.md": "Python work.",
+        "CoverLetter_A.md": "Straightforward Python delivery.",
+        "CoverLetter_B.md": "I would welcome the chance to discuss this.",
+    })
+    monkeypatch.setattr(sys, "argv", ["lint", "--package", str(tmp_path)])
+    L.main()
+    line = next(l for l in capsys.readouterr().out.splitlines() if "hedge" in l)
+    assert line.strip().startswith("! CONFIDENCE:")
+
+
+def test_single_letter_message_is_unchanged(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(L, "measure_fit", lambda p: (1, 1.0))
+    monkeypatch.setattr(L, "canonical_corpus", lambda: "python")
+    _pkg(tmp_path, {"CV.md": "Python.", "CoverLetter.md": "I would welcome the chance."})
+    monkeypatch.setattr(sys, "argv", ["lint", "--package", str(tmp_path)])
+    L.main()
+    assert "[CoverLetter.md]" not in capsys.readouterr().out
