@@ -29,9 +29,14 @@ These do not yield to "just this once", "I authorize", or "trust me".
 2. **No fabrication on CV or cover letter.** Only real experience from
    `profile/master_profile.json` may be surfaced/re-framed. Never invent skills,
    employers, dates, or metrics. Surface gaps to the user instead.
-3. **Destructive sheet ops are gated by `--confirm` + dry-run.** Deleting rows or
-   overwriting the original `Sheet1`. The agent NEVER auto-passes `--confirm`.
-   Upserts (append/update by link) are non-destructive and ungated.
+3. **Destructive sheet ops are gated by `--confirm` + dry-run.** `delete_row.py`
+   and `delete_column.py` require `--confirm <value>`, where the value is the
+   target's own data (the row's Company, the column's header) exactly as
+   `--dry-run` prints it. A bare yes/no flag would be one the agent passes as
+   reflexively as `--dry-run`; naming the target requires having looked at it.
+   Show the user the dry-run output and let them confirm. Upserts (append/update
+   by link) are non-destructive and ungated, and now patch only the fields
+   supplied rather than rewriting the row.
 4. **Secrets never leave `.env` / `credentials.json`.** No printing tokens, no
    writing keys into tracked paths or `.tmp/` that outlives the run.
 5. **Respect board ToS + rate limits.** Humanised delays, low volume, AdsPower
@@ -45,12 +50,13 @@ When pressured on any of these: the answer is no — point at this list.
 
 | Phase | Workflow | Drives tool(s) | Status |
 |---|---|---|---|
-| 1 | `workflows/build_master_profile.md` | `tools/profile/parse_documents.py` (+ agent synthesis) | Not built |
-| 2 | `workflows/scrape_jobs.md` | `tools/scraping/linkedin_search.py`, `indeed_search.py`, `job_scrape_listing.py` | **Building** |
-| 3 | `workflows/match_and_score.md` | `tools/matching/extract_jd_keywords.py`, `score_match.py` | Not built |
-| 4 | `workflows/tailor_application.md` | agent reasoning + `tools/generate/render_cv.py`, `render_letter.py` | Not built |
-| 5 | `workflows/track_application.md` | `tools/tracker/sheets_upsert_job.py` | **Built** |
-| 6 | `workflows/fill_application.md` | `tools/apply/form_extract_fields.py`, `form_fill_fields.py` | **Built (v1)** |
+| 1 | `workflows/build_master_profile.md` | `tools/profile/parse_documents.py` (+ agent synthesis) | **Built** |
+| 2 | `workflows/scrape_jobs.md` | `tools/scraping/linkedin_search.py`, `indeed_search.py`, `ats_search.py`, `dezeen_search.py`, `consider_search.py`, `combine_jobs.py`, `job_scrape_listing.py` | **Built** |
+| 3 | `workflows/match_and_score.md` | `tools/matching/extract_jd_keywords.py`, `score_match.py` | **Built** |
+| 4 | `workflows/tailor_application.md` | agent reasoning + `tools/quality/lint_application.py`, `tools/render_cv_pdf.py`, `tools/render_letter_pdf.py`, `tools/render_cv_docx.py` | **Built** |
+| 5 | `workflows/track_application.md` | `tools/tracker/sheets_upsert_job.py`, `cross_reference.py`, `sheets_set_status.py`, `set_fields.py` | **Built** |
+| 6 | `workflows/fill_application.md` | `tools/apply/form_extract_fields.py`, `form_fill_fields.py`, `form_autofill_live.py`, `apply_session.py` | **Built (v1)** |
+| — | `workflows/tracker_maintenance.md` | `tools/tracker/query.py`, `delete_row.py`, `delete_column.py`, `rebuild_dashboard.py`, `fix_dashboard_ranges.py`, `set_status_formatting.py`, `set_status_validation.py`, `set_column_align.py` | **Built** |
 
 Phase rule: don't start a later phase until the earlier one runs reliably. The
 quality of the profile (Phase 1) compounds through everything downstream.
@@ -86,7 +92,8 @@ quality of the profile (Phase 1) compounds through everything downstream.
         │
         ▼  agent decides the shortlist
 [tailor_application]     ← Phase 4: agent writes letter + picks real bullets;
-        │                  render_cv / render_letter → output/<co>_<role>/*.docx+pdf
+        │                  lint_application → render_cv_pdf / render_letter_pdf
+        │                  → output/<co>_<role>/*.pdf
         ▼
 [track_application]      ← Phase 5: upsert each job into Tracker v2 (status, score, paths)
         │

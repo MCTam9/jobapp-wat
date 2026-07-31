@@ -37,7 +37,10 @@ pattern: treating the number as the decision.
    Title scores cluster (titles are terse) — the **agent** curates the shortlist
    from the pre-rank, spanning the profile's tracks, not just the top numbers.
    Write the chosen stubs to `.tmp/shortlist.json`.
-2. **Fetch full JDs** for the shortlist only (one browser session):
+2. **Fetch full JDs** for the shortlist only (one browser session). SKIP this for
+   anything sourced from `ats_search.py`: Workable/Ashby/Greenhouse/Lever/SmartRecruiters
+   return the JD INLINE, so re-fetching only re-exposes them to Cloudflare for nothing
+   (see `scrape_jobs.md`). Filter the shortlist to non-ATS rows first.
    ```bash
    python tools/scraping/job_scrape_listing.py --input .tmp/shortlist.json --output .tmp/shortlist_jd.json
    ```

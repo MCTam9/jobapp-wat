@@ -151,7 +151,9 @@ Steps
    role's salary). Flag any field where `application_answers.json` is blank and ask
    Vincent rather than guessing.
 4. **Dry-run, then fill:**
-   `python tools/apply/form_fill_fields.py --form-map .tmp/form_map.json --answers .tmp/answers.json --cv output/<..>/CV.pdf --cover-letter output/<..>/CoverLetter.pdf --screenshot .tmp/filled.png --dry-run`
+   `python tools/apply/form_fill_fields.py --form-map .tmp/form_map.json --answers .tmp/answers.json --cv output/<..>/CV.pdf --cover-letter output/<..>/CoverLetter.pdf --screenshot .tmp/filled.png --hold 1800 --dry-run`
+   `--hold` is NOT optional on the own/proxy drivers (see the driver note above):
+   without it the filled window closes before Vincent can review and submit.
    Review the printed plan + the SKIPPED list; then re-run without `--dry-run` to
    fill the live window.
 5. **Hand to Vincent:** the window stays open with everything filled. He checks each

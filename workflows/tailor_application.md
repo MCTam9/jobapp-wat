@@ -25,7 +25,7 @@ never submit** (README invariant #1). **No fabrication** (invariant #2).
 | Input | Source |
 |---|---|
 | Master profile | `profile/master_profile.json` |
-| JD text + keywords | `.tmp/newset_kw.json` (or a single JD fetch) |
+| JD text + keywords | `.tmp/shortlist_kw.json` from `match_and_score` (or a single JD fetch) |
 | Voice/verb/format rules | memory `cv-writing-rules` (below) |
 
 ## Writing rules (from cv-writing-rules — non-negotiable)
@@ -149,9 +149,9 @@ an adjective. Partial items get the learnable-to-do treatment
 (`cv-jd-learnable-skills`): a "Currently extending" CV line, never a letter confession.
 Absent items stay absent — do not paper over them with a plausible claim (see §1).
 
-**Order of work:** draft → §1 truth audit → §4 JD walk → §2/§3 line edit → render.
+**Order of work:** draft → §1 truth audit → §4 JD walk → §2/§3 line edit → **lint** → render.
 Reviewing for AI-ness BEFORE checking truth wastes effort polishing sentences that may
-have to be deleted.
+have to be deleted, and the linter is the last gate before a PDF exists (step 3).
 
 ## Markdown formats
 - **CV** (`render_cv_pdf.py`): `# Name` (renders uppercase Color Basic) / `**Title**` /
@@ -179,9 +179,18 @@ have to be deleted.
 1. Read the JD + master profile. Pick the track framing (tech vs architecture) and
    the real bullets that hit the JD's asks; list any honest gaps (don't fill them).
 2. Write `output/<Company>_<Role>/CV.md` and `CoverLetter.md` per the rules.
-3. **Lint, then render.** `python tools/quality/lint_application.py --package output/<...>`
-   must PASS first; then `python tools/render_cv_pdf.py output/<...>/CV.md` and the letter
-   tool. Rendering a package that has not passed the gate is how a fabrication ships.
+3. **Lint, then render.** The gate must PASS first; rendering a package that has
+   not passed it is how a fabrication ships. The linter checks EVERY document in the
+   package, not just CV.md and CoverLetter.md, so screener answers are covered too.
+   ```bash
+   python tools/quality/lint_application.py --package output/<Company>_<Role>
+   python tools/render_cv_pdf.py output/<Company>_<Role>/CV.md
+   python tools/render_letter_pdf.py output/<Company>_<Role>/CoverLetter.md
+   ```
+   A Word copy for agencies that ask for one: `python tools/render_cv_docx.py
+   output/<Company>_<Role>/CV.md`. To combine CV + letter into a single upload:
+   `python tools/merge_pdfs.py output/<Company>_<Role>/CV.pdf
+   output/<Company>_<Role>/CoverLetter.pdf --output output/<Company>_<Role>/Application.pdf`.
 4. **Log it to the tracker — ALWAYS, tailoring and logging are one flow (not
    optional).** Every tailored package MUST get a Tracker v2 row (and, conversely,
    no role is tailored without being logged). Hand off to `track_application` with

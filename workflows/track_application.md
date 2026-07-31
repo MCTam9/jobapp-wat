@@ -11,9 +11,11 @@ application (update status + match score + file paths).
 - As the final step of the pipeline chain (after `tailor_application`).
 
 ## Do NOT use for
-- Rebuilding the tracker structure — that was a one-off
-  (`tools/tracker/migrate_sheet1_to_v2.py`, run-once, do not re-run).
-- Deleting rows or editing `Sheet1` (the untouched source of record).
+- Rebuilding the tracker structure. That was a one-off, now archived at
+  `tools/_archive/migrate_sheet1_to_v2.py` and gated behind `--confirm MIGRATE`.
+- Deleting rows: use `tools/tracker/delete_row.py` (see
+  `workflows/tracker_maintenance.md`), never a bare edit. Never edit `Sheet1`,
+  the untouched source of record.
 
 ## Tools
 | Tool | Role |

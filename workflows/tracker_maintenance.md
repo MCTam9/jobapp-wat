@@ -1,0 +1,102 @@
+# Workflow: tracker_maintenance
+
+## Objective
+Read the tracker, keep it internally consistent, and repair its structure when it
+drifts. This is the home for every tracker tool that is not part of the
+scrape → score → tailor → log pipeline.
+
+## When to use
+- "What's in the tracker?", "which roles haven't I applied to?", "find the row for X".
+- Before presenting any shortlist (the standing cross-reference rule).
+- A duplicate row needs removing, or the Dashboard/formatting has drifted.
+- Periodically, to catch tracker↔`output/` drift before it misleads.
+
+## Reading it (start here, always read-only)
+
+```bash
+python tools/tracker/query.py --status New --sector Tech
+python tools/tracker/query.py --company "Smith & Newton" --json
+python tools/tracker/query.py --missing sector,salary --columns company,position
+```
+
+**Never hand-roll inline Python against the sheet.** That bypasses the tool layer
+CLAUDE.md requires, and piped through stdin it also loses `.env` resolution, so it
+silently finds no sheet id unless run from the repo root. If `query.py` cannot
+answer the question, extend it.
+
+A query matching nothing exits 0: it ran correctly and the answer is "none".
+`--require-match` turns an empty result into exit 1 when you are asserting.
+
+## Auditing it
+
+```bash
+python tools/tracker/query.py --audit
+python tools/tracker/query.py --audit --category artifact-format,artifact-missing
+```
+
+Categories:
+
+| Category | Meaning |
+|---|---|
+| `artifact-format` | `cv_version`/`cover_letter` is not `output/<Package>/<file>.pdf` |
+| `artifact-missing` | canonical path, but no such file on disk |
+| `orphan-package` | a package in `output/` that no tracker row points at |
+| `duplicate-package` | two near-identical package dirs; one is probably stale |
+| `duplicate` | two rows sharing a link |
+| `score` | a tailored row with no `match_score` |
+| `status` | a status outside the canonical set |
+| `blank` | Sector or Salary blank (see the standard in `track_application.md`) |
+
+Exits 1 when anything is found, so it can gate a session-end check. `blank`
+dominates the count on historical rows; use `--category` to see the rest.
+
+## Repairing it
+
+Fix values with `set_fields.py` (patches only the named cells):
+
+```bash
+python tools/tracker/set_fields.py --link "<url>" cv_version=output/Woldon_PartII/CV.pdf
+python tools/tracker/set_fields.py --company "Woldon" --position "Part 2" sector=A salary="£32,000"
+```
+
+Deleting is gated, deliberately:
+
+```bash
+python tools/tracker/delete_row.py --link "<url>" --dry-run     # prints the --confirm value
+python tools/tracker/delete_row.py --link "<url>" --confirm "Woldon Architects"
+```
+
+`--confirm` takes the row's **Company**, exactly as `--dry-run` prints it (the
+column's **header** for `delete_column.py`). Show the user the dry-run output and
+let them decide. **The agent never picks the confirm value without showing the
+target first** — that is the whole point of making it data rather than a boolean.
+
+The sole sanctioned use of `delete_row.py` is removing an accidental DUPLICATE.
+The tracker otherwise never deletes rows: a dead role becomes `Closed`, a
+withdrawn one `Withdrawn`.
+
+## Structure and formatting
+
+```bash
+python tools/tracker/rebuild_dashboard.py --dry-run
+python tools/tracker/fix_dashboard_ranges.py
+python tools/tracker/set_status_formatting.py     # row fill by status
+python tools/tracker/set_status_validation.py     # the Status dropdown
+python tools/tracker/set_column_align.py --header "Match Score" --align CENTER
+```
+
+The row-fill convention: white = not applied, yellow = applied, grey = closed or
+withdrawn, red = rejected, green = interview/offer. Turn a row yellow when Vincent
+says he applied (`sheets_set_status.py --status Applied --applied YYYY-MM-DD`).
+
+## Hard rules
+- `Sheet1` is the untouched source of record. Never write to it.
+- The archived migration (`tools/_archive/migrate_sheet1_to_v2.py`) deletes and
+  recreates both tabs. It ran once, on 2026-06-12. Do not re-run it.
+- A header mismatch is a STOP, not a repair: every tool addresses cells
+  positionally, so relabelling row 1 over drifted data writes into the wrong
+  columns from then on. `ensure_header` refuses and prints a column diff.
+
+## What this does NOT do
+No scraping, scoring, tailoring or applying. Upserting scraped jobs is
+`track_application`.

@@ -1,9 +1,9 @@
 # Playbook: scraping Instagram post captions (how the hurdle was solved)
 
-A reproducible record of how `tools/scrape_instagram.py` gets open-call captions off Instagram —
+A reproducible record of how `tools/scraping/instagram_search.py` gets open-call captions off Instagram,
 the dead-ends, the working method, and how to re-derive it when IG changes (it will). Solved live
-against a real session on 2026-06-14. Companion to `workflows/scrape_instagram.md` (the operational
-SOP); this file is the *technical* writeup.
+against a real session on 2026-06-14. There is no separate operational SOP; this file is the
+*technical* writeup, and `workflows/scrape_jobs.md` routes the phase.
 
 ## The problem
 Instagram is the channel where small collectives/curators post open calls (it's how Cinque found the
@@ -46,7 +46,7 @@ API call; we read the ones the page makes.
    - api/v1:  `…->caption->text`
 
 This is `live_captions()` (capture+scroll) + `find_caps()` (recursive both-shape parser) in
-`tools/scrape_instagram.py`. `find_caps` is offline-unit-tested (the verified core); `live_captions`
+`tools/scraping/instagram_search.py`. `find_caps` is offline-unit-tested (the verified core); `live_captions`
 needs the real session. Result on 2026-06-14: 74 captions from `@warblingcollective`, real
 OPEN CALL/JOB/SYMPOSIUM captions from `@call_for_curators`.
 

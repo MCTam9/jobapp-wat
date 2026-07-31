@@ -101,7 +101,7 @@ for `--live`.)
    python tools/scraping/linkedin_search.py --query "Computational Designer" \
        --location "London, United Kingdom" --pages 2 --output .tmp/li_compdes.json
    python tools/scraping/indeed_search.py --query "Data Scientist" \
-       --location "London" --pages 2 --output .tmp/in_ds.json
+       --location "London" --pages 2 --max-age-days 7 --output .tmp/in_ds.json
    ```
    Use `polite_delay()` between fetches (built into the tools). Keep volume low.
 

@@ -13,7 +13,7 @@ You're working inside the **WAT framework** (Workflows, Agents, Tools). This arc
 - This is your role. You're responsible for intelligent coordination.
 - Read the relevant workflow, run tools in the correct sequence, handle failures gracefully, and ask clarifying questions when needed
 - You connect intent to execution without trying to do everything yourself
-- Example: If you need to pull data from a website, don't attempt it directly. Read `workflows/scrape_website.md`, figure out the required inputs, then execute `tools/scrape_single_site.py`
+- Example: If you need to pull data from a website, don't attempt it directly. Read `workflows/scrape_jobs.md`, figure out the required inputs, then execute `tools/scraping/job_scrape_listing.py`
 
 **Layer 3: Tools (The Execution)**
 - Python scripts in `tools/` that do the actual work
