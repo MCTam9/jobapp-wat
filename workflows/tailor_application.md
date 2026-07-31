@@ -41,6 +41,16 @@ never submit** (README invariant #1). **No fabrication** (invariant #2).
 - Pair heavy verbs with **hard numbers** (m², £, counts), never invented scope.
   Cut adjectives/intensifiers ~40%.
 - Pull only real metrics from `profile/master_profile.json`; never invent figures.
+- **ATS / JD-phrase mirroring (added 2026-07-29).** Employers scan CVs (and often
+  letters) for the JD's own terms. Where he genuinely has the skill, use the JD's
+  EXACT surface form, not a synonym: JD says "modern web applications" → write that,
+  not "web builds"; "frontier AI models" not just "LLMs"; "React, TypeScript and
+  Next.js" verbatim. The CV is the ATS-critical doc: keep standard headings
+  (PROFILE / SKILLS / EXPERIENCE / EDUCATION), real dates, and a keyword-dense SKILLS
+  block front-loaded with the JD's stack. Mirror only real skills — this is keyword
+  alignment, never fabrication. Also be assertive: lead with the strongest hook, one
+  hard number, an active close ("I'd like to show you…", not "I would welcome the
+  chance to discuss"). Cut vague filler ("I close distance fast").
 - **Cover letters: NEVER confess an Essential / required-criteria gap.** A sifter
   quotes the confession straight back as the rejection reason. Do not write "I have
   not done X", "my Y is not yet at production scale", "I am not a chartered Z", or
@@ -52,6 +62,96 @@ never submit** (README invariant #1). **No fabrication** (invariant #2).
   batch-tailoring subagents kept inserting a "here is what I lack" paragraph into
   every letter; this rule is the fix. If you spawn a subagent to draft, put this
   rule in its prompt explicitly, do not rely on it reading this file alone.)
+
+## Writing quality gate — RUN THE TOOL, don't eyeball it
+
+```bash
+python tools/quality/lint_application.py --package output/<Company>_<Role> \
+    [--jd .tmp/<role>_jd.txt] [--strict]
+```
+**This is a required step, not a review habit.** It was prose-only guidance until
+2026-07-31, which meant it got run when there was time and skipped when there wasn't:
+three fabrications ("Cursor", "Currently extending: Cloud platform certification (AWS)",
+"OpenAI") reached SUBMITTED applications that way. The third was caught by this tool on
+its very first run, in 20 files, after two rounds of careful manual checking had missed
+it. Machines are better at this check than I am.
+
+What it enforces, and why each exists:
+| Check | Fails on | Origin |
+|---|---|---|
+| TRUTH | a tool/tech name not in master_profile / application_answers / master CVs | Cursor, AWS cert, OpenAI |
+| AI-NESS | em-dashes, aphoristic closers, mirror-the-JD openers, intensifier and tricolon density | Zero100 letter review |
+| CONFIDENCE | gap confessions and hedges in the LETTER | `no-gap-confessions` |
+| FIT | renders to a temp PDF and reads the ACTUAL auto-fit scale; fails under 0.95 | shrunken letters |
+| JD MATCH | (advisory) which JD requirement lines the package evidences | measured, not assumed |
+
+Two rules that matter when it fails:
+- **A TRUTH failure is never fixed by editing the profile to match the CV.** Fix the
+  source only when the evidence is real and verified in the repos; otherwise cut the claim.
+- **A FIT failure means CUT A BLOCK, not rephrase.** Rephrasing recovers ~5 words and
+  leaves the scale where it was (measured: 466 words at 0.875, rephrased to 461 at 0.925,
+  only a structural merge to 415 reached 0.975). Merge two blocks that cover one idea.
+
+The detail behind each check is below; read it when deciding HOW to fix a failure.
+
+## Writing quality gate — the reasoning behind each check
+
+Vincent reviews for four things: **truth, AI-ness, confidence, JD match.** A letter that
+passes the formatting rules above can still fail all four. Check them explicitly.
+
+### 1. Truth — every claim evidenced (hard invariant)
+Every factual claim MUST come from `profile/master_profile.json` (including the
+`key_metrics` on each experience entry), `profile/application_answers.json`, or a
+previous application. **If it is not there, ASK — never infer, never pick a
+plausible-sounding option.** On 2026-07-30 "I use Claude and Cursor daily" was written
+into several packages and a live form; Vincent uses **Claude Code and Gemini**, and four
+applications had already been submitted. The trap is plausibility: it was wrong BECAUSE
+it sounded right. Re-read the draft and ask of every concrete noun (tool, number, year,
+employer, certification) "where is this evidenced?" — anything unanswerable is removed
+or queried. A JD naming a tool is NOT permission to claim it.
+
+### 2. AI-ness — the tells that actually give it away
+- **Aphoristic paragraph-closers, repeated.** The strongest tell. One crafted closing
+  line reads human; landing the same reflective shape on every paragraph or every answer
+  reads machine. Real examples cut from a Zero100 draft: "The broader lesson I took from
+  it is that shipping is the start of the work, not the end", "The thing I care most
+  about is the boundary…", "I document what I build so it outlives my attention."
+  **Keep at most ONE per document; flatten the rest into plain statements.**
+- **Mirror-the-JD openers.** "You are looking for someone who… That is exactly the work
+  I have been doing" wastes the strongest position in the letter restating their advert.
+  Open with what he has BUILT, then aim it at them.
+- **Antithesis padding:** "…rather than what I assumed", "not just X but Y", "not a
+  bolt-on". Cut or make concrete.
+- **Tricolons at density.** "preparation, cleaning, transformation and validation".
+  Natural once or twice; at 3+ per page the prose reads composed. Break some into short,
+  uneven sentences — unevenness is what reads human.
+- **Intensifiers:** genuinely, precisely, truly, deeply. Almost always deletable.
+- Em-dashes are already banned above; that rule exists for the same reason.
+
+### 3. Confidence — and never at truth's expense
+- Active, present tense for ongoing work: "I build it and I keep it running", not
+  "I built them, then kept them running".
+- "I am at home in" > "I am comfortable with". "I'd like to walk you through" >
+  "I would welcome the chance to discuss".
+- **Never volunteer a deficit.** Real failure: "I am keen to work under the guidance of
+  senior engineers on production systems *at a larger scale than I have run alone*, and
+  I am *formalising* the cloud and CI/CD side" — two gap-confessions in one sentence.
+  Rewritten: "I want to do this work on a bigger system with a stronger engineering team
+  around me, and I am deepening the cloud and CI/CD side so the deployment layer matches
+  the code." Same facts, no admission. See `no-gap-confessions`.
+- Mirroring a JD's own junior framing ("under guidance") still reads as needing
+  supervision. State what he will take off their plate instead.
+
+### 4. JD match — evidenced, not asserted
+Walk the JD's requirement list and mark each one covered / partial / absent. Every
+covered item needs a concrete proof point (a system, a number, a named technology), not
+an adjective. Partial items get the learnable-to-do treatment
+(`cv-jd-learnable-skills`): a "Currently extending" CV line, never a letter confession.
+Absent items stay absent — do not paper over them with a plausible claim (see §1).
+
+**Order of work:** draft → §1 truth audit → §4 JD walk → §2/§3 line edit → render.
+Reviewing for AI-ness BEFORE checking truth wastes effort polishing sentences that may
+have to be deleted.
 
 ## Markdown formats
 - **CV** (`render_cv_pdf.py`): `# Name` (renders uppercase Color Basic) / `**Title**` /
@@ -79,7 +179,9 @@ never submit** (README invariant #1). **No fabrication** (invariant #2).
 1. Read the JD + master profile. Pick the track framing (tech vs architecture) and
    the real bullets that hit the JD's asks; list any honest gaps (don't fill them).
 2. Write `output/<Company>_<Role>/CV.md` and `CoverLetter.md` per the rules.
-3. Render: `python tools/render_cv_pdf.py output/<...>/CV.md` and the letter tool.
+3. **Lint, then render.** `python tools/quality/lint_application.py --package output/<...>`
+   must PASS first; then `python tools/render_cv_pdf.py output/<...>/CV.md` and the letter
+   tool. Rendering a package that has not passed the gate is how a fabrication ships.
 4. **Log it to the tracker — ALWAYS, tailoring and logging are one flow (not
    optional).** Every tailored package MUST get a Tracker v2 row (and, conversely,
    no role is tailored without being logged). Hand off to `track_application` with
@@ -104,6 +206,9 @@ staged package) is an inconsistency to fix, not a normal state. See
 `track_application.md` for the reciprocal rule.
 
 ## Hard rules
+- **Every claim evidenced or asked.** Master profile / application_answers / a previous
+  application. No plausible defaults, ever. See the Writing quality gate §1.
+- Run the Writing quality gate (truth → JD match → AI-ness → confidence) before rendering.
 - Never auto-submit. Never invent skills/dates/metrics/employers. Surface gaps to
   the user in tracker notes, NEVER confess Essential-criteria gaps in the cover
   letter (see the cover-letter rule under Writing rules).
