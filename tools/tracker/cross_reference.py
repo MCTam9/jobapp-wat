@@ -72,22 +72,35 @@ def normalise_title(title: str) -> set[str]:
     return {t for t in s.split() if t and t not in _TITLE_NOISE}
 
 
-def titles_match(a: str, b: str, *, threshold: float = 0.6) -> bool:
-    """Are these plausibly the SAME role? Jaccard overlap on normalised tokens.
+def title_relation(a: str, b: str, *, threshold: float = 0.6) -> str:
+    """"same" | "different" | "unknown". Jaccard overlap on normalised tokens.
 
-    Deliberately biased toward "same role" (i.e. toward the old filtering), because
-    a false "different role" resurfaces something already applied to, which risks a
-    duplicate application. Two guards enforce that bias:
-      - blank/unknown titles -> True;
-      - a title with fewer than 2 meaningful tokens -> True, since terse tracker
-        shorthand ("Pt2", "Comp") cannot be compared token-wise and would otherwise
-        read as different from its own full title ("Part 2 assistant").
-    Only when BOTH titles are descriptive enough to judge do we call them different."""
+    Tri-state rather than boolean, because the two failure modes are not
+    symmetric and neither boolean answer is safe for a terse title:
+      - a false "different" resurfaces a role already applied to, risking a
+        duplicate application;
+      - a false "same" BINS a live vacancy, which is how Distyl's AI Engineer
+        opening was dropped because an AI Strategist application there had been
+        rejected.
+
+    Terse tracker shorthand ("Pt2", "Comp") cannot be compared token-wise, and
+    used to return True, meaning it matched ANY role at that company. It is now
+    "unknown", which routes to the same_company_new_role bucket: the job still
+    reaches the output WITH its tracker history attached, so nothing is dropped
+    and nothing is silently merged.
+    """
     A, B = normalise_title(a), normalise_title(b)
     if len(A) < 2 or len(B) < 2:
-        return True
+        return "unknown"
     union = len(A | B)
-    return (len(A & B) / union) >= threshold if union else True
+    if not union:
+        return "unknown"
+    return "same" if (len(A & B) / union) >= threshold else "different"
+
+
+def titles_match(a: str, b: str, *, threshold: float = 0.6) -> bool:
+    """Back-compat boolean: "unknown" counts as a match, as it used to."""
+    return title_relation(a, b, threshold=threshold) in ("same", "unknown")
 
 
 def _company_match(scraped: str, index: dict[str, list[dict]]) -> list[dict]:
@@ -96,12 +109,18 @@ def _company_match(scraped: str, index: dict[str, list[dict]]) -> list[dict]:
         return []
     if key in index:
         return index[key]
-    # token-subset match for short distinctive names (e.g. 'benoy' in 'benoy')
+    # Token-subset match for multi-word names. It requires 2+ tokens on the
+    # SHORTER side: a single-token subset made "Foster" match "Foster Wheeler"
+    # and "Studio" match every studio in the tracker, and a false company match
+    # feeds straight into the bucketing above.
     hits = []
     kset = set(key.split())
     for ekey, rows in index.items():
         eset = set(ekey.split())
-        if kset and eset and (kset <= eset or eset <= kset):
+        if not (kset and eset):
+            continue
+        shorter = min(len(kset), len(eset))
+        if shorter >= 2 and (kset <= eset or eset <= kset):
             hits.extend(rows)
     return hits
 
@@ -135,8 +154,11 @@ def cross_reference(jobs: list[dict], tracker_rows: list[dict]) -> dict:
         # workflow always warned to "verify per-role before discarding" — this makes
         # the tool do it instead of relying on discipline. Such jobs get their own
         # bucket, are INCLUDED in --output, and carry the prior history for context.
-        if not by_link_hit and not any(
-                titles_match(j.get("position", ""), m.get("position", "")) for m in matches):
+        # "unknown" (a title too terse to compare) routes here too, rather than
+        # counting as a match against every role at that company.
+        relations = {title_relation(j.get("position", ""), m.get("position", ""))
+                     for m in matches}
+        if not by_link_hit and "same" not in relations:
             annotated = dict(j)
             annotated["_tracker"] = [
                 {"company": m.get("company"), "position": m.get("position"),
@@ -208,11 +230,24 @@ def main() -> int:
         out = list(buckets["new"]) + list(buckets["same_company_new_role"])
         if args.include_in_tracker:
             out += buckets["in_tracker"]
+        out = [dict(j) for j in out]
         for j in out:
             j.pop("_tracker", None)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps({"jobs": out}, indent=2), encoding="utf-8")
         print(f"\n  wrote {len(out)} job(s) to {args.output}")
+
+        # ALWAYS write the full bucket breakdown alongside it. `applied` and
+        # `closed` are dropped from --output with no record, so a wrong bucketing
+        # was invisible: the only evidence a live vacancy had been binned was its
+        # absence. combine_jobs --dropped-output established this pattern, and
+        # auditing that file is how the London location bug surfaced.
+        side = args.output.with_suffix(".buckets.json")
+        side.write_text(json.dumps(
+            {k: v for k, v in buckets.items()}, indent=2), encoding="utf-8")
+        dropped = len(buckets["applied"]) + len(buckets["closed"]) + (
+            0 if args.include_in_tracker else len(buckets["in_tracker"]))
+        print(f"  {dropped} job(s) NOT in --output; full breakdown in {side}")
     return 0
 
 

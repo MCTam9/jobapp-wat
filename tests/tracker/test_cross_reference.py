@@ -16,18 +16,25 @@ def test_normalise_company_strips_boilerplate():
 
 
 def test_bucketing_by_company_and_status():
+    """Status -> bucket, for rows whose titles are descriptive enough to compare.
+    Terse tracker titles are covered separately: they are now 'unknown' rather
+    than 'same', so they no longer match every role at the company."""
     tracker = [
-        {"company": "MATA Architects", "position": "Pt2", "status": "Applied", "link": ""},
-        {"company": "Rock Townsend", "position": "Pt2", "status": "Interview", "link": ""},
-        {"company": "Foster + Partners", "position": "Comp", "status": "Rejected", "link": ""},
-        {"company": "Some Studio", "position": "x", "status": "Interested", "link": ""},
+        {"company": "MATA Architects", "position": "Part 2 Architectural Assistant",
+         "status": "Applied", "link": ""},
+        {"company": "Rock Townsend", "position": "Part 2 Architectural Assistant",
+         "status": "Interview", "link": ""},
+        {"company": "Foster + Partners", "position": "Computational Designer",
+         "status": "Rejected", "link": ""},
+        {"company": "Some Studio", "position": "Design Technologist",
+         "status": "Interested", "link": ""},
     ]
     jobs = [
-        {"company": "MATA", "position": "Part 2 assistant", "link": "a"},      # applied
-        {"company": "Rock Townsend", "position": "Part 2", "link": "b"},        # applied (interview)
-        {"company": "Foster Partners", "position": "Designer", "link": "c"},    # closed
-        {"company": "Some Studio Ltd", "position": "y", "link": "d"},           # in_tracker
-        {"company": "Brand New Co", "position": "z", "link": "e"},              # new
+        {"company": "MATA", "position": "Part 2 assistant", "link": "a"},           # applied
+        {"company": "Rock Townsend", "position": "Part 2 Assistant", "link": "b"},  # interview
+        {"company": "Foster Partners", "position": "Computational Designer", "link": "c"},
+        {"company": "Some Studio Ltd", "position": "Design Technologist", "link": "d"},
+        {"company": "Brand New Co", "position": "AI Engineer", "link": "e"},        # new
     ]
     out = cr.cross_reference(jobs, tracker)
     assert {j["company"] for j in out["applied"]} == {"MATA", "Rock Townsend"}
@@ -42,3 +49,42 @@ def test_link_match_takes_precedence():
     jobs = [{"company": "Different Name", "position": "p", "link": "https://x/1"}]
     out = cr.cross_reference(jobs, tracker)
     assert len(out["applied"]) == 1
+
+
+# --------------------------------------------------------------------------- #
+# Precision. A false company or title match feeds straight into the bucketing,
+# and a job bucketed applied/closed never reaches --output at all.
+# --------------------------------------------------------------------------- #
+def test_single_token_company_no_longer_subset_matches():
+    """'Foster' matched 'Foster Wheeler', and 'Studio' matched every studio."""
+    rows = [{"_row": 2, "company": "Foster Wheeler", "position": "Engineer",
+             "status": "Rejected", "link": "https://x/1"}]
+    b = cr.cross_reference([{"company": "Foster + Partners", "position": "Architect",
+                            "link": "https://y/1"}], rows)
+    assert len(b["new"]) == 1, "a different firm must not inherit another's history"
+
+
+def test_multi_token_subset_still_matches():
+    rows = [{"_row": 2, "company": "Smith & Newton Architects", "position": "Part 2",
+             "status": "Applied", "link": "https://x/1"}]
+    b = cr.cross_reference([{"company": "Smith & Newton", "position": "Part 2 Assistant",
+                            "link": "https://y/1"}], rows)
+    assert not b["new"]
+
+
+def test_a_terse_tracker_title_is_unknown_not_same():
+    """'Pt2' used to match ANY role at that company, so a live vacancy could be
+    binned as closed on the strength of an unrelated rejection."""
+    assert cr.title_relation("Pt2", "Senior AI Engineer") == "unknown"
+    assert cr.title_relation("AI Engineer", "AI Engineer") == "same"
+    assert cr.title_relation("AI Engineer", "Head of Marketing") == "different"
+
+
+def test_unknown_titles_route_to_same_company_new_role_not_closed():
+    rows = [{"_row": 2, "company": "Distyl AI", "position": "Pt2",
+             "status": "Rejected", "link": "https://x/1"}]
+    b = cr.cross_reference([{"company": "Distyl AI", "position": "AI Engineer",
+                            "link": "https://y/1"}], rows)
+    assert b["closed"] == []
+    assert len(b["same_company_new_role"]) == 1, "it must still reach --output"
+    assert b["same_company_new_role"][0]["_tracker"], "with its history attached"
