@@ -52,9 +52,31 @@ pattern: treating the number as the decision.
 
 ## Scoring formula (score_match.py — deterministic, transparent)
 `raw = 2·(profile keywords in title) + 1·(profile keywords in description-only)`;
-`score = round(100 · min(1, raw/TARGET))`, TARGET=6 title-only, 24 with JD.
+`score = round(100 · min(1, raw/TARGET))`, TARGET=6 title-only, **10 with JD**.
 Title-weighted because the title is the strongest role signal. `gaps` = salient
 JD terms not evidenced by the profile — surfaced, never fabricated away.
+
+**Matching (fixed 2026-07-29):** keywords match on WORD BOUNDARIES over a
+normalised string, so short tokens (`ai`, `sql`, `css`) no longer false-match
+inside "detail"/"email"/"success", and spacing/punctuation variants align
+(`next.js`==`nextjs`==`next js`, `full-stack`==`full stack`). A small,
+high-precision `_SYNONYMS` map lets real JD surface forms count for a keyword the
+candidate genuinely has (bare `ai`/`artificial intelligence` → his `ai agents`;
+`reactjs` → `react`; `commercial real estate` → `real estate investment`). Synonyms
+only add true coverage, never a skill he lacks.
+
+**Two calibration lessons (why the old numbers lied):**
+- TARGET_WITH_JD was 24, so a near-perfect fit behind a generic title (Orbital
+  "Product Engineer": stack + AI + real-estate all matched) scored ~12 and read like
+  a reject. Lowered to 10 → the same role now scores ~50. Re-scored live: Orbital
+  4→50, Mott MacDonald →60, Spacecraft →20.
+- **A tracker `Match Score` can be a STALE title-only pre-rank** (Orbital's original
+  "4" was a thin-snippet score never refreshed with the real JD). When a role gets
+  tailored, re-score it with the fetched JD and write the full-JD number back.
+- Tried and rejected: blending in YAKE `jd_keyword` **coverage**. YAKE emits noisy
+  multi-word fragments (proper nouns, sentence slices), so coverage was ~0 even for
+  strong fits (it deflated Mott to 18). Density with the fixed matcher is the
+  reliable signal; `gaps` stay informational only.
 
 ## Hard rules
 - **No fabrication to inflate a score.** Gaps are reported, not hidden (invariant #2).
