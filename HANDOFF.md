@@ -12,6 +12,58 @@ This file is for ongoing session state only.
 
 ---
 
+## 2026-07-31 (later): tool + workflow hardening; the docs are now bound to the CLIs by a test
+
+**Done:** 14 commits on `improve/fabrication-gate-and-ats`. 151 → 259 tests, doctor 10/10.
+
+The through-line: nothing mechanically connected `workflows/*.md` to `tools/*.py`,
+so SOPs drifted and invariants became fiction. Three meta-tests in `tests/meta/`
+now hold the line, and they earned their keep on arrival (the `--help` test caught
+four tools broken by an earlier commit in the same series).
+
+- **`tools/tracker/migrate_sheet1_to_v2.py` was a loaded gun.** No `main()`, no
+  `__name__` guard, so its four destructive `batchUpdate` calls ran at IMPORT
+  time: `--help` rebuilt the tracker and discarded manual edits. Archived to
+  `tools/_archive/`, gated behind `--confirm MIGRATE`.
+- **The prescribed enrich-upsert was destroying data.** `track_application.md`
+  said "build a small JSON with the same link plus the fields to update", and an
+  update rewrote all 17 cells, blanking Sector/Salary/Notes AND resetting an
+  `Applied` row to `New` (which repainted it white). Updates now patch only the
+  keys supplied. Verified on live data: row 19 now writes only `['Salary', 'Link']`.
+- **New `tools/tracker/query.py`** — read-only filters plus `--audit`. This kills
+  the inline-Python-against-the-sheet habit (a WAT-gate violation done four times
+  in one session). On the real tracker the audit found 28 non-canonical
+  `cv_version` values, 17 packages with no row, 12 tailored rows with no score,
+  5 duplicate links and the stale `SOM_Intermediate_Designer` twin.
+- **The gate now covers every document**, not just `CV*`/`CoverLetter*`. Zero100's
+  `ScreenerAnswers.md` was SENT to an employer having never been checked.
+- **`--confirm` is real.** README claimed destructive ops were gated by it; no
+  tool had the flag. `delete_row`/`delete_column` now require the target's own
+  data (the Company, the header) as printed by `--dry-run`.
+- Also: three divergent row matchers unified (company matching was a naked
+  substring, so `--company SOM` matched "Thomson"); three status taxonomies
+  unified (Applied was a different yellow depending on which tool painted it);
+  the three renderers converted to argparse (`--help` crashed on all of them);
+  tri-state `title_relation` so a terse tracker title no longer bins a live
+  vacancy; `_cli.py` for env/errors/exit codes.
+
+**Open / for you:**
+- **`pandas` in `output/Zero100_AIEngineer/CV.md`** is unevidenced anywhere
+  (not in `master_profile.json`, not in either master CV, not in
+  `requirements.txt`). The phrasing is hedged, "pandas-style cleaning", but that
+  package is already SUBMITTED, so it is reported rather than rewritten. Decide
+  whether to correct the record.
+- `tools/profile/pathway_finder.py` pins `MODEL = "claude-opus-4-8"`, which is
+  stale. Not touched: it is a live API call and out of scope for this pass.
+- The `--audit` findings above are a work list, not a crisis; `blank` (176) is
+  historical rows and can be worked down with `--category`.
+
+**Retro / system-health:** the meta-tests are the actual deliverable. Every
+individual fix here was re-introducible; `pytest -q tests/meta` is now the
+3-second answer to "did I just break a CLI or a doc?".
+
+---
+
 ## 2026-07-31: three fabrications reached submitted applications; writing gate is now a TOOL; ATS board scrapers added
 
 **Done:**
