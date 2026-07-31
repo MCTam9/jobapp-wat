@@ -59,6 +59,35 @@ def normalise_company(name: str) -> str:
     return " ".join(tokens)
 
 
+# Seniority/filler tokens that shouldn't decide whether two titles are "the same
+# role" ("Part II Architectural Assistant" == "Architectural Assistant (Part 2)").
+_TITLE_NOISE = {"senior", "junior", "lead", "principal", "staff", "graduate",
+                "i", "ii", "iii", "1", "2", "3", "the", "of", "and", "a", "an", "at"}
+
+
+def normalise_title(title: str) -> set[str]:
+    s = re.sub(r"[^a-z0-9\s]", " ", (title or "").lower())
+    return {t for t in s.split() if t and t not in _TITLE_NOISE}
+
+
+def titles_match(a: str, b: str, *, threshold: float = 0.6) -> bool:
+    """Are these plausibly the SAME role? Jaccard overlap on normalised tokens.
+
+    Deliberately biased toward "same role" (i.e. toward the old filtering), because
+    a false "different role" resurfaces something already applied to, which risks a
+    duplicate application. Two guards enforce that bias:
+      - blank/unknown titles -> True;
+      - a title with fewer than 2 meaningful tokens -> True, since terse tracker
+        shorthand ("Pt2", "Comp") cannot be compared token-wise and would otherwise
+        read as different from its own full title ("Part 2 assistant").
+    Only when BOTH titles are descriptive enough to judge do we call them different."""
+    A, B = normalise_title(a), normalise_title(b)
+    if len(A) < 2 or len(B) < 2:
+        return True
+    union = len(A | B)
+    return (len(A & B) / union) >= threshold if union else True
+
+
 def _company_match(scraped: str, index: dict[str, list[dict]]) -> list[dict]:
     key = normalise_company(scraped)
     if not key:
@@ -81,18 +110,40 @@ def cross_reference(jobs: list[dict], tracker_rows: list[dict]) -> dict:
     for r in tracker_rows:
         by_company.setdefault(normalise_company(r.get("company", "")), []).append(r)
 
-    buckets = {"applied": [], "closed": [], "in_tracker": [], "new": []}
+    buckets = {"applied": [], "closed": [], "in_tracker": [], "new": [],
+               "same_company_new_role": []}
     for j in jobs:
         link = (j.get("link") or "").strip()
         matches = []
+        by_link_hit = False
         if link and link in by_link:
             matches = [by_link[link]]
+            by_link_hit = True
         if not matches:
             matches = _company_match(j.get("company", ""), by_company)
 
         if not matches:
             buckets["new"].append(j)
             continue
+
+        # A COMPANY-only match says nothing about the ROLE. Dropping a genuinely
+        # different vacancy because the firm rejected a different application is a
+        # real miss: Distyl's "AI Engineer" was binned as closed purely because an
+        # "AI Strategist" application there had been rejected (2026-07-30). The
+        # workflow always warned to "verify per-role before discarding" — this makes
+        # the tool do it instead of relying on discipline. Such jobs get their own
+        # bucket, are INCLUDED in --output, and carry the prior history for context.
+        if not by_link_hit and not any(
+                titles_match(j.get("position", ""), m.get("position", "")) for m in matches):
+            annotated = dict(j)
+            annotated["_tracker"] = [
+                {"company": m.get("company"), "position": m.get("position"),
+                 "status": m.get("status") or "(blank)",
+                 "applied": m.get("applied") or "", "link": m.get("link") or ""}
+                for m in matches]
+            buckets["same_company_new_role"].append(annotated)
+            continue
+
         statuses = {(m.get("status") or "").strip().lower() for m in matches}
         annotated = dict(j)
         annotated["_tracker"] = [
@@ -140,6 +191,8 @@ def main() -> int:
         for name, label in [("applied", "ALREADY APPLIED / active"),
                             ("closed", "CLOSED (rejected)"),
                             ("in_tracker", "in tracker (interested/new)"),
+                            ("same_company_new_role",
+                             "SAME COMPANY, DIFFERENT ROLE — kept, check the history"),
                             ("new", "NEW — not in tracker")]:
             b = buckets[name]
             print(f"\n  {label}: {len(b)}")
@@ -151,7 +204,8 @@ def main() -> int:
                 print(f"    - {j.get('position')} — {j.get('company')}{tag}")
 
     if args.output:
-        out = list(buckets["new"])
+        # same_company_new_role is a genuinely NEW vacancy, so it ships by default.
+        out = list(buckets["new"]) + list(buckets["same_company_new_role"])
         if args.include_in_tracker:
             out += buckets["in_tracker"]
         for j in out:
