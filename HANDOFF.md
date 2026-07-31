@@ -12,6 +12,86 @@ This file is for ongoing session state only.
 
 ---
 
+## 2026-07-31: three fabrications reached submitted applications; writing gate is now a TOOL; ATS board scrapers added
+
+**Done:**
+- **FABRICATION INCIDENT (the important one).** Three invented claims reached SUBMITTED
+  applications: "I use Cursor daily" (he uses **Claude Code and Gemini**), "Currently
+  extending: Cloud platform certification (AWS)" (no such certification), and "OpenAI and
+  Claude APIs" (he uses **Anthropic and Google Gemini**; no `openai` dependency or import
+  exists in any repo). Affected live applications: Yoto, CI&T, Dentons, Salesforce, Zero100,
+  ClearRoute. All corrected on file; the Zero100 screener log is ANNOTATED rather than
+  rewritten because it records what was actually sent.
+  **Root cause: `master_profile.json` was thin**, so gaps got filled with plausible guesses.
+  Every one was wrong BECAUSE it sounded right for his profile.
+- **Fix 1, the gate is a tool now:** `tools/quality/lint_application.py` enforces TRUTH (every
+  tech name must appear in master_profile / application_answers / master CVs), AI-NESS
+  (em-dashes, aphoristic closers, mirror-the-JD openers, intensifier + tricolon density),
+  CONFIDENCE (gap confessions, hedges in the LETTER) and FIT (renders to a temp PDF and reads
+  the ACTUAL auto-fit scale; fails under 0.95). Optional `--jd` reports measured JD coverage.
+  15 tests in `tests/quality/`. **It caught "OpenAI" in 20 files on its first run**, after two
+  rounds of careful manual checking had missed it.
+- **Fix 2, profile rebuilt from a full repo sweep.** Added, all VERIFIED IN SOURCE: GitHub
+  Actions (4 production workflows), Google Cloud API integration, PostgreSQL via Supabase
+  (9-table schema, FK constraints, indexes, idempotent DDL) and Neon + Drizzle, a deployed
+  **FastAPI** service (authenticated endpoints, pydantic validation) plus Flask, **138 test
+  files** (pytest), Playwright, Cloudflare R2 via the S3-compatible API, Vercel AI SDK, Gemini
+  API, Three.js/React Three Fiber, Clerk, Notion API. Plus `key_metrics` on each experience
+  entry holding the hard numbers (24,600 m² / 37,700 m² / 111,800 m² GFA / 12 properties
+  £600k-950k / 2-3 days to ~20 min), which previously lived ONLY in the master CVs.
+- **Nuances recorded so they cannot be re-flattened into overclaims:** the AWS SDK and boto3
+  point at **Cloudflare R2**, not AWS (he has S3-API + presigned-URL experience, NOT AWS
+  infrastructure). There is **no standalone Node service** anywhere (no Express/Fastify/Koa);
+  server-side TypeScript lives in Next.js API routes, and his real services are Python.
+  **Make.com**: he architected the fallback channel and built the Python integration; his
+  partner Alex owns the scenarios, so hands-on Zapier/n8n scenario-building is NOT claimed.
+  `google-ads` and `pytrends` are installed but unused: do not claim.
+- **ATS board scrapers:** `tools/scraping/ats_search.py` covers Workable (GLOBAL search),
+  Ashby, Greenhouse, Lever and SmartRecruiters over public JSON APIs. No browser, no proxy,
+  no Cloudflare, and JDs arrive INLINE so most results are scorable with no second fetch.
+  Config in `config/ats_boards.yaml`; 11 tests. Built because an audit showed four of seven
+  roles Vincent found himself appeared in ZERO of 2,960 aggregator stubs, including the two
+  best fits (Seamflow, Zero100).
+- **cross_reference.py**: new `same_company_new_role` bucket. A company-only match said nothing
+  about the ROLE, so Distyl's live AI Engineer was binned purely because an AI Strategist
+  application there had been rejected. Recovered +45 roles in one sweep.
+- **combine_jobs.py**: `--max-age-days` and `--dropped-output` (auditing the dropped list is how
+  the `location_allow: ["london"]` bug surfaced, which was silently binning Camden, Bromley,
+  Putney, Shepherd's Bush; ~29% of location drops). `indeed_search.py --max-age-days` uses
+  Indeed's own `fromage=N`, because Indeed cards carry NO post date at all.
+- **search.yaml query set retuned from MEASURED yield**: "Full Stack Engineer" was the single
+  highest-yield query of the sweep and was MISSING entirely; DfMA/MMC returned zero usable rows
+  because they were pinned to "United Kingdom" then deleted by the London filter.
+- **Apply tooling:** `--fast` is now IGNORED on adapters flagged `bot_protection: true`
+  (workable/ashby/workday/smartrecruiters/teamtailor) after a `--fast` fill got the Zero100
+  Workable submission flagged by Turnstile. New adapters: now_remote, teamtailor, workable.
+  Fixed a stale-marker bug in `_select_radio_live` that silently lost EVERY radio group after
+  the first while reporting success, and a `_haystack` bug where a leading "*" on a required
+  label defeated ^-anchored patterns.
+- **Applications submitted this week:** Xelix, Pixel Systems, Aukett Swanke, Hunter Dunning,
+  ClearRoute, Yoto, Zero100, Goodlord. Zero100 ran a 7-question AI screener; answers and the
+  reasoning behind each are logged in `output/Zero100_AIEngineer/ScreenerAnswers.md`.
+- `CV_Master_Tech.md` now renders at scale 1.0 (was 0.925, failing its test). Full suite: 143 pass.
+
+**In progress:** none.
+
+**Blocked:** none.
+
+**Next:**
+- **Run the linter on every package before rendering.** It is wired into
+  `workflows/tailor_application.md` step 3. A FIT failure means CUT A BLOCK, not rephrase:
+  measured, rephrasing recovered 5 words and moved the scale 0.000.
+- Older packages (Abound, WSP, Anaplan, AECOM, Deloitte, Foxtons) still carry invented cloud
+  and vector-DB claims ("GCP Vertex AI, AWS Bedrock", "Azure AI Foundry", "pgvector, Pinecone",
+  "Docker / AWS, Fly.io"). Mostly closed roles, but they will mislead if reused. Strip them.
+- Unapplied and ready: Plinth (£90k+), ADLIB Climate Tech (£75-110k), HUG (£80-100k, a reach:
+  advertised Senior, asks 3+ yrs), SOLR AI (hard gap: requires a deep-learning model taken to
+  production, which he has NOT done), Lyst, Seamflow, SQLI, Distyl, Finalto (VERIFY the Playtech
+  divestment first), The AA, plus the Part II packages.
+- Dezeen has not been swept since 2026-07-16.
+
+---
+
 ## 2026-07-20 — apply flow moved off the proxy onto the OWN home IP (root-cause fix for submit-blocking)
 
 **Done:**
