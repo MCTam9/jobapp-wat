@@ -121,9 +121,19 @@ def detect_ats(html: str) -> str:
     return "generic"
 
 
+# Leading "required" decoration an ATS puts in front of a label. It MUST be stripped
+# before matching, because it defeats every ^-ANCHORED pattern: Workable renders
+# "*First name", so the haystack began "*first name|firstname" and `^first.?name`
+# could not match at position 0 — and the anchor also blocks the later "firstname".
+# Live result: first name, last name AND address all came back unmapped on a Workable
+# form (2026-07-30). Generic, not Workable-specific; many ATSs mark required this way.
+_LABEL_LEAD_NOISE = re.compile(r"^[\s*•·:;,\-]+")
+
+
 def _haystack(sig: dict) -> str:
     parts = [sig.get(k, "") for k in ("label", "name", "id", "placeholder", "aria", "autocomplete")]
-    return "|".join(p for p in parts if p).lower()
+    cleaned = [_LABEL_LEAD_NOISE.sub("", p) for p in parts if p]
+    return "|".join(p for p in cleaned if p).lower()
 
 
 def _match_token(token: str, sig: dict, haystack: str) -> bool:
