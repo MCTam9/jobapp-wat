@@ -23,37 +23,13 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _cli import run  # noqa: E402
+from _cli import EXIT_USAGE, die, run  # noqa: E402
 from _sheets import (resolve_sheet_id,  # noqa: E402
-                     COLUMNS, DEFAULT_TAB, _col_letter,
-                     get_sheets_service, read_existing_links)
+                     COLUMNS, DEFAULT_TAB, _col_letter, find_row,
+                     get_sheets_service, read_existing_rows)
 
 _KEYS = {key for _, key in COLUMNS}
 _COL = {key: i for i, (_, key) in enumerate(COLUMNS)}
-
-
-def _find_row(svc, sid, tab, *, link, row, company, position) -> int:
-    if row:
-        return row
-    if link:
-        r = read_existing_links(svc, sid, tab).get(link.strip())
-        if not r:
-            raise SystemExit(f"  error: link not found in {tab}: {link}")
-        return r
-    rng = f"{tab}!A2:{_col_letter(_COL['link'])}"
-    rows = svc.spreadsheets().values().get(spreadsheetId=sid, range=rng).execute().get("values", [])
-    def norm(s): return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
-    hits = []
-    for i, r in enumerate(rows, start=2):
-        comp = r[_COL["company"]] if len(r) > _COL["company"] else ""
-        pos = r[_COL["position"]] if len(r) > _COL["position"] else ""
-        if company.lower() in comp.lower() and (not position or norm(position) in norm(pos)):
-            hits.append(i)
-    if not hits:
-        raise SystemExit(f"  error: no row matches company={company!r}")
-    if len(hits) > 1:
-        raise SystemExit(f"  error: {len(hits)} rows match (rows {hits}); use --row or --link")
-    return hits[0]
 
 
 def main() -> int:
@@ -76,18 +52,17 @@ def main() -> int:
     updates = {}
     for p in args.pairs:
         if "=" not in p:
-            print(f"  error: bad pair {p!r}, expected FIELD=VALUE", file=sys.stderr)
-            return 2
+            die(f"bad pair {p!r}, expected FIELD=VALUE", EXIT_USAGE)
         k, v = p.split("=", 1)
         k = k.strip()
         if k not in _KEYS:
-            print(f"  error: unknown field {k!r}. Valid: {sorted(_KEYS)}", file=sys.stderr)
-            return 2
+            die(f"unknown field {k!r}. Valid: {sorted(_KEYS)}", EXIT_USAGE)
         updates[k] = v
 
     svc = get_sheets_service()
-    row = _find_row(svc, args.sheet_id, args.tab, link=args.link, row=args.row,
-                    company=args.company, position=args.position)
+    row = find_row(read_existing_rows(svc, args.sheet_id, args.tab),
+                   link=args.link, row=args.row,
+                   company=args.company, position=args.position)["_row"]
 
     data = [{"range": f"{args.tab}!{_col_letter(_COL[k])}{row}", "values": [[v]]}
             for k, v in updates.items()]

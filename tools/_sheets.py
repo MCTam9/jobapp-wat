@@ -136,6 +136,62 @@ def identity_key(job: dict) -> tuple[str, str]:
     return (_norm(job.get("company")), _norm(job.get("position")))
 
 
+def company_matches(query: str, value: Any) -> bool:
+    """Anchored company match: the query must land on token boundaries.
+
+    All three row matchers used a naked substring test, so `--company SOM`
+    matched "Thomson" and `--company Foster` matched "Foster Wheeler". Each tool
+    then refused only on MULTIPLE hits, so a single wrong hit was written
+    silently, including by the delete tool.
+    """
+    q, v = _norm(query), _norm(value)
+    if not q:
+        return True
+    return q == v or re.search(rf"(?:^| ){re.escape(q)}(?:$| )", v) is not None
+
+
+def position_matches(query: str | None, value: Any) -> bool:
+    """Containment in EITHER direction: tracker titles are often abbreviated
+    ('Part 2 Assistant') relative to the advertised title, and vice versa."""
+    q, v = _norm(query), _norm(value)
+    return not q or q in v or v in q
+
+
+def find_row(rows: list[dict], *, link: str | None = None, row: int | None = None,
+             company: str | None = None, position: str | None = None) -> dict:
+    """The one row matcher, shared by set_fields / sheets_set_status / delete_row.
+
+    They each had their own, with different semantics: one-directional title
+    containment in two of them and bidirectional in the third, so the same
+    --company/--position pair could resolve to DIFFERENT rows in different tools,
+    the delete tool included. Pure: takes read_existing_rows() output.
+    """
+    if row:
+        hits = [r for r in rows if r["_row"] == row]
+        if not hits:
+            die(f"row {row} is not in the tab", EXIT_REFUSED)
+        return hits[0]
+    if link:
+        lk = link.strip()
+        hits = [r for r in rows if (r.get("link") or "").strip() == lk]
+        if not hits:
+            die(f"link not found: {lk}", EXIT_REFUSED)
+    elif company:
+        hits = [r for r in rows if company_matches(company, r.get("company"))
+                and position_matches(position, r.get("position"))]
+        if not hits:
+            die(f"no row matches company={company!r}"
+                + (f" position={position!r}" if position else ""), EXIT_REFUSED)
+    else:
+        die("pass --link, --row, or --company", EXIT_USAGE)
+    if len(hits) > 1:
+        listing = "\n".join(f"    row {r['_row']}: {r.get('company')} | {r.get('position')}"
+                            for r in hits[:8])
+        die(f"{len(hits)} rows match:\n{listing}", EXIT_REFUSED,
+            fix="disambiguate with --row or --link")
+    return hits[0]
+
+
 def plan_sheet_writes(jobs: list[dict], existing, *,
                       default_status: str = "New", mode: str = "patch") -> dict:
     """Decide, per job, whether to update an existing row or append a new one.

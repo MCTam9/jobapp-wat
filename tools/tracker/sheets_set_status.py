@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _cli import run  # noqa: E402
 from _sheets import (resolve_sheet_id,  # noqa: E402
                      COLUMNS, DEFAULT_TAB, _col_letter, _sheet_gid,
-                     get_sheets_service, read_existing_links)
+                     find_row, get_sheets_service, read_existing_rows)
 
 # The row-fill convention. RGB 0-1.
 _GREY = {"red": 0.85, "green": 0.85, "blue": 0.85}
@@ -42,30 +42,6 @@ STATUS_COLORS = {
     "rejected": {"red": 0.96, "green": 0.78, "blue": 0.78},  # red (they said no)
 }
 _COL = {key: i for i, (_, key) in enumerate(COLUMNS)}
-
-
-def _find_row(svc, sid, tab, *, link, company, position) -> tuple[int, str]:
-    """Return (1-based row, matched link). Prefer exact link; else company+position."""
-    if link:
-        row = read_existing_links(svc, sid, tab).get(link.strip())
-        if not row:
-            raise SystemExit(f"  error: link not found in {tab}: {link}")
-        return row, link.strip()
-    # company + position fallback: read Company/Position/Link columns
-    rng = f"{tab}!A2:{_col_letter(_COL['link'])}"
-    rows = svc.spreadsheets().values().get(spreadsheetId=sid, range=rng).execute().get("values", [])
-    def norm(s): return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
-    hits = []
-    for i, r in enumerate(rows, start=2):
-        comp = r[_COL["company"]] if len(r) > _COL["company"] else ""
-        pos = r[_COL["position"]] if len(r) > _COL["position"] else ""
-        if company.lower() in comp.lower() and (not position or norm(position) in norm(pos) or norm(pos) in norm(position)):
-            hits.append((i, r[_COL["link"]] if len(r) > _COL["link"] else ""))
-    if not hits:
-        raise SystemExit(f"  error: no row matches company={company!r} position={position!r}")
-    if len(hits) > 1:
-        raise SystemExit(f"  error: {len(hits)} rows match (rows {[h[0] for h in hits]}); pass --link to disambiguate")
-    return hits[0]
 
 
 def main() -> int:
@@ -87,8 +63,9 @@ def main() -> int:
     args.sheet_id = resolve_sheet_id(args.sheet_id)
 
     svc = get_sheets_service()
-    row, link = _find_row(svc, args.sheet_id, args.tab,
-                          link=args.link, company=args.company, position=args.position)
+    target = find_row(read_existing_rows(svc, args.sheet_id, args.tab),
+                      link=args.link, company=args.company, position=args.position)
+    row, link = target["_row"], (target.get("link") or "")
 
     color_key = args.color or args.status.lower()
     color = STATUS_COLORS.get(color_key)

@@ -221,3 +221,54 @@ def test_execute_writes_one_range_per_changed_cell():
     assert ranges == ["Tracker v2!A7", "Tracker v2!G7"], (
         "writing 'Tracker v2!A7' with a full row is what blanked the other columns"
     )
+
+
+# --------------------------------------------------------------------------- #
+# find_row: one matcher. There were three, with different semantics, so the same
+# --company/--position could resolve to different rows in different tools --
+# including the delete tool. Company matching was a naked substring test.
+# --------------------------------------------------------------------------- #
+ROWS = [
+    {"_row": 2, "company": "Thomson Reuters", "position": "Data Engineer", "link": "https://x/1"},
+    {"_row": 3, "company": "Skidmore, Owings & Merrill", "position": "Intermediate Designer",
+     "link": "https://x/2"},
+    {"_row": 4, "company": "Foster Wheeler", "position": "Engineer", "link": "https://x/3"},
+    {"_row": 5, "company": "Smith & Newton Architects", "position": "Part 2 Architectural Assistant",
+     "link": ""},
+]
+
+
+def test_company_match_is_anchored_not_substring():
+    """--company SOM used to match 'Thomson', and would have written to it."""
+    assert not _sheets.company_matches("SOM", "Thomson Reuters")
+    assert _sheets.company_matches("Foster", "Foster Wheeler")      # a real token match
+    assert _sheets.company_matches("Smith & Newton", "Smith & Newton Architects")
+
+
+def test_find_row_by_link():
+    assert _sheets.find_row(ROWS, link="https://x/2")["_row"] == 3
+
+
+def test_find_row_position_containment_is_bidirectional():
+    """Tracker titles are often abbreviated relative to the advert, and vice versa."""
+    assert _sheets.find_row(ROWS, company="Smith & Newton", position="Part 2")["_row"] == 5
+    assert _sheets.find_row(
+        ROWS, company="Smith & Newton",
+        position="Part 2 Architectural Assistant (Part III support)")["_row"] == 5
+
+
+def test_find_row_no_match_is_refused_not_guessed():
+    import _cli
+    with pytest.raises(_cli.CliError) as e:
+        _sheets.find_row(ROWS, company="Nonesuch")
+    assert e.value.code == _cli.EXIT_REFUSED
+
+
+def test_find_row_ambiguous_lists_the_candidates():
+    import _cli
+    rows = ROWS + [{"_row": 9, "company": "Thomson Reuters", "position": "Data Engineer II",
+                    "link": "https://x/9"}]
+    with pytest.raises(_cli.CliError) as e:
+        _sheets.find_row(rows, company="Thomson Reuters", position="Data Engineer")
+    assert e.value.code == _cli.EXIT_REFUSED
+    assert "row 2" in str(e.value) and "row 9" in str(e.value)
