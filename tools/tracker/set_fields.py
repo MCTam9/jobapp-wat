@@ -23,13 +23,54 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _cli import EXIT_USAGE, die, run  # noqa: E402
+from _cli import EXIT_REFUSED, EXIT_USAGE, die, run  # noqa: E402
 from _sheets import (resolve_sheet_id,  # noqa: E402
-                     COLUMNS, DEFAULT_TAB, _col_letter, find_row,
+                     COLUMNS, CV_ARTIFACT_RE, DEFAULT_TAB, _col_letter, find_row,
                      get_sheets_service, read_existing_rows)
 
 _KEYS = {key for _, key in COLUMNS}
 _COL = {key: i for i, (_, key) in enumerate(COLUMNS)}
+_REPO = Path(__file__).resolve().parents[2]
+
+CANONICAL_STATUSES = {"New", "Interested", "Applied", "Interview", "Offer",
+                      "Rejected", "Withdrawn", "Closed", "Ghosted"}
+SECTOR_CODES = {"A", "D", "I", "A/D", "D/I", "A/C", "A/P", "Engineer", "Tech",
+                "Contractor", "Civil Service", "Nursery School"}
+
+
+def _artifact(v: str) -> str | None:
+    if not CV_ARTIFACT_RE.match(v):
+        return "must be output/<Package>/<file>.pdf"
+    if not (_REPO / v).is_file():
+        return f"no such file: {v}"
+    return None
+
+
+def _validate(key: str, v: str) -> str | None:
+    """Return an error string, or None if the value is acceptable.
+
+    This tool patches one cell with no checks at all beyond the column NAME
+    being real, which made it the path of least resistance for an agent and the
+    route by which every malformed cv_version reached the live tracker.
+    """
+    v = v.strip()
+    if not v:
+        return None                                   # blanking a cell is legitimate
+    if key == "status" and v not in CANONICAL_STATUSES:
+        return f"not a canonical status. One of: {', '.join(sorted(CANONICAL_STATUSES))}"
+    if key == "sector" and v not in SECTOR_CODES:
+        return f"not a sector code. One of: {', '.join(sorted(SECTOR_CODES))}"
+    if key in ("cv_version", "cover_letter"):
+        return _artifact(v)
+    if key == "match_score":
+        if not v.isdigit() or not 0 <= int(v) <= 100:
+            return "must be an integer 0-100"
+    if key in ("applied", "last_contact", "next_followup", "posted", "deadline"):
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}|\d{2}/\d{2}/\d{4}", v):
+            return "must be a date (YYYY-MM-DD or DD/MM/YYYY)"
+    if key == "link" and not v.startswith(("http://", "https://")):
+        return "must be a URL"
+    return None
 
 
 def main() -> int:
@@ -41,6 +82,10 @@ def main() -> int:
     ap.add_argument("--sheet-id", default=None)
     ap.add_argument("--tab", default=DEFAULT_TAB)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--force", action="store_true",
+                    help="skip value validation (status/sector/date/score/artifact "
+                         "path shape). Use when the tracker legitimately needs a "
+                         "value outside the canonical set")
     ap.add_argument("pairs", nargs="+", help="FIELD=VALUE (keys = COLUMNS keys)")
     args = ap.parse_args()
 
@@ -57,6 +102,11 @@ def main() -> int:
         k = k.strip()
         if k not in _KEYS:
             die(f"unknown field {k!r}. Valid: {sorted(_KEYS)}", EXIT_USAGE)
+        if not args.force:
+            err = _validate(k, v)
+            if err:
+                die(f"{k}={v!r}: {err}", EXIT_REFUSED,
+                    fix="correct the value, or pass --force if you truly mean it")
         updates[k] = v
 
     svc = get_sheets_service()

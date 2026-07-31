@@ -74,9 +74,25 @@ application (update status + match score + file paths).
      bare figures line up. After a bulk log, run
      `set_column_align.py --header Salary --align LEFT` if any cell reverted.
 4. To enrich an existing row after preparing an application, build a small JSON
-   with the same `link` plus the fields to update (`status`, `match_score`,
-   `cv_version`, `cover_letter`, `applied`) and upsert again — matching links
-   update in place.
+   with the same `link` plus only the fields to update (`status`, `match_score`,
+   `cv_version`, `cover_letter`, `applied`) and upsert again: matching links
+   update in place, and an update PATCHES only the keys present. A key you omit
+   is left alone; a key set to `""` is an explicit clear. (Until 2026-07-31 an
+   update rewrote all 17 cells, so this exact instruction blanked Sector, Salary
+   and Notes, and reset an `Applied` row to `New`, which repainted it white.)
+   Pass `--replace-row` only when you deliberately want the whole row rewritten.
+
+   **Artifact paths are validated.** `cv_version` / `cover_letter` must be
+   `output/<Package>/<file>.pdf` and must resolve to a real file. A tailored row
+   that breaks this, or carries no `match_score`, is a HARD abort (exit 3); the
+   escape hatch is `--allow-incomplete`. Blank Sector/Salary on a raw scraped row
+   only warns, since the agent fills those in at triage; `--require-complete`
+   promotes them to an abort.
+
+   **A title-only score is never written.** If `has_jd` is false the score is
+   dropped rather than logged, so every Match Score in the tracker is JD-backed
+   by construction. Re-score with the fetched JD (`match_and_score` step 3) to
+   populate it; `--allow-title-only-score` overrides.
 
    **Tailor ⇄ Log are connected (bidirectional invariant).** Every role that has a
    tailored package under `output/<Company>_<Role>/` MUST have a tracker row
