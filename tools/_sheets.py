@@ -17,12 +17,14 @@ key's client_email (Editor).
 from __future__ import annotations
 
 import os
+import re
 import sys
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _cli import EXIT_ENV, die, load_env  # noqa: E402
+from _cli import EXIT_ENV, EXIT_REFUSED, die, load_env  # noqa: E402
 
 load_env()
 
@@ -89,18 +91,35 @@ def _cell(value: Any) -> Any:
     return value
 
 
+STATUS_COL_INDEX = next(i for i, (_, k) in enumerate(COLUMNS) if k == "status")  # 3 (col D)
+
+
+def job_to_cells(job: dict, *, default_status: str | None = None) -> dict[int, Any]:
+    """Project a job dict into {column index: cell} for the keys it ACTUALLY carries.
+
+    The distinction that matters:
+      key absent          -> not in the result, so the cell is left alone
+      key present as ""   -> in the result as "", an explicit clear
+
+    `default_status` fills Status when the job carries none. Pass it for APPENDS
+    only. Passing it on an update is what silently reset an `Applied` row to
+    `New` (and the conditional-format rules then repainted the row white,
+    destroying the applied-yellow convention).
+    """
+    cells: dict[int, Any] = {}
+    for i, (_, key) in enumerate(COLUMNS):
+        if key in job:
+            cells[i] = _cell(job[key])
+    if default_status is not None and not str(cells.get(STATUS_COL_INDEX, "")).strip():
+        cells[STATUS_COL_INDEX] = _cell(default_status)
+    return cells
+
+
 def job_to_row(job: dict, *, default_status: str = "New") -> list:
-    """Project a job dict into a row of cells in COLUMNS order. A scraped job
-    fills company/position/source/location/link/posted; pipeline-only columns
-    (status, match_score, cv_version, ...) default empty. `status` defaults to
-    `default_status` when the job doesn't carry one."""
-    row = []
-    for _, key in COLUMNS:
-        if key == "status":
-            row.append(_cell(job.get("status") or default_status))
-        else:
-            row.append(_cell(job.get(key)))
-    return row
+    """Project a job dict into a full row of cells in COLUMNS order, blanks and
+    all. Correct for an APPEND, where there is no prior content to preserve."""
+    cells = job_to_cells(job, default_status=default_status)
+    return [cells.get(i, "") for i in range(len(COLUMNS))]
 
 
 def job_dedup_value(job: dict) -> str | None:
@@ -108,25 +127,72 @@ def job_dedup_value(job: dict) -> str | None:
     return link or None
 
 
-def plan_sheet_writes(jobs: list[dict], existing_link_to_row: dict[str, int],
-                      *, default_status: str = "New") -> dict:
-    """Decide, per job, whether to update an existing row (link already present)
-    or append a new one. Pure — no network. A link seen twice within one batch
-    folds onto a single append (last write wins)."""
-    updates: list[tuple[int, list]] = []
+def _norm(s: Any) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", str(s or "").lower()).strip()
+
+
+def identity_key(job: dict) -> tuple[str, str]:
+    """Fallback identity for a job with no link: normalised (company, position)."""
+    return (_norm(job.get("company")), _norm(job.get("position")))
+
+
+def plan_sheet_writes(jobs: list[dict], existing, *,
+                      default_status: str = "New", mode: str = "patch") -> dict:
+    """Decide, per job, whether to update an existing row or append a new one.
+    Pure, no network.
+
+    `existing` is either the {link: row_number} map from read_existing_links or
+    the list of row dicts from read_existing_rows. Prefer the rows: they also let
+    a LINK-LESS job match an existing link-less row on (company, position).
+    Without that, `job_dedup_value` returned None and the job fell through to
+    `appends` unconditionally, inserting a fresh duplicate on every single run.
+
+    `mode="patch"` (default) emits only the cells the job carries, so enriching
+    one field cannot blank the other sixteen. `mode="replace"` rewrites the whole
+    row, for a deliberate overwrite.
+    """
+    if isinstance(existing, dict):
+        link_to_row, rows = dict(existing), []
+    else:
+        rows = list(existing or [])
+        link_to_row = {}
+        for r in rows:
+            lk = (r.get("link") or "").strip()
+            if lk:
+                link_to_row.setdefault(lk, r["_row"])
+    blank_to_row = {identity_key(r): r["_row"]
+                    for r in rows if not (r.get("link") or "").strip()}
+
+    updates: list[tuple[int, dict[int, Any]]] = []
     appends: list[list] = []
-    appended: dict[str, int] = {}
+    at_link: dict[str, int] = {}      # link -> index within `appends`
+    at_blank: dict[tuple, int] = {}
+
+    def _update_cells(job: dict) -> dict[int, Any]:
+        if mode == "replace":
+            row = job_to_row(job, default_status=default_status)
+            return dict(enumerate(row))
+        return job_to_cells(job, default_status=None)   # never restate status
+
     for job in jobs:
-        row = job_to_row(job, default_status=default_status)
         key = job_dedup_value(job)
-        if key is not None and key in existing_link_to_row:
-            updates.append((existing_link_to_row[key], row))
-        elif key is not None and key in appended:
-            appends[appended[key]] = row
+        if key is not None:
+            if key in link_to_row:
+                updates.append((link_to_row[key], _update_cells(job)))
+            elif key in at_link:
+                appends[at_link[key]] = job_to_row(job, default_status=default_status)
+            else:
+                at_link[key] = len(appends)
+                appends.append(job_to_row(job, default_status=default_status))
+            continue
+        bkey = identity_key(job)
+        if bkey in blank_to_row:
+            updates.append((blank_to_row[bkey], _update_cells(job)))
+        elif bkey in at_blank:
+            appends[at_blank[bkey]] = job_to_row(job, default_status=default_status)
         else:
-            if key is not None:
-                appended[key] = len(appends)
-            appends.append(row)
+            at_blank[bkey] = len(appends)
+            appends.append(job_to_row(job, default_status=default_status))
     return {"updates": updates, "appends": appends}
 
 
@@ -198,12 +264,28 @@ def read_existing_rows(service, sheet_id: str, tab: str = DEFAULT_TAB) -> list[d
     return out
 
 
-def ensure_header(service, sheet_id: str, tab: str, header: list[str]) -> bool:
+def ensure_header(service, sheet_id: str, tab: str, header: list[str],
+                  *, strict: bool = True) -> bool:
+    """Write the header only when row 1 is EMPTY. Refuse when it differs.
+
+    This used to relabel row 1 on any mismatch while leaving the data below
+    untouched. Every other tool addresses cells positionally from COLUMNS, so a
+    tab whose column order had drifted would be silently relabelled and then
+    written into the wrong columns from then on. A mismatch means the code and
+    the sheet disagree about the schema; that is a stop, not a repair.
+    """
     resp = (service.spreadsheets().values()
             .get(spreadsheetId=sheet_id, range=f"{tab}!1:1").execute())
     current = resp.get("values", [])
-    if current and current[0] == header:
+    row1 = current[0] if current else []
+    if row1 == header:
         return False
+    if row1 and strict:
+        diff = [f"    col {_col_letter(i)}: sheet={a!r} code={b!r}"
+                for i, (a, b) in enumerate(zip_longest(row1, header)) if a != b]
+        die(f"header mismatch in {tab!r}: the sheet and COLUMNS disagree.\n"
+            + "\n".join(diff), EXIT_REFUSED,
+            fix="reconcile the tab with tools/_sheets.py COLUMNS before writing")
     service.spreadsheets().values().update(
         spreadsheetId=sheet_id, range=f"{tab}!A1", valueInputOption="RAW",
         body={"values": [header]}).execute()
@@ -230,10 +312,19 @@ def execute_sheet_writes(service, sheet_id: str, tab: str, plan: dict,
     the data row below (not the styled header), so new jobs come in uncoloured."""
     updates, appends = plan.get("updates", []), plan.get("appends", [])
     if updates:
-        data = [{"range": f"{tab}!A{r}", "values": [row]} for r, row in updates]
-        service.spreadsheets().values().batchUpdate(
-            spreadsheetId=sheet_id,
-            body={"valueInputOption": "USER_ENTERED", "data": data}).execute()
+        # One A1 range per CHANGED cell, not one per row: writing the whole row
+        # back is what blanked every column the caller did not supply.
+        data = []
+        for r, cells in updates:
+            if isinstance(cells, list):          # legacy full-row shape
+                data.append({"range": f"{tab}!A{r}", "values": [cells]})
+                continue
+            for ci, val in sorted(cells.items()):
+                data.append({"range": f"{tab}!{_col_letter(ci)}{r}", "values": [[val]]})
+        if data:
+            service.spreadsheets().values().batchUpdate(
+                spreadsheetId=sheet_id,
+                body={"valueInputOption": "USER_ENTERED", "data": data}).execute()
     if appends:
         if prepend:
             gid = _sheet_gid(service, sheet_id, tab)

@@ -27,7 +27,7 @@ from _jobio import load_jobs as _load_jobs  # noqa: E402
 from _sheets import (resolve_sheet_id,  # noqa: E402
                      DEFAULT_TAB, build_header, ensure_header,
                      execute_sheet_writes, get_sheets_service, plan_sheet_writes,
-                     read_existing_links)
+                     read_existing_rows)
 
 
 def load_jobs(path: Path) -> list[dict]:
@@ -77,6 +77,9 @@ def main() -> int:
     ap.add_argument("--require-complete", action="store_true",
                     help="Abort if any row is missing Sector/Salary, or a tailored row "
                          "lacks match_score or points at a missing CV/letter file")
+    ap.add_argument("--replace-row", action="store_true",
+                    help="Rewrite the WHOLE row on an update, blanking columns this "
+                         "input does not carry. Default is to patch only supplied fields")
     args = ap.parse_args()
 
     args.sheet_id = resolve_sheet_id(args.sheet_id)
@@ -96,8 +99,12 @@ def main() -> int:
 
     service = get_sheets_service()
     ensure_header(service, args.sheet_id, args.tab, build_header())
-    existing = read_existing_links(service, args.sheet_id, args.tab)
-    plan = plan_sheet_writes(jobs, existing, default_status=args.status)
+    # Full rows, not just the link map: they carry company/position too, which is
+    # what lets a link-less job match an existing row instead of appending a
+    # duplicate on every run.
+    existing = read_existing_rows(service, args.sheet_id, args.tab)
+    plan = plan_sheet_writes(jobs, existing, default_status=args.status,
+                             mode="replace" if args.replace_row else "patch")
 
     n_up, n_app = len(plan["updates"]), len(plan["appends"])
     print(f"  plan: {n_app} new, {n_up} update(s) (vs {len(existing)} existing rows)", flush=True)
