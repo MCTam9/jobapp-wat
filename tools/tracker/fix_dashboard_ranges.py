@@ -24,6 +24,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _cli import run  # noqa: E402
 from _sheets import resolve_sheet_id, get_sheets_service, _col_letter  # noqa: E402
 
 DATA_TAB = "Tracker v2"

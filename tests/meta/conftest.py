@@ -6,12 +6,14 @@ and must match the command lines the workflows tell an agent to run.
 """
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TOOLS = REPO_ROOT / "tools"
+sys.path.insert(0, str(TOOLS))
 
 
 def tool_scripts() -> list[Path]:

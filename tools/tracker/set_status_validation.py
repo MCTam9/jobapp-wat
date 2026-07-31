@@ -29,6 +29,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from _cli import run  # noqa: E402
 from _sheets import (resolve_sheet_id,  # noqa: E402
                      COLUMNS, DEFAULT_TAB, _sheet_gid,
                      get_sheets_service)
