@@ -24,7 +24,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _sheets import (COLUMNS, DEFAULT_TAB, get_sheets_service,  # noqa: E402
+from _cli import EXIT_REFUSED, EXIT_USAGE, die, run  # noqa: E402
+from _sheets import (resolve_sheet_id,  # noqa: E402
+                     COLUMNS, DEFAULT_TAB, get_sheets_service,
                      read_existing_rows, _sheet_gid)
 
 _COL = {key: i for i, (_, key) in enumerate(COLUMNS)}
@@ -42,10 +44,10 @@ def _find(rows, *, link, row, company, position) -> dict:
                 if company.lower() in (r.get("company") or "").lower()
                 and (not position or norm(position) in norm(r.get("position")))]
     if not hits:
-        raise SystemExit("  error: no row matched.")
+        die("no row matched.", EXIT_REFUSED)
     if len(hits) > 1:
-        raise SystemExit(f"  error: {len(hits)} rows matched (rows "
-                         f"{[r['_row'] for r in hits]}); disambiguate with --row/--link.")
+        die(f"{len(hits)} rows matched (rows {[r['_row'] for r in hits]}); "
+            f"disambiguate with --row/--link.", EXIT_REFUSED)
     return hits[0]
 
 
@@ -55,12 +57,13 @@ def main() -> int:
     ap.add_argument("--row", type=int)
     ap.add_argument("--company")
     ap.add_argument("--position")
-    ap.add_argument("--sheet-id", default=os.environ.get("JOB_TRACKER_SHEET_ID"))
+    ap.add_argument("--sheet-id", default=None)
     ap.add_argument("--tab", default=DEFAULT_TAB)
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
     if not (args.link or args.row or args.company):
-        raise SystemExit("  error: pass --link, --row, or --company.")
+        die("pass --link, --row, or --company.", EXIT_USAGE)
+    args.sheet_id = resolve_sheet_id(args.sheet_id)
 
     svc = get_sheets_service()
     rows = read_existing_rows(svc, args.sheet_id, args.tab)
@@ -84,4 +87,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    run(main)

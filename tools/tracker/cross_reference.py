@@ -32,8 +32,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _cli import run  # noqa: E402
 from _jobio import load_jobs  # noqa: E402
-from _sheets import (DEFAULT_TAB, get_sheets_service,  # noqa: E402
+from _sheets import (resolve_sheet_id,  # noqa: E402
+                     DEFAULT_TAB, get_sheets_service,
                      read_existing_rows)
 
 # Status → bucket. Anything not listed (incl. blank/New) falls to "in_tracker".
@@ -167,14 +169,12 @@ def main() -> int:
                     help="write the 'new' jobs here (for match/score/upsert)")
     ap.add_argument("--include-in-tracker", action="store_true",
                     help="also include 'in_tracker' (Interested/New) jobs in --output")
-    ap.add_argument("--sheet-id", default=os.environ.get("JOB_TRACKER_SHEET_ID"))
+    ap.add_argument("--sheet-id", default=None)
     ap.add_argument("--tab", default=DEFAULT_TAB)
     ap.add_argument("--json", action="store_true", help="print buckets as JSON")
     args = ap.parse_args()
 
-    if not args.sheet_id:
-        print("  error: --sheet-id or $JOB_TRACKER_SHEET_ID is required", file=sys.stderr)
-        return 2
+    args.sheet_id = resolve_sheet_id(args.sheet_id)
 
     jobs = load_jobs(args.input)   # loud loader: raises on a bad shape, mirrors aliases
 
@@ -217,4 +217,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run(main)

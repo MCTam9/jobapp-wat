@@ -17,16 +17,41 @@ key's client_email (Editor).
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
-from dotenv import load_dotenv
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _cli import EXIT_ENV, die, load_env  # noqa: E402
 
-load_dotenv()
+load_env()
 
 _SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_TAB = os.environ.get("JOB_TRACKER_TAB", "Tracker v2")
+
+
+def resolve_sheet_id(arg: str | None = None) -> str:
+    """The one place a tracker tool learns which spreadsheet to talk to.
+
+    Twelve tools used to spell this as `default=os.environ.get(...)` on the
+    argparse flag, which duplicated the lookup, guarded the missing case three
+    different ways (one tool not at all, producing a raw googleapiclient
+    traceback), and printed the live sheet id into `--help` output.
+    """
+    sheet_id = (arg or os.environ.get("JOB_TRACKER_SHEET_ID") or "").strip()
+    if not sheet_id:
+        die("no tracker spreadsheet id", EXIT_ENV,
+            fix="pass --sheet-id, or set JOB_TRACKER_SHEET_ID in .env")
+    return sheet_id
+
+
+def add_sheet_args(parser) -> None:
+    """Attach --sheet-id/--tab. The default is None, never the live id: argparse
+    defaults land in --help output, and the sheet id is not for publishing."""
+    parser.add_argument("--sheet-id", default=None,
+                        help="tracker spreadsheet id (default: $JOB_TRACKER_SHEET_ID)")
+    parser.add_argument("--tab", default=DEFAULT_TAB)
 
 # The Tracker v2 columns, in order. `link` (column Q) is the dedup key.
 # Keys map onto a job dict (see tools/_schemas/job.json) plus pipeline fields.

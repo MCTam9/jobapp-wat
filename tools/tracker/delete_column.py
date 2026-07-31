@@ -22,20 +22,20 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _sheets import (DEFAULT_TAB, _col_letter, _sheet_gid,  # noqa: E402
+from _cli import run  # noqa: E402
+from _sheets import (resolve_sheet_id,  # noqa: E402
+                     DEFAULT_TAB, _col_letter, _sheet_gid,
                      get_sheets_service)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--header", required=True, help="exact header text to delete")
-    ap.add_argument("--sheet-id", default=os.environ.get("JOB_TRACKER_SHEET_ID"))
+    ap.add_argument("--sheet-id", default=None)
     ap.add_argument("--tab", default=DEFAULT_TAB)
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
-    if not args.sheet_id:
-        print("  error: --sheet-id or $JOB_TRACKER_SHEET_ID required", file=sys.stderr)
-        return 2
+    args.sheet_id = resolve_sheet_id(args.sheet_id)
 
     svc = get_sheets_service()
     header = (svc.spreadsheets().values()
@@ -61,4 +61,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run(main)

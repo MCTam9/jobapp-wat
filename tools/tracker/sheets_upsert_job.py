@@ -22,8 +22,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _cli import run  # noqa: E402
 from _jobio import load_jobs as _load_jobs  # noqa: E402
-from _sheets import (DEFAULT_TAB, build_header, ensure_header,  # noqa: E402
+from _sheets import (resolve_sheet_id,  # noqa: E402
+                     DEFAULT_TAB, build_header, ensure_header,
                      execute_sheet_writes, get_sheets_service, plan_sheet_writes,
                      read_existing_links)
 
@@ -65,7 +67,7 @@ def validate_jobs(jobs: list[dict]) -> list[str]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--input", type=Path, required=True, help="JSON file of jobs")
-    ap.add_argument("--sheet-id", default=os.environ.get("JOB_TRACKER_SHEET_ID"),
+    ap.add_argument("--sheet-id", default=None,
                     help="Spreadsheet id (default: $JOB_TRACKER_SHEET_ID)")
     ap.add_argument("--tab", default=DEFAULT_TAB, help=f"Tab name (default: {DEFAULT_TAB})")
     ap.add_argument("--status", default="New",
@@ -77,9 +79,7 @@ def main() -> int:
                          "lacks match_score or points at a missing CV/letter file")
     args = ap.parse_args()
 
-    if not args.sheet_id:
-        print("  error: --sheet-id or $JOB_TRACKER_SHEET_ID is required", file=sys.stderr)
-        return 2
+    args.sheet_id = resolve_sheet_id(args.sheet_id)
 
     jobs = load_jobs(args.input)
     print(f"  loaded {len(jobs)} job(s) from {args.input}", flush=True)
@@ -116,4 +116,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run(main)

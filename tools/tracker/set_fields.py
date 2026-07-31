@@ -23,7 +23,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _sheets import (COLUMNS, DEFAULT_TAB, _col_letter,  # noqa: E402
+from _cli import run  # noqa: E402
+from _sheets import (resolve_sheet_id,  # noqa: E402
+                     COLUMNS, DEFAULT_TAB, _col_letter,
                      get_sheets_service, read_existing_links)
 
 _KEYS = {key for _, key in COLUMNS}
@@ -60,7 +62,7 @@ def main() -> int:
     ap.add_argument("--row", type=int)
     ap.add_argument("--company")
     ap.add_argument("--position")
-    ap.add_argument("--sheet-id", default=os.environ.get("JOB_TRACKER_SHEET_ID"))
+    ap.add_argument("--sheet-id", default=None)
     ap.add_argument("--tab", default=DEFAULT_TAB)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("pairs", nargs="+", help="FIELD=VALUE (keys = COLUMNS keys)")
@@ -69,9 +71,7 @@ def main() -> int:
     if not (args.link or args.row or args.company):
         print("  error: pass --link, --row, or --company", file=sys.stderr)
         return 2
-    if not args.sheet_id:
-        print("  error: --sheet-id or $JOB_TRACKER_SHEET_ID required", file=sys.stderr)
-        return 2
+    args.sheet_id = resolve_sheet_id(args.sheet_id)
 
     updates = {}
     for p in args.pairs:
@@ -103,4 +103,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run(main)

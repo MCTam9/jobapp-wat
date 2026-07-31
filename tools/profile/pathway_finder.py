@@ -42,6 +42,9 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_PROFILE = _REPO_ROOT / "profile" / "master_profile.json"
 _SCHEMA_PATH = _REPO_ROOT / "tools" / "_schemas" / "pathways.json"
 
+sys.path.insert(0, str(_REPO_ROOT / "tools"))
+from _cli import load_env  # noqa: E402
+
 MODEL = "claude-opus-4-8"
 MAX_TOKENS = 16000
 
@@ -180,9 +183,7 @@ def generate_pathways(system: str, user: str, *, model: str) -> dict:
             "       pip install anthropic   (and set ANTHROPIC_API_KEY in .env)"
         )
 
-    from dotenv import load_dotenv  # repo convention: secrets live in .env
-
-    load_dotenv()
+    load_env()  # repo convention: secrets live in .env, resolved from the repo root
     client = anthropic.Anthropic()  # resolves ANTHROPIC_API_KEY from env
 
     schema = _load_schema()

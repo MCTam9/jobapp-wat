@@ -32,7 +32,7 @@ import sys
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from _sheets import get_sheets_service, _sheet_gid  # noqa: E402
+from _sheets import resolve_sheet_id, get_sheets_service, _sheet_gid  # noqa: E402
 
 DATA_TAB = "Tracker v2"
 T = f"'{DATA_TAB}'"
@@ -83,11 +83,10 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tab", default="Dashboard")
-    ap.add_argument("--sheet-id", default=os.environ.get("JOB_TRACKER_SHEET_ID"))
+    ap.add_argument("--sheet-id", default=None)
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
-    if not args.sheet_id:
-        ap.error("no sheet id (set JOB_TRACKER_SHEET_ID or pass --sheet-id)")
+    args.sheet_id = resolve_sheet_id(args.sheet_id)
 
     svc = get_sheets_service()
     sectors, sources = read_categories(svc, args.sheet_id)
@@ -203,4 +202,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    run(main)

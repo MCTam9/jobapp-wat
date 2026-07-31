@@ -27,7 +27,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _sheets import (COLUMNS, DEFAULT_TAB, _col_letter, _sheet_gid,  # noqa: E402
+from _cli import run  # noqa: E402
+from _sheets import (resolve_sheet_id,  # noqa: E402
+                     COLUMNS, DEFAULT_TAB, _col_letter, _sheet_gid,
                      get_sheets_service, read_existing_links)
 
 # The row-fill convention. RGB 0-1.
@@ -74,7 +76,7 @@ def main() -> int:
     ap.add_argument("--status", required=True, help="e.g. Applied, Closed, New, Interview, Rejected")
     ap.add_argument("--applied", help="Applied date (YYYY-MM-DD) to set in the Applied column")
     ap.add_argument("--color", choices=sorted(STATUS_COLORS), help="override the status->colour mapping")
-    ap.add_argument("--sheet-id", default=os.environ.get("JOB_TRACKER_SHEET_ID"))
+    ap.add_argument("--sheet-id", default=None)
     ap.add_argument("--tab", default=DEFAULT_TAB)
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
@@ -82,9 +84,7 @@ def main() -> int:
     if not args.link and not (args.company and args.position):
         print("  error: pass --link, or --company and --position", file=sys.stderr)
         return 2
-    if not args.sheet_id:
-        print("  error: --sheet-id or $JOB_TRACKER_SHEET_ID required", file=sys.stderr)
-        return 2
+    args.sheet_id = resolve_sheet_id(args.sheet_id)
 
     svc = get_sheets_service()
     row, link = _find_row(svc, args.sheet_id, args.tab,
@@ -120,4 +120,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run(main)
