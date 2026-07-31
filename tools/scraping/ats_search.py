@@ -49,6 +49,7 @@ import yaml
 from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _cli import EXIT_USAGE, die, read_json, run  # noqa: E402
 from _jobio import dump_jobs, normalize_job  # noqa: E402
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -331,7 +332,10 @@ def main() -> int:
 
     # Offline parser test.
     if args.json_file:
-        payload = json.loads(args.json_file.read_text(encoding="utf-8"))
+        if not args.platform:
+            die("--json-file needs an explicit --platform to know which parser to "
+                "use; --all-boards does not imply one", EXIT_USAGE)
+        payload = read_json(args.json_file, "--json-file")
         parser = {"workable": lambda p: parse_workable(p),
                   "ashby": lambda p: parse_ashby(p, args.company[0] if args.company else ""),
                   "greenhouse": lambda p: parse_greenhouse(p, args.company[0] if args.company else ""),
@@ -389,4 +393,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run(main)

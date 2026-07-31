@@ -99,6 +99,30 @@ STATUS_COL_INDEX = next(i for i, (_, k) in enumerate(COLUMNS) if k == "status") 
 # bare directory as readily as a file.
 CV_ARTIFACT_RE = re.compile(r"^output/[^/]+/[^/]+\.(pdf|docx)$")
 
+# ONE status taxonomy. There were three, and they disagreed: the dropdown offered
+# 8 values, the conditional-format rules coloured 9 (including Ghosted, which was
+# therefore unselectable), and sheets_set_status knew 5 -- with a DIFFERENT yellow
+# for Applied (blue 0.45 vs 0.6), so a row's colour depended on which tool set it.
+CANONICAL_STATUSES = ["New", "Interested", "Applied", "Interview", "Offer",
+                      "Rejected", "Ghosted", "Withdrawn", "Closed"]
+
+_GREY = {"red": 0.85, "green": 0.85, "blue": 0.85}
+STATUS_FILLS: dict[str, dict] = {
+    "New":        {"red": 1.0,  "green": 1.0,  "blue": 1.0},    # white, not applied
+    "Interested": {"red": 0.95, "green": 0.95, "blue": 0.97},   # lavender
+    "Applied":    {"red": 1.0,  "green": 0.9,  "blue": 0.6},    # yellow
+    "Interview":  {"red": 0.84, "green": 0.92, "blue": 0.8},    # light green
+    "Offer":      {"red": 0.65, "green": 0.84, "blue": 0.58},   # green
+    "Rejected":   {"red": 0.96, "green": 0.8,  "blue": 0.8},    # red, they said no
+    "Ghosted":    {"red": 0.9,  "green": 0.9,  "blue": 0.9},    # light grey
+    "Withdrawn":  _GREY,                                        # grey, we pulled out
+    "Closed":     _GREY,                                        # grey, role closed
+}
+
+# Tracker Sector codes. See memory: tracker-sector-taxonomy.
+SECTOR_CODES = ["A", "D", "I", "A/D", "D/I", "A/C", "A/P", "Engineer", "Tech",
+                "Contractor", "Civil Service", "Nursery School"]
+
 
 def job_to_cells(job: dict, *, default_status: str | None = None) -> dict[int, Any]:
     """Project a job dict into {column index: cell} for the keys it ACTUALLY carries.

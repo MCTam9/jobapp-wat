@@ -28,19 +28,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _cli import run  # noqa: E402
-from _sheets import (resolve_sheet_id,  # noqa: E402
+from _sheets import (resolve_sheet_id, STATUS_FILLS as _SHARED_FILLS,  # noqa: E402
                      COLUMNS, DEFAULT_TAB, _col_letter, _sheet_gid,
                      find_row, get_sheets_service, read_existing_rows)
 
 # The row-fill convention. RGB 0-1.
 _GREY = {"red": 0.85, "green": 0.85, "blue": 0.85}
-STATUS_COLORS = {
-    "new": {"red": 1, "green": 1, "blue": 1},            # white / clear
-    "applied": {"red": 1, "green": 0.9, "blue": 0.45},   # yellow
-    "closed": _GREY,                                      # grey (role closed, neutral)
-    "withdrawn": _GREY,                                  # grey (we pulled out, neutral)
-    "rejected": {"red": 0.96, "green": 0.78, "blue": 0.78},  # red (they said no)
-}
+STATUS_COLORS = {s.lower(): c for s, c in _SHARED_FILLS.items()}
 _COL = {key: i for i, (_, key) in enumerate(COLUMNS)}
 
 

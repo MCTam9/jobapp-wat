@@ -58,6 +58,44 @@ When pressured on any of these: the answer is no — point at this list.
 | 6 | `workflows/fill_application.md` | `tools/apply/form_extract_fields.py`, `form_fill_fields.py`, `form_autofill_live.py`, `apply_session.py` | **Built (v1)** |
 | — | `workflows/tracker_maintenance.md` | `tools/tracker/query.py`, `delete_row.py`, `delete_column.py`, `rebuild_dashboard.py`, `fix_dashboard_ranges.py`, `set_status_formatting.py`, `set_status_validation.py`, `set_column_align.py` | **Built** |
 
+## Tool CLI conventions
+
+Every tool answers `--help` (asserted by `tests/meta/test_tool_help.py`, which
+runs it with credentials unset, so nothing may authenticate at import).
+
+| Meaning | Canonical flag | Aliases kept |
+|---|---|---|
+| jobs JSON in (one file) | `--input` | |
+| jobs JSON in (several) | `--inputs` | |
+| file out | `--output` | `--out`, `-o` |
+| package directory | `--package` | |
+| markdown to render | positional | |
+| tracker sheet / tab | `--sheet-id` / `--tab` | |
+| preview, write nothing | `--dry-run` | |
+| destructive gate | `--confirm <value>` | |
+| machine-readable output | `--json` | |
+| master profile JSON | `--profile` | |
+| browser data dir | `--profile-dir` | |
+| AdsPower profile id | `--profile-id` | |
+
+Aliases exist for typing at a keyboard; **docs use the canonical spelling only**,
+which `tests/meta/test_workflow_commands.py` enforces so drift cannot re-enter
+through an SOP.
+
+### Exit codes are a contract
+
+| Code | Meaning |
+|---|---|
+| 0 | did the thing |
+| 1 | ran fine, and the answer is no (lint FAIL, `query --audit` found violations) |
+| 2 | usage error: unknown flag, missing or unreadable `--input` |
+| 3 | precondition refused: no/incorrect `--confirm`, ambiguous row, header mismatch, tailored row with a broken artifact path |
+| 4 | environment: no sheet id, no credentials |
+| 130 | interrupted |
+
+A traceback is never the interface for 2, 3 or 4. Seeing one means something is
+genuinely broken, not that you typed a path wrong.
+
 Phase rule: don't start a later phase until the earlier one runs reliably. The
 quality of the profile (Phase 1) compounds through everything downstream.
 

@@ -23,7 +23,7 @@ from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _browser import goto_resilient, open_browser, polite_delay, settle  # noqa: E402
-from _jobio import dump_jobs, normalize_job  # noqa: E402
+from _jobio import dump_jobs, load_jobs, normalize_job  # noqa: E402
 
 # Container selectors in priority order — first non-trivial hit wins.
 JD_SELECTORS = [
@@ -307,8 +307,10 @@ def main() -> int:
 
     # Batch mode: one session, many listings → enriched jobs list.
     if args.input:
-        data = json.loads(args.input.read_text(encoding="utf-8"))
-        stubs = data.get("jobs", []) if isinstance(data, dict) else data
+        # Shared loud loader. Hand-rolling the envelope unwrap here is exactly
+        # the silent-drop bug _jobio was written to kill: a bare single-job dict
+        # evaporated to [] with no error.
+        stubs = load_jobs(args.input)
         enriched = fetch_batch(stubs)
         got = sum(1 for j in enriched if j.get("description"))
         print(f"\n  batch: {got}/{len(enriched)} JD(s) fetched", flush=True)

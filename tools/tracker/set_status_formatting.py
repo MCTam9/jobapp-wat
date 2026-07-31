@@ -39,7 +39,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _cli import run  # noqa: E402
-from _sheets import (resolve_sheet_id,  # noqa: E402
+from _sheets import (resolve_sheet_id, CANONICAL_STATUSES,  # noqa: E402
+                     STATUS_FILLS as _SHARED_FILLS,
                      COLUMNS, DEFAULT_TAB, _col_letter, _sheet_gid,
                      get_sheets_service)
 
@@ -50,17 +51,7 @@ def _rgb(r, g, b):
 
 # Status text (exact cell casing) -> row fill. Authoritative for the sheet's
 # conditional formatting. Order is irrelevant (statuses are mutually exclusive).
-STATUS_FILLS = [
-    ("New",        _rgb(1, 1, 1)),           # white  (also auto-resets a re-opened row)
-    ("Interested", _rgb(0.95, 0.95, 0.97)),  # lavender
-    ("Applied",    _rgb(1, 0.9, 0.6)),        # yellow
-    ("Interview",  _rgb(0.84, 0.92, 0.8)),    # light green
-    ("Offer",      _rgb(0.65, 0.84, 0.58)),   # green
-    ("Rejected",   _rgb(0.96, 0.8, 0.8)),     # red
-    ("Ghosted",    _rgb(0.9, 0.9, 0.9)),      # light grey
-    ("Withdrawn",  _rgb(0.85, 0.85, 0.85)),   # grey (we pulled out, neutral)
-    ("Closed",     _rgb(0.85, 0.85, 0.85)),   # grey (role closed, neutral)
-]
+STATUS_FILLS = [(s, _SHARED_FILLS[s]) for s in CANONICAL_STATUSES]
 
 _STATUS_COL_LETTER = _col_letter(next(i for i, (_, k) in enumerate(COLUMNS) if k == "status"))
 

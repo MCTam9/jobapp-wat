@@ -33,6 +33,9 @@ is exactly Vincent's best-converting segment.
 | `tools/scraping/dezeen_search.py` | Dezeen Jobs (dezeenjobs.com) location feed → stubs | Built |
 | `tools/scraping/ats_search.py` | **Company ATS boards → stubs WITH full JDs.** Workable (global search), Ashby / Greenhouse / Lever / SmartRecruiters (per-company). Public JSON APIs: no browser, no proxy. | Built |
 | `config/ats_boards.yaml` | Workable query list + per-platform company slugs | Built |
+| `tools/scraping/consider_search.py` | VC-portfolio boards (a16z, Battery) → stubs | Built |
+| `tools/scraping/instagram_search.py` | Open-call captions from Instagram (see `instagram-scraping-playbook.md`) | Built |
+| `tools/scraping/combine_jobs.py` | Merge every source → dedup, filter, `--dropped-output` audit | Built |
 | `tools/scraping/job_scrape_listing.py` | One listing URL → full JD JSON | Built |
 | `tools/scraping/preflight_check.py` | Gate: AdsPower + .env + profile (+ LinkedIn session) | Built |
 | `tools/scraping/create_profile.py` | One-time: create/update the AdsPower profile + proxy | Built |
