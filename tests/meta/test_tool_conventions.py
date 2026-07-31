@@ -107,3 +107,17 @@ def test_the_artifact_path_shape_is_defined_in_one_place():
     assert S.CV_ARTIFACT_RE.match("output/Woldon_PartII/CV.pdf")
     assert not S.CV_ARTIFACT_RE.match("output/Woldon_PartII")
     assert not S.CV_ARTIFACT_RE.match("Woldon_PartII (Part II)")
+
+
+def test_row_selecting_tools_offer_the_same_selectors():
+    """set_fields, sheets_set_status and delete_row all resolve a row through the
+    same find_row, so they must accept the same ways of naming one. They did not:
+    sheets_set_status had no --row, though find_row supports it and query.py
+    prints row numbers, so the obvious follow-up to a query failed on the tool."""
+    selectors = ("--link", "--row", "--company", "--position")
+    missing = []
+    for rel in ("tools/tracker/set_fields.py", "tools/tracker/sheets_set_status.py",
+                "tools/tracker/delete_row.py"):
+        src = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        missing += [f"{rel} has no {s}" for s in selectors if f'"{s}"' not in src]
+    assert not missing, "\n  " + "\n  ".join(missing)
