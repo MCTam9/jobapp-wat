@@ -263,7 +263,7 @@ def doc_class(name: str) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--package", type=Path, required=True, help="output/<Company>_<Role>/")
+    ap.add_argument("--package", type=Path, required=True, help="output/pending/<Company>_<Role>/")
     ap.add_argument("--jd", type=Path, help="job-description text file (optional, for JD match)")
     ap.add_argument("--min-scale", type=float, default=0.95,
                     help="fail if the rendered auto-fit scale drops below this")

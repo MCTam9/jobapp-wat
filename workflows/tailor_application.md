@@ -3,7 +3,7 @@
 ## Objective
 For a chosen job, prepare a tailored CV + cover letter that re-frames the user's
 REAL experience (`profile/master_profile.json`) toward the JD, render both to PDF,
-and stage them under `output/<Company>_<Role>/` for their review. **Prepare only —
+and stage them under `output/pending/<Company>_<Role>/` for their review. **Prepare only —
 never submit** (README invariant #1). **No fabrication** (invariant #2).
 
 ## When to use
@@ -178,19 +178,19 @@ have to be deleted, and the linter is the last gate before a PDF exists (step 3)
 ## Steps
 1. Read the JD + master profile. Pick the track framing (tech vs architecture) and
    the real bullets that hit the JD's asks; list any honest gaps (don't fill them).
-2. Write `output/<Company>_<Role>/CV.md` and `CoverLetter.md` per the rules.
+2. Write `output/pending/<Company>_<Role>/CV.md` and `CoverLetter.md` per the rules.
 3. **Lint, then render.** The gate must PASS first; rendering a package that has
    not passed it is how a fabrication ships. The linter checks EVERY document in the
    package, not just CV.md and CoverLetter.md, so screener answers are covered too.
    ```bash
    python tools/quality/lint_application.py --package output/<Company>_<Role>
-   python tools/render_cv_pdf.py output/<Company>_<Role>/CV.md
-   python tools/render_letter_pdf.py output/<Company>_<Role>/CoverLetter.md
+   python tools/render_cv_pdf.py output/pending/<Company>_<Role>/CV.md
+   python tools/render_letter_pdf.py output/pending/<Company>_<Role>/CoverLetter.md
    ```
    A Word copy for agencies that ask for one: `python tools/render_cv_docx.py
-   output/<Company>_<Role>/CV.md`. To combine CV + letter into a single upload:
-   `python tools/merge_pdfs.py output/<Company>_<Role>/CV.pdf
-   output/<Company>_<Role>/CoverLetter.pdf --output output/<Company>_<Role>/Application.pdf`.
+   output/pending/<Company>_<Role>/CV.md`. To combine CV + letter into a single upload:
+   `python tools/merge_pdfs.py output/pending/<Company>_<Role>/CV.pdf
+   output/pending/<Company>_<Role>/CoverLetter.pdf --output output/pending/<Company>_<Role>/Application.pdf`.
 4. **Log it to the tracker — ALWAYS, tailoring and logging are one flow (not
    optional).** Every tailored package MUST get a Tracker v2 row (and, conversely,
    no role is tailored without being logged). Hand off to `track_application` with
@@ -199,8 +199,8 @@ have to be deleted, and the linter is the last gate before a PDF exists (step 3)
    python tools/tracker/sheets_upsert_job.py --input .tmp/<batch>.json  # dry-run first
    ```
    The upsert JSON for a tailored role carries: `sector`, `salary` (never blank),
-   `match_score`, `cv_version=output/<dir>/CV.pdf`,
-   `cover_letter=output/<dir>/CoverLetter.pdf`, and `notes` (honest gaps + any
+   `match_score`, `cv_version=output/pending/<dir>/CV.pdf`,
+   `cover_letter=output/pending/<dir>/CoverLetter.pdf`, and `notes` (honest gaps + any
    portfolio/start-date flags). Status stays `New` (white) until the user actually
    submits — tailoring prepares, it does not apply. If the row already exists
    (found the role earlier), upsert by the same `link` to enrich it in place.
@@ -209,7 +209,7 @@ have to be deleted, and the linter is the last gate before a PDF exists (step 3)
 
 ## Connected to track_application (bidirectional invariant)
 Tailor ⇄ Log are two ends of one action: **log those you have tailored, and tailor
-only what you will log.** A tailored `output/<Company>_<Role>/` folder without a
+only what you will log.** A tailored `output/pending/<Company>_<Role>/` folder without a
 tracker row (or a row whose CV Version / Cover Letter cells are empty despite a
 staged package) is an inconsistency to fix, not a normal state. See
 `track_application.md` for the reciprocal rule.

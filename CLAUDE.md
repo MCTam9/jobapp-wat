@@ -77,7 +77,24 @@ tools/          # Python scripts for deterministic execution
 workflows/      # Markdown SOPs defining what to do and how
 .env            # API keys and environment variables (NEVER store secrets anywhere else)
 credentials.json, token.json  # Google OAuth (gitignored)
+output/         # masters at the root: CV_Master_*.md/.pdf, CoverLetter_Master.md.
+                #   These are NOT packages, have no application state, never move.
+  pending/<Company>_<Role>/   # Status New or Interested. The ONLY folder Vincent
+                              #   browses, so its value is its SHORTNESS. Write new
+                              #   packages here.
+  sent/<Company>_<Role>/      # Applied and beyond. Agent-accessed; you find these
+                              #   through the tracker, so depth costs nothing.
 ```
+
+**The tracker's Status column decides which state a package lives in. The
+filesystem is a projection of it, never a second source of truth.** A package
+moves once, when the status changes, and `tools/tracker/query.py --audit` reports
+the drift (`misplaced-package`, `stray-package`).
+
+**Never move a package with `mv`.** That is an execution action under the gate
+below, and `.claude/hooks/wat_guard.py` does NOT catch it, so this instruction is
+the only thing between a stray `mv` and a stranded tracker pointer. Use
+`python tools/tracker/sync_packages.py` (dry-run by default, `--apply` to act).
 
 **Core principle:** Local files are just for processing. Anything I need to see or use lives in cloud services. Everything in `.tmp/` is disposable.
 

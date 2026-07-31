@@ -131,7 +131,7 @@ quality of the profile (Phase 1) compounds through everything downstream.
         ▼  agent decides the shortlist
 [tailor_application]     ← Phase 4: agent writes letter + picks real bullets;
         │                  lint_application → render_cv_pdf / render_letter_pdf
-        │                  → output/<co>_<role>/*.pdf
+        │                  → output/pending/<co>_<role>/*.pdf
         ▼
 [track_application]      ← Phase 5: upsert each job into Tracker v2 (status, score, paths)
         │

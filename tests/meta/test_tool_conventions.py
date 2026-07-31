@@ -104,8 +104,12 @@ def test_the_status_taxonomies_agree():
 
 def test_the_artifact_path_shape_is_defined_in_one_place():
     import _sheets as S
-    assert S.CV_ARTIFACT_RE.match("output/Woldon_PartII/CV.pdf")
-    assert not S.CV_ARTIFACT_RE.match("output/Woldon_PartII")
+    assert S.CV_ARTIFACT_RE.match("output/sent/Woldon_PartII/CV.pdf")
+    assert S.CV_ARTIFACT_RE.match("output/pending/Woldon_PartII/CV.pdf")
+    # the pre-2026-07-31 flat form must now be REFUSED, not merely unconventional
+    assert not S.CV_ARTIFACT_RE.match("output/Woldon_PartII/CV.pdf")
+    assert not S.CV_ARTIFACT_RE.match("output/archive/Woldon_PartII/CV.pdf")
+    assert not S.CV_ARTIFACT_RE.match("output/sent/Woldon_PartII")
     assert not S.CV_ARTIFACT_RE.match("Woldon_PartII (Part II)")
 
 
@@ -121,3 +125,13 @@ def test_row_selecting_tools_offer_the_same_selectors():
         src = (REPO_ROOT / rel).read_text(encoding="utf-8")
         missing += [f"{rel} has no {s}" for s in selectors if f'"{s}"' not in src]
     assert not missing, "\n  " + "\n  ".join(missing)
+
+
+def test_the_status_to_state_partition_is_total():
+    """Adding a tenth status must fail here until it is placed in pending or sent,
+    rather than silently defaulting and stranding packages."""
+    import _sheets as S
+    assert S.PENDING_STATUSES | S.SENT_STATUSES == set(S.CANONICAL_STATUSES)
+    assert not (S.PENDING_STATUSES & S.SENT_STATUSES)
+    assert S.state_for_status("Applied") == "sent"
+    assert S.state_for_status("New") == "pending"

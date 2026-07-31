@@ -40,7 +40,8 @@ SECTOR_CODES = {"A", "D", "I", "A/D", "D/I", "A/C", "A/P", "Engineer", "Tech",
 
 def _artifact(v: str) -> str | None:
     if not CV_ARTIFACT_RE.match(v):
-        return "must be output/<Package>/<file>.pdf"
+        return ("must be output/pending/<Package>/<file>.pdf or "
+                "output/sent/<Package>/<file>.pdf")
     if not (_REPO / v).is_file():
         return f"no such file: {v}"
     return None

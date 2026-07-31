@@ -97,7 +97,27 @@ STATUS_COL_INDEX = next(i for i, (_, k) in enumerate(COLUMNS) if k == "status") 
 # of the artifact that was actually SENT. Live data drifted into three mutually
 # incompatible formats because the only check was `.exists()`, which accepts a
 # bare directory as readily as a file.
-CV_ARTIFACT_RE = re.compile(r"^output/[^/]+/[^/]+\.(pdf|docx)$")
+#
+# The STATE segment is an anchored two-value enum rather than [^/]+, so a package
+# written to the old flat location is un-writable rather than merely
+# unconventional: `output/Foo/CV.pdf` now fails the regex and the tools refuse it.
+CV_ARTIFACT_RE = re.compile(
+    r"^output/(?P<state>pending|sent)/(?P<package>[^/]+)/[^/]+\.(pdf|docx)$")
+
+PACKAGE_STATES = ("pending", "sent")
+
+
+def artifact_package(value: Any) -> tuple[str, str] | None:
+    """('pending'|'sent', package name) from an artifact cell, or None.
+
+    THE one parser. query.py used to carry a second, independent regex for this,
+    and under the nested layout both it and the directory walk degraded to
+    {"pending","sent"} in lockstep, so the orphan audit silently cancelled itself
+    out and reported nothing while every package went unreconciled. One parser
+    cannot disagree with itself.
+    """
+    m = CV_ARTIFACT_RE.match(str(value or "").strip())
+    return (m.group("state"), m.group("package")) if m else None
 
 # ONE status taxonomy. There were three, and they disagreed: the dropdown offered
 # 8 values, the conditional-format rules coloured 9 (including Ghosted, which was
@@ -105,6 +125,23 @@ CV_ARTIFACT_RE = re.compile(r"^output/[^/]+/[^/]+\.(pdf|docx)$")
 # for Applied (blue 0.45 vs 0.6), so a row's colour depended on which tool set it.
 CANONICAL_STATUSES = ["New", "Interested", "Applied", "Interview", "Offer",
                       "Rejected", "Ghosted", "Withdrawn", "Closed"]
+
+# Which output/ state a package belongs in, decided ONLY by its tracker Status.
+# The filesystem is a projection of the tracker, never a second source of truth.
+# pending/ is the human's worklist: roles not yet sent. Everything else is
+# agent-accessed via the tracker, so it goes to sent/ and stays there.
+#
+# SENT is DERIVED, not written out, so a tenth status cannot be added without
+# being placed (asserted in tests/meta/test_tool_conventions.py).
+PENDING_STATUSES = {"New", "Interested"}
+SENT_STATUSES = set(CANONICAL_STATUSES) - PENDING_STATUSES
+
+
+def state_for_status(status: Any) -> str:
+    """The output/ state a row's package belongs in. Unknown/blank -> pending,
+    because an unclassified role is unresolved work, not sent work."""
+    s = str(status or "").strip()
+    return "sent" if s in SENT_STATUSES else "pending"
 
 _GREY = {"red": 0.85, "green": 0.85, "blue": 0.85}
 STATUS_FILLS: dict[str, dict] = {

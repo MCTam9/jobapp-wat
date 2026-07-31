@@ -243,3 +243,41 @@ def test_workflows_do_not_teach_inline_python():
             if re.search(r"python[0-9.]*\s+-c\s|python[0-9.]*\s+-\s*<<", line):
                 bad.append(f"{doc.relative_to(REPO_ROOT)}:{n}: {line.strip()[:90]}")
     assert not bad, "\n  " + "\n  ".join(bad)
+
+
+# --------------------------------------------------------------------------- #
+# output/ paths in docs must carry a state segment. This is the guard for the
+# quietest failure mode in the restructure: a doc still saying
+# `output/<Company>_<Role>/` sends the WRITE instruction to the old flat
+# location, where lint accepts any --package path and the renderers write next
+# to their input, so nothing complains and new work silently reverts.
+#
+# Shape, not existence: placeholders like <Company>_<Role> never resolve to a
+# real dir, so an is_file() check could not be used here.
+# --------------------------------------------------------------------------- #
+_OUTPUT_DIR_MENTION = re.compile(r"output/(?!pending/|sent/)[^\s/`\"'()\[\]]+/")
+
+# HANDOFF.md is deliberately absent: it records what happened at the time, and
+# guarding it would mean rewriting the log to satisfy a test.
+_OUTPUT_DOC_SOURCES = DOCS + [REPO_ROOT / "CLAUDE.md"]
+
+
+def test_output_paths_in_docs_carry_a_state():
+    bad = []
+    from conftest import tool_scripts
+    for f in _OUTPUT_DOC_SOURCES + tool_scripts():
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            # `layout-exempt`: the line legitimately names the pre-migration form,
+            # e.g. the reconciler's docstring for the legacy shape it must READ.
+            if "layout-exempt" in line:
+                continue
+            for m in _OUTPUT_DIR_MENTION.findall(line):
+                # f-string interpolation builds the state at runtime, e.g.
+                # f"output/{state}/" — that is construction, not an instruction.
+                if "{" in m:
+                    continue
+                bad.append(f"{f.relative_to(REPO_ROOT)}:{n}: {m} needs pending/ or sent/")
+    assert not bad, (
+        "a package directory under output/ must name its state; without it the "
+        "write instruction points at the pre-2026-07-31 flat layout:\n  "
+        + "\n  ".join(bad))

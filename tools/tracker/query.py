@@ -31,8 +31,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _cli import EXIT_NO, EXIT_OK, EXIT_USAGE, die, run  # noqa: E402
 from _sheets import (resolve_sheet_id,  # noqa: E402
-                     COLUMNS, CV_ARTIFACT_RE, DEFAULT_TAB, company_matches,
-                     get_sheets_service, read_existing_rows)
+                     COLUMNS, DEFAULT_TAB, PACKAGE_STATES, artifact_package,
+                     company_matches, get_sheets_service, read_existing_rows,
+                     state_for_status)
 
 _REPO = Path(__file__).resolve().parents[2]
 _KEYS = [k for _, k in COLUMNS]
@@ -79,6 +80,7 @@ def audit(rows: list[dict], packages: list[Path]) -> list[tuple[str, str]]:
         return f"row {r.get('_row')}: {r.get('company') or '?'} | {r.get('position') or '?'}"
 
     linked_dirs: set[str] = set()
+    want_state: dict[str, tuple[str, str]] = {}   # package -> (wanted state, who)
     for r in rows:
         status = (r.get("status") or "").strip()
         if status and status not in CANONICAL_STATUSES:
@@ -87,14 +89,17 @@ def audit(rows: list[dict], packages: list[Path]) -> list[tuple[str, str]]:
             val = str(r.get(key) or "").strip()
             if not val:
                 continue
-            if not CV_ARTIFACT_RE.match(val):
+            parsed = artifact_package(val)      # THE one parser, shared with the walk
+            if not parsed:
                 found.append(("artifact-format",
-                              f"{who(r)}: {key}={val!r} is not output/<Package>/<file>.pdf"))
-            elif not (_REPO / val).is_file():
+                              f"{who(r)}: {key}={val!r} must be "
+                              f"output/pending/<Package>/<file>.pdf or "
+                              f"output/sent/<Package>/<file>.pdf"))
+                continue
+            if not (_REPO / val).is_file():
                 found.append(("artifact-missing", f"{who(r)}: {key} does not exist: {val}"))
-            m = re.match(r"output/([^/]+)/", val)
-            if m:
-                linked_dirs.add(m.group(1))
+            linked_dirs.add(parsed[1])
+            want_state[parsed[1]] = (state_for_status(status), who(r))
         tailored = r.get("cv_version") or r.get("cover_letter")
         if tailored and not str(r.get("match_score") or "").strip():
             found.append(("score", f"{who(r)}: tailored row has no match_score"))
@@ -114,9 +119,25 @@ def audit(rows: list[dict], packages: list[Path]) -> list[tuple[str, str]]:
 
     # Packages on disk with no row: the direction nothing ever checked.
     names = [p.name for p in packages]
+    for p in packages:
+        state = p.parent.name if p.parent.name in PACKAGE_STATES else None
+        if state is None:
+            # A package dir sitting directly under output/ is invisible to the
+            # state-aware walk unless it is surfaced here. This is the failure
+            # mode where an agent follows a stale doc and writes to the old flat
+            # location: nothing else would complain.
+            found.append(("stray-package",
+                          f"output/{p.name}/ is not in pending/ or sent/; "
+                          f"run tools/tracker/sync_packages.py"))
+            continue
+        want = want_state.get(p.name)
+        if want and want[0] != state:
+            found.append(("misplaced-package",
+                          f"output/{state}/{p.name}/ should be in {want[0]}/ "
+                          f"({want[1]})"))
     for name in sorted(set(names) - linked_dirs):
         found.append(("orphan-package",
-                      f"output/{name}/ has no tracker row pointing at it"))
+                      f"{name}/ has no tracker row pointing at it"))
 
     # Near-duplicate package dirs for one role (SOM_Intermediate_Designer vs
     # SOM_IntermediateDesigner): one is stale and nothing flagged the pair.
@@ -132,10 +153,28 @@ def audit(rows: list[dict], packages: list[Path]) -> list[tuple[str, str]]:
 
 
 def _packages() -> list[Path]:
+    """Every package dir: output/<state>/<pkg>  # layout-exempt, plus any STRAY dir still sitting
+    directly under output/.
+
+    The strays matter. A one-level iterdir over the nested layout returns
+    ['pending', 'sent'] and, since the artifact cells parse to those same two
+    names, the orphan and duplicate-package audits cancel out to nothing and
+    report clean while every real package goes unchecked. Returning leaf dirs on
+    both sides is what stops the two vocabularies degrading in lockstep.
+    """
     out = _REPO / "output"
     if not out.is_dir():
         return []
-    return sorted(p for p in out.iterdir() if p.is_dir() and not p.name.startswith("."))
+    found: list[Path] = []
+    for child in out.iterdir():
+        if not child.is_dir() or child.name.startswith("."):
+            continue
+        if child.name in PACKAGE_STATES:
+            found += [p for p in child.iterdir()
+                      if p.is_dir() and not p.name.startswith(".")]
+        else:
+            found.append(child)          # stray, reported by audit()
+    return sorted(found)
 
 
 # ---------------------------------------------------------------------- main
@@ -190,7 +229,8 @@ def main() -> int:
         if wanted:
             unknown = wanted - set(counts) - {"blank", "score", "duplicate", "status",
                                               "artifact-format", "artifact-missing",
-                                              "orphan-package", "duplicate-package"}
+                                              "orphan-package", "duplicate-package",
+                                              "misplaced-package", "stray-package"}
             if unknown:
                 die(f"unknown audit category: {', '.join(sorted(unknown))}", EXIT_USAGE)
             issues = [(c, m) for c, m in issues if c in wanted]

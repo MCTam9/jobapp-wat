@@ -8,7 +8,7 @@ bullets), emitted as a native Word document so recruiters/agencies who ask for
 "CV as a Word doc" get an editable file instead of a PDF.
 
 Usage:
-    python tools/render_cv_docx.py output/Emponics_AIDeploymentStrategist/CV.md
+    python tools/render_cv_docx.py output/sent/Emponics_AIDeploymentStrategist/CV.md
     python tools/render_cv_docx.py output/CV_Master_Tech.md -o output/CV_Tech.docx
 
 Markdown dialect (identical to render_cv_pdf.py):

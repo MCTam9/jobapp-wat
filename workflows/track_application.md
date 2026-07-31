@@ -83,7 +83,7 @@ application (update status + match score + file paths).
    Pass `--replace-row` only when you deliberately want the whole row rewritten.
 
    **Artifact paths are validated.** `cv_version` / `cover_letter` must be
-   `output/<Package>/<file>.pdf` and must resolve to a real file. A tailored row
+   `output/pending/<Package>/<file>.pdf` or `output/sent/<Package>/<file>.pdf` and must resolve to a real file. A tailored row
    that breaks this, or carries no `match_score`, is a HARD abort (exit 3); the
    escape hatch is `--allow-incomplete`. Blank Sector/Salary on a raw scraped row
    only warns, since the agent fills those in at triage; `--require-complete`
@@ -95,7 +95,7 @@ application (update status + match score + file paths).
    populate it; `--allow-title-only-score` overrides.
 
    **Tailor ⇄ Log are connected (bidirectional invariant).** Every role that has a
-   tailored package under `output/<Company>_<Role>/` MUST have a tracker row
+   tailored package under `output/pending/<Company>_<Role>/` MUST have a tracker row
    carrying its `cv_version` + `cover_letter` paths + `match_score`; and every
    tailored package must be logged (log those you tailored, and vice versa). When
    logging a tailored role, always populate those artifact cells so the row and the

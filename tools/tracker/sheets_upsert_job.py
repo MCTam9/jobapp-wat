@@ -75,7 +75,8 @@ def validate_jobs(jobs: list[dict]) -> tuple[list[str], list[str]]:
             if not rel:
                 continue
             if not CV_ARTIFACT_RE.match(rel):
-                hard.append(f"{who}: {key}={rel!r} is not output/<Package>/<file>.pdf")
+                hard.append(f"{who}: {key}={rel!r} must be output/pending/<Package>/"
+                            f"<file>.pdf or output/sent/<Package>/<file>.pdf")
             elif not (_REPO / rel).is_file():
                 # .exists() accepted a bare DIRECTORY, which is how three
                 # incompatible path formats accumulated in the live tracker.

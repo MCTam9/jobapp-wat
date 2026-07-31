@@ -53,12 +53,19 @@ def test_validate_jobs_flags_and_passes():
     A tailored row with a broken artifact pointer is a hard abort; a raw scraped
     row with no Sector/Salary yet only warns, or every scrape upsert would fail."""
     from tracker.sheets_upsert_job import validate_jobs
+    # canonical shape, but nothing on disk -> the missing-file branch
     hard, soft = validate_jobs([{"company": "X", "position": "Y",
-                                 "cv_version": "output/does_not_exist/CV.pdf"}])
+                                 "cv_version": "output/sent/does_not_exist/CV.pdf"}])
     assert any("Sector is blank" in i for i in soft)
     assert any("Salary is blank" in i for i in soft)
     assert any("match_score" in i for i in hard)
     assert any("not a file" in i for i in hard)
+
+    # the pre-2026-07-31 flat form is refused on SHAPE, before disk is consulted
+    hard, _ = validate_jobs([{"company": "X", "position": "Y", "sector": "Tech",
+                              "salary": "£1", "match_score": "50",
+                              "cv_version": "output/does_not_exist/CV.pdf"}])
+    assert any("output/pending/" in i and "output/sent/" in i for i in hard)
     hard, soft = validate_jobs([{"company": "X", "position": "Y",
                                  "sector": "Tech", "salary": "£50k"}])
     assert hard == [] and soft == []

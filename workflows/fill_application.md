@@ -10,7 +10,7 @@ on screen for Vincent to verify and submit himself. **No fabrication**
 
 ## When to use
 - "Fill out the application for <job>", after `tailor_application` has produced
-  `output/<Company>_<Role>/CV.pdf` + `CoverLetter.pdf`.
+  `output/pending/<Company>_<Role>/CV.pdf` + `CoverLetter.pdf`.
 
 ## Two paths — pick by portal type
 - **LIVE path (default for SPA portals: SAP SuccessFactors — EY, Dentons — and any
@@ -57,7 +57,7 @@ on screen for Vincent to verify and submit himself. **No fabrication**
 | Recurring discrete answers | `profile/application_answers.json` (address, links, salary, sponsorship, EEO defaults) |
 | Identity fallback | `profile/master_profile.json` (name, email, phone) |
 | Free-text answers | **agent-authored** per application (`.tmp/answers.json`) |
-| Tailored PDFs | `output/<Company>_<Role>/CV.pdf`, `CoverLetter.pdf` |
+| Tailored PDFs | `output/pending/<Company>_<Role>/CV.pdf`, `CoverLetter.pdf` |
 
 ## Data contracts
 - Form map: `tools/_schemas/form_map.json` (Pass-1 output).
@@ -124,7 +124,7 @@ through the SAME proxy IP you apply from. No auto-submit / no auto-navigate.
    (the live handle is ephemeral, so key by the human question, not a selector) plus
    any per-role `overrides` keyed by canonical key. Same no-fabrication rule.
 4. **Dry-run, then fill the current step:**
-   `python tools/apply/form_autofill_live.py --portal sap_ey --answers .tmp/answers.json --cv output/<..>/CV.pdf --cover-letter output/<..>/CoverLetter.pdf --screenshot .tmp/filled.png --dry-run`
+   `python tools/apply/form_autofill_live.py --portal sap_ey --answers .tmp/answers.json --cv output/pending/<..>/CV.pdf --cover-letter output/pending/<..>/CoverLetter.pdf --screenshot .tmp/filled.png --dry-run`
    Review the plan + `.tmp/autofill_report.json`; re-run without `--dry-run` to fill
    the live window.
 5. **Self-improvement loop (the adaptive bit):** for each entry in the report's
@@ -151,7 +151,7 @@ Steps
    role's salary). Flag any field where `application_answers.json` is blank and ask
    Vincent rather than guessing.
 4. **Dry-run, then fill:**
-   `python tools/apply/form_fill_fields.py --form-map .tmp/form_map.json --answers .tmp/answers.json --cv output/<..>/CV.pdf --cover-letter output/<..>/CoverLetter.pdf --screenshot .tmp/filled.png --hold 1800 --dry-run`
+   `python tools/apply/form_fill_fields.py --form-map .tmp/form_map.json --answers .tmp/answers.json --cv output/pending/<..>/CV.pdf --cover-letter output/pending/<..>/CoverLetter.pdf --screenshot .tmp/filled.png --hold 1800 --dry-run`
    `--hold` is NOT optional on the own/proxy drivers (see the driver note above):
    without it the filled window closes before Vincent can review and submit.
    Review the printed plan + the SKIPPED list; then re-run without `--dry-run` to

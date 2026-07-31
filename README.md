@@ -58,7 +58,9 @@ tools/          # Python scripts (deterministic execution); _*.py are shared hel
   _schemas/     # JSON shapes for job / profile / match / form_map / answers
   apply/        # auto-apply: form_extract_fields.py (scrape form) + form_fill_fields.py (fill+upload)
 workflows/      # Markdown SOPs (the instructions agents read). Start at README.md
-output/         # Prepared CV + cover letter per job (gitignored)
+output/         # Prepared CV + cover letter per job (gitignored). Masters at the
+                #   root; pending/ = not yet applied (the folder you browse),
+                #   sent/ = everything else. Placement follows the tracker Status.
 tests/          # pytest, mirrors tools/ layout
 .tmp/           # Disposable intermediates (scraped HTML/JSON)
 CLAUDE.md       # Agent instructions — read first

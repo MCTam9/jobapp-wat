@@ -19,6 +19,11 @@ import html
 import os
 import re
 import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _cli import REPO_ROOT  # noqa: E402
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
@@ -65,8 +70,12 @@ def _chrome_print(doc_html: str, md_path: str, pdf_path: str) -> None:
     """Write the HTML next to the repo `.tmp/` and print it to `pdf_path` via
     headless system Chrome. `--no-pdf-header-footer` kills Chrome's date/URL chrome;
     page margins come from the CSS `@page` rule, not Chrome."""
-    tmp_dir = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(md_path))), ".tmp")
+    # Anchored to the repo, NOT derived from md_path. Two dirnames up landed on
+    # output/.tmp for a package but <repo>/.tmp for a root-level master, so the
+    # behaviour already disagreed with this function's own docstring. Under the
+    # pending/sent layout it would have become output/pending/.tmp, dropping a
+    # dot-dir into the one folder the human browses on every render and lint.
+    tmp_dir = os.path.join(str(REPO_ROOT), ".tmp")
     os.makedirs(tmp_dir, exist_ok=True)
     html_path = os.path.join(
         tmp_dir, os.path.splitext(os.path.basename(md_path))[0] + ".html")

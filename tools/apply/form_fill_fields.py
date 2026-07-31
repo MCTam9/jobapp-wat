@@ -21,7 +21,7 @@ Run --dry-run first to review the plan; it touches nothing.
 Usage:
     python tools/apply/form_fill_fields.py --form-map .tmp/form_map.json \
         --answers .tmp/answers.json \
-        --cv output/<Co>_<Role>/CV.pdf --cover-letter output/<Co>_<Role>/CoverLetter.pdf \
+        --cv output/pending/<Co>_<Role>/CV.pdf --cover-letter output/pending/<Co>_<Role>/CoverLetter.pdf \
         --screenshot .tmp/filled.png --dry-run
 
 Env: ADSPOWER_JOBAPP_PROFILE_ID (+ ADSPOWER_API_KEY) — required for the live

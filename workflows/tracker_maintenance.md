@@ -38,7 +38,7 @@ Categories:
 
 | Category | Meaning |
 |---|---|
-| `artifact-format` | `cv_version`/`cover_letter` is not `output/<Package>/<file>.pdf` |
+| `artifact-format` | `cv_version`/`cover_letter` is not `output/pending/<Package>/<file>.pdf` or `output/sent/<Package>/<file>.pdf` |
 | `artifact-missing` | canonical path, but no such file on disk |
 | `orphan-package` | a package in `output/` that no tracker row points at |
 | `duplicate-package` | two near-identical package dirs; one is probably stale |
@@ -50,12 +50,36 @@ Categories:
 Exits 1 when anything is found, so it can gate a session-end check. `blank`
 dominates the count on historical rows; use `--category` to see the rest.
 
+## Keeping output/ in step with the tracker
+
+Packages live in `output/pending/` (not yet sent) or `output/sent/` (everything
+else). The tracker's Status column decides which; the filesystem is a projection
+of it, never a second source of truth.
+
+```bash
+python tools/tracker/sync_packages.py              # dry-run: the default
+python tools/tracker/sync_packages.py --apply
+```
+
+Dry-run is the DEFAULT here, unlike the other tracker tools, because this is the
+only one that moves ~100 directories per call. `--apply` is required to touch
+anything. It is idempotent: the plan is recomputed from (disk, sheet) every run,
+so a half-finished run just needs running again.
+
+**Never move a package with `mv`.** That is an execution action under the WAT
+gate, and `.claude/hooks/wat_guard.py` does not catch it, so the only thing
+standing between a stray `mv` and a stranded tracker pointer is this instruction.
+
+`query.py --audit` reports the drift this fixes: `misplaced-package` (folder state
+disagrees with the row's Status) and `stray-package` (a package still at the old
+flat `output/sent/<Package>/` location).
+
 ## Repairing it
 
 Fix values with `set_fields.py` (patches only the named cells):
 
 ```bash
-python tools/tracker/set_fields.py --link "<url>" cv_version=output/Woldon_PartII/CV.pdf
+python tools/tracker/set_fields.py --link "<url>" cv_version=output/sent/Woldon_PartII/CV.pdf
 python tools/tracker/set_fields.py --company "Woldon" --position "Part 2" sector=A salary="£32,000"
 ```
 
