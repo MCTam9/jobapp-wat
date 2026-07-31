@@ -1,4 +1,4 @@
-"""Set a tracker row's Status (+ optional Applied date) and fill COLOUR, by link.
+"""Set a tracker row's Status (+ optional Applied date) and fill COLOUR.
 
 The recurring "I applied to X" / "X closed" operation, made deterministic instead
 of ad-hoc Sheets API calls. Encodes the row-colour convention (see memory
@@ -14,6 +14,7 @@ Non-destructive: updates one row in place, never deletes.
 
     python tools/tracker/sheets_set_status.py --link "<url>" --status Applied --applied 2026-06-12
     python tools/tracker/sheets_set_status.py --company AECOM --position "AI Solution Engineer" --status Applied --applied 2026-06-12
+    python tools/tracker/sheets_set_status.py --row 38 --status Rejected
     python tools/tracker/sheets_set_status.py --link "<url>" --status Closed --dry-run
 
 Env: GOOGLE_APPLICATION_CREDENTIALS, JOB_TRACKER_SHEET_ID (or --sheet-id).
@@ -27,7 +28,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _cli import run  # noqa: E402
+from _cli import EXIT_USAGE, die, run  # noqa: E402
 from _sheets import (resolve_sheet_id, STATUS_FILLS as _SHARED_FILLS,  # noqa: E402
                      COLUMNS, DEFAULT_TAB, _col_letter, _sheet_gid,
                      find_row, get_sheets_service, read_existing_rows)
@@ -41,6 +42,7 @@ _COL = {key: i for i, (_, key) in enumerate(COLUMNS)}
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--link", help="exact listing link (preferred, unambiguous key)")
+    ap.add_argument("--row", type=int, help="1-based tracker row, as query.py prints it")
     ap.add_argument("--company", help="match by company (with --position) when no link")
     ap.add_argument("--position", help="match by position substring (with --company)")
     ap.add_argument("--status", required=True, help="e.g. Applied, Closed, New, Interview, Rejected")
@@ -51,14 +53,14 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
-    if not args.link and not (args.company and args.position):
-        print("  error: pass --link, or --company and --position", file=sys.stderr)
-        return 2
+    if not args.link and not args.row and not (args.company and args.position):
+        die("pass --link, --row, or --company and --position", EXIT_USAGE)
     args.sheet_id = resolve_sheet_id(args.sheet_id)
 
     svc = get_sheets_service()
     target = find_row(read_existing_rows(svc, args.sheet_id, args.tab),
-                      link=args.link, company=args.company, position=args.position)
+                      link=args.link, row=args.row,
+                      company=args.company, position=args.position)
     row, link = target["_row"], (target.get("link") or "")
 
     color_key = args.color or args.status.lower()
