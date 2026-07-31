@@ -105,11 +105,53 @@ def strip_markdown(text: str) -> str:
     return "\n".join(out)
 
 
+_NEGATION = re.compile(
+    r"(?<![a-z])(no|not|never|neither|nor|none|without|lacks?|lacking|unfamiliar|"
+    r"haven'?t|hasn'?t|hadn'?t|don'?t|doesn'?t|didn'?t|isn'?t|aren'?t|wasn'?t|"
+    r"rather than|instead of|as opposed to)(?![a-z])", re.I)
+
+def claimed_text(text: str) -> str:
+    """Strip the parts of a document that DISCLAIM rather than claim.
+
+    A screener answer that honestly says "I haven't used LangGraph", or a
+    "CONFIRMED NO" list of everything he lacks, must not read as a fabrication.
+    Widening the gate to every document flagged Zero100's ScreenerAnswers.md
+    fourteen times for being scrupulously honest, and the only way to make the
+    linter pass would have been to DELETE the honest negative. That is the exact
+    opposite of what this gate exists for.
+
+    A line carrying any negation is dropped whole, and it also scopes the bullets
+    directly beneath it (how a "CONFIRMED NO" block reads). The deliberate
+    trade-off: "I have not used Docker but I use Kubernetes daily" loses the
+    Kubernetes claim. That is the safer error, because every fabrication this
+    gate was built after was a plain positive claim with no negation anywhere
+    ("I use Cursor daily", "Currently extending: AWS certification", "OpenAI and
+    Claude APIs"), so nothing that actually went wrong slips through.
+    """
+    kept: list[str] = []
+    negated_block = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            negated_block = False
+            continue
+        is_item = line.startswith(("-", "*", "•")) or raw[:1] in (" ", "\t")
+        if _NEGATION.search(line):
+            negated_block = True
+            continue
+        if negated_block and is_item:
+            continue
+        if not is_item:
+            negated_block = False
+        kept.append(line)
+    return "\n".join(kept)
+
+
 def check_truth(docs: dict[str, str], canon: str) -> list[str]:
-    """Every KNOWN_TECH term used must appear in a canonical source."""
+    """Every KNOWN_TECH term CLAIMED must appear in a canonical source."""
     issues = []
     for name, text in docs.items():
-        low = text.lower()
+        low = claimed_text(text).lower()
         for term in KNOWN_TECH:
             t = term.lower()
             # word-ish boundary so "react" doesn't match "reaction"
@@ -196,6 +238,29 @@ def check_jd_match(docs: dict[str, str], jd_text: str) -> tuple[list[str], list[
     return covered, missing
 
 
+# Files inside a package that are working notes, never sent to an employer. This
+# is an explicit DENY list, so an unrecognised filename is gated rather than
+# skipped: Zero100's ScreenerAnswers.md went to an employer having never passed
+# the truth gate, purely because the glob only matched CV*/CoverLetter*.
+_INTERNAL = ("notes", "readme", "interviewprep", "talkingpoints", "checklist",
+             "jd", "research", "draft", "scratch", "todo")
+
+
+def is_internal(name: str) -> bool:
+    stem = name.rsplit(".", 1)[0].lower().replace("_", "").replace("-", "").replace(" ", "")
+    return any(stem.startswith(k) for k in _INTERNAL)
+
+
+def doc_class(name: str) -> str:
+    """cv | letter | prose. Drives which checks apply and whether fit is measured."""
+    low = name.lower()
+    if low.startswith("cv"):
+        return "cv"
+    if low.startswith("coverletter"):
+        return "letter"
+    return "prose"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--package", type=Path, required=True, help="output/<Company>_<Role>/")
@@ -206,43 +271,71 @@ def main() -> int:
                     help="exit non-zero on any issue (default: only on TRUTH/em-dash/confession)")
     args = ap.parse_args()
 
-    # Glob, don't hardcode: a package can carry one letter per employer
-    # (CoverLetter_BailyGarner.md, CoverLetter_POD.md). Matching only the exact
-    # name "CoverLetter.md" silently skipped those, and a hedge shipped in one.
-    docs = {}
-    for pattern in ("CV*.md", "CoverLetter*.md"):
-        for p in sorted(args.package.glob(pattern)):
-            docs[p.name] = p.read_text(encoding="utf-8")
+    if not args.package.is_dir():
+        print(f"  error: --package is not a directory: {args.package}", file=sys.stderr)
+        return 2
+    docs = {p.name: p.read_text(encoding="utf-8")
+            for p in sorted(args.package.glob("*.md")) if not is_internal(p.name)}
     if not docs:
-        print(f"  error: no CV*.md or CoverLetter*.md in {args.package}", file=sys.stderr)
+        print(f"  error: no gateable .md documents in {args.package}", file=sys.stderr)
         return 2
 
     print(f"lint_application — {args.package.name}")
     print("=" * 62)
+    # Print what is being gated, and as what. A silent skip is how ScreenerAnswers.md
+    # reached an employer ungated.
+    for name in docs:
+        print(f"  gating  {name:<28} as {doc_class(name)}")
+    skipped = [p.name for p in sorted(args.package.glob("*.md")) if is_internal(p.name)]
+    if skipped:
+        print(f"  internal, not gated: {', '.join(skipped)}")
+    print()
 
-    issues = check_truth(docs, canonical_corpus())
-    # Every letter in the package clears the gate, not just the first. The file
-    # name is appended, never prepended: the hard-fail test below keys off the
-    # CATEGORY prefix, so a "CoverLetter_X.md: " prefix would quietly downgrade
-    # a CONFIDENCE failure to advisory.
-    letters = [n for n in docs if n.startswith("CoverLetter")]
-    for name in letters:
-        found = check_ai_ness(docs[name]) + check_confidence(docs[name])
-        issues += [f"{i}  [{name}]" for i in found] if len(letters) > 1 else found
-    # em-dashes anywhere, including every CV
-    for name in (n for n in docs if n.startswith("CV")):
-        em = docs[name].count(BANNED_EM_DASH)
-        if em:
-            issues.append(f"AI-NESS: {em} em-dash(es) in {name}.")
+    # TRUTH is HARD on the CV and the letter: those are pure claim documents,
+    # where every tech name asserts experience. On other sent prose it is
+    # ADVISORY, because a screener answer quotes the employer's question verbatim
+    # ("have you worked with LangGraph, Spark, Databricks?") and answers it
+    # honestly in phrasings no keyword heuristic will ever fully cover. Making it
+    # hard there would mean the only way to pass was to delete the honest answer.
+    claims = {n: t for n, t in docs.items() if doc_class(n) in ("cv", "letter")}
+    issues = check_truth(claims, canonical_corpus())
+    advisories = [i.replace("TRUTH:", "CHECK:", 1) for i in check_truth(
+        {n: t for n, t in docs.items() if doc_class(n) == "prose"}, canonical_corpus())]
+
+    # AI-ness (em-dashes, aphoristic closers, mirror-the-JD openers) applies to
+    # ALL prose. CONFIDENCE does not: "never confess a gap" is a COVER-LETTER
+    # rule, and a screener asked point-blank whether he has used Docker must be
+    # able to say no. The file name is appended, never prepended: the hard-fail
+    # test keys off the CATEGORY prefix, so a "X.md: " prefix would quietly
+    # downgrade a real failure to advisory.
+    written = [n for n in docs if doc_class(n) in ("letter", "prose")]
+    for name in written:
+        found = check_ai_ness(docs[name])
+        if doc_class(name) == "letter":
+            found += check_confidence(docs[name])
+        issues += [f"{i}  [{name}]" for i in found] if len(written) > 1 else found
+    # em-dashes anywhere at all, including every CV
+    for name in docs:
+        if doc_class(name) == "cv":
+            em = docs[name].count(BANNED_EM_DASH)
+            if em:
+                issues.append(f"AI-NESS: {em} em-dash(es) in {name}.")
 
     for i in issues:
         print(f"  ! {i}")
+    for a in advisories:
+        print(f"  ? {a} (advisory: sent prose, not a CV/letter claim)")
     if not issues:
         print("  truth / AI-ness / confidence: clean")
 
     print()
     fit_bad = False
     for name in docs:
+        # Only one-page artifacts have a "fit". Screener answers and application
+        # answers are prose of whatever length the employer's box allows;
+        # measuring them through the CV renderer would fail them for being long.
+        if doc_class(name) == "prose":
+            continue
         pages, scale = measure_fit(args.package / name)
         if scale is None:
             continue
@@ -253,11 +346,17 @@ def main() -> int:
             flag = f"  <-- shrunken; CUT a block, do not rephrase"; fit_bad = True
         print(f"  fit  {name:<16} pages={pages} scale={scale:.3f}{flag}")
 
-    if args.jd and args.jd.exists():
+    if args.jd:
+        # A typo'd --jd used to skip the whole check and still print PASS.
+        if not args.jd.exists():
+            print(f"  error: --jd not found: {args.jd}", file=sys.stderr)
+            return 2
         covered, missing = check_jd_match(docs, args.jd.read_text(encoding="utf-8"))
         print(f"\n  JD match: {len(covered)} covered / {len(missing)} not evidenced")
         for m in missing[:8]:
             print(f"    not evidenced: {m}")
+    else:
+        print("\n  JD match: SKIPPED (no --jd)")
 
     hard = [i for i in issues if i.startswith(("TRUTH", "CONFIDENCE")) or "em-dash" in i]
     print()

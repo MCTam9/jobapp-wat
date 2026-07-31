@@ -159,3 +159,54 @@ def test_single_letter_message_is_unchanged(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["lint", "--package", str(tmp_path)])
     L.main()
     assert "[CoverLetter.md]" not in capsys.readouterr().out
+
+
+# --------------------------------------------------------------------------- #
+# Document classes. Zero100's ScreenerAnswers.md was SENT to an employer and
+# never passed the gate at all, because the glob matched only CV*/CoverLetter*.
+# --------------------------------------------------------------------------- #
+def test_unknown_filenames_are_gated_not_skipped():
+    assert not L.is_internal("ScreenerAnswers.md")
+    assert not L.is_internal("Portfolio.md")
+    assert L.doc_class("ScreenerAnswers.md") == "prose"
+
+
+def test_internal_notes_are_not_gated():
+    for name in ("Notes.md", "InterviewPrep.md", "JD.md", "research-log.md", "README.md"):
+        assert L.is_internal(name), name
+
+
+def test_doc_class_splits_cv_letter_prose():
+    assert L.doc_class("CV.md") == "cv"
+    assert L.doc_class("CoverLetter_POD.md") == "letter"
+    assert L.doc_class("ApplicationAnswers.md") == "prose"
+
+
+# --------------------------------------------------------------------------- #
+# Negation. Widening the gate flagged a scrupulously honest screener answer 14
+# times; the only way to pass would have been to delete the honest negative.
+# --------------------------------------------------------------------------- #
+def test_disclaimed_tech_is_not_a_truth_failure():
+    docs = {"CV.md": "I haven't used LangGraph. My RAG work uses direct API calls."}
+    assert L.check_truth(docs, "python react") == []
+
+
+def test_a_confirmed_no_block_scopes_its_bullets():
+    docs = {"CV.md": "CONFIRMED NO (searched every project; no library, no usage)\n"
+                     "- LangGraph, Pinecone, MLflow\n"
+                     "  Spark, Databricks\n"}
+    assert L.check_truth(docs, "python") == []
+
+
+def test_a_plain_positive_claim_is_still_caught():
+    """Every fabrication that actually shipped was a positive claim with no
+    negation anywhere, so the negation carve-out cannot hide one."""
+    for text in ("I use Cursor daily.",
+                 "Currently extending: Cloud platform certification (AWS).",
+                 "Built with the OpenAI and Claude APIs."):
+        assert L.check_truth({"CV.md": text}, "python claude code gemini"), text
+
+
+def test_negation_does_not_swallow_a_following_paragraph():
+    docs = {"CV.md": "I have not used Docker.\n\nI use Cursor daily.\n"}
+    assert any("Cursor" in i for i in L.check_truth(docs, "python"))
