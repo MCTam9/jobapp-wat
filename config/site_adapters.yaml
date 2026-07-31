@@ -249,6 +249,12 @@ adapters:
       email: ['e-?mail']
       phone: ['phone', 'mobile']
       linkedin_url: ['linkedin']
+      # Ashby renders ONE combined name box (label "Name", id/name
+      # "_systemfield_name"), not first/last. The global map's `full_name` pattern
+      # '^name$' would have caught it, but field_overrides acts as an ALLOW-LIST
+      # here, so a key that isn't listed never matches. Seen live on Seamflow
+      # 2026-07-31: the applicant's own name came back unmapped.
+      full_name: ['^name$', '_systemfield_name']
       # Ashby Yes/No segmented controls are handled by select_yesno.py, not here.
     wizard:
       next_hints: ['next', 'continue', 'submit application']
