@@ -93,6 +93,12 @@ def _cell(value: Any) -> Any:
 
 STATUS_COL_INDEX = next(i for i, (_, k) in enumerate(COLUMNS) if k == "status")  # 3 (col D)
 
+# The canonical shape of a cv_version / cover_letter cell: the repo-relative path
+# of the artifact that was actually SENT. Live data drifted into three mutually
+# incompatible formats because the only check was `.exists()`, which accepts a
+# bare directory as readily as a file.
+CV_ARTIFACT_RE = re.compile(r"^output/[^/]+/[^/]+\.(pdf|docx)$")
+
 
 def job_to_cells(job: dict, *, default_status: str | None = None) -> dict[int, Any]:
     """Project a job dict into {column index: cell} for the keys it ACTUALLY carries.
