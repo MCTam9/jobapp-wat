@@ -41,5 +41,12 @@
     "disability_status": "Prefer not to say",
     "veteran_status": "Prefer not to say"
   },
+  "screening": {
+    "Which best describes your experience building backend systems in production?": {
+      "answer": "The full text of the option you chose, copied from the form",
+      "evidence": "Why that option is true, traced to master_profile.json. Documentation only; never sent to a form."
+    },
+    "_notes": "Recurring multiple-choice screening questions, decided ONCE instead of re-derived on every form. Keyed by the question's visible label, matched case- and whitespace-insensitively with the required-marker asterisk stripped, so near-identical wording across Ashby/Workable templates still hits. Store the substantive option TEXT, never a letter ('A'), because option matching is substring-based. An answer matching no option on the live form is skipped and reported, never guessed. The per-run .tmp/answers.json always overrides this."
+  },
   "_notes": "Discrete recurring answers the master profile lacks. Blank value = the fill tool skips that field and reports skipped_no_value; never fabricate. Copy to application_answers.json and fill with your real values."
 }

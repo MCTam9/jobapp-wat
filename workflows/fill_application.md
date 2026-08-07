@@ -55,6 +55,7 @@ on screen for Vincent to verify and submit himself. **No fabrication**
 | Application URL | the job's apply link (tracker `link` / JD) |
 | Field-map patterns | `config/form_field_map.yaml` |
 | Recurring discrete answers | `profile/application_answers.json` (address, links, salary, sponsorship, EEO defaults) |
+| Recurring **screening** answers | `profile/application_answers.json` → `screening` block (see below) |
 | Identity fallback | `profile/master_profile.json` (name, email, phone) |
 | Free-text answers | **agent-authored** per application (`.tmp/answers.json`) |
 | Tailored PDFs | `output/pending/<Company>_<Role>/CV.pdf`, `CoverLetter.pdf` |
@@ -64,6 +65,41 @@ on screen for Vincent to verify and submit himself. **No fabrication**
 - Answers: `tools/_schemas/answers.json` — `{ url, free_text: {selector: text},
   overrides: {canonical_key: value} }`. Value resolution in the fill tool:
   `overrides` > `application_answers.json` > `master_profile.json`.
+
+## The screening bank — decide a recurring question ONCE (added 2026-08-06)
+
+Screening multiple-choice questions ("Which best describes your experience building
+backend systems in production?", "your hands-on experience deploying AI systems") carry
+no `canonical_key`, so until now they could only live in `.tmp/answers.json` — which is
+thrown away after each application. That meant re-deriving the same judgement from the
+master profile on every form, and **a judgement remade repeatedly is a judgement that
+drifts**: the same evidence can land on "owned end-to-end" one week and "contributed
+significantly" the next. Same failure class as the fabrications the lint tool now catches.
+
+Decide it once, in the `screening` block of `profile/application_answers.json`:
+
+```json
+"screening": {
+  "<the question's visible label>": {
+    "answer":   "<the full option TEXT, copied from the form>",
+    "evidence": "<why it's true, traced to master_profile.json>"
+  }
+}
+```
+
+Rules the tool enforces (`tests/apply/test_screening_bank.py`):
+- **Per-run wins.** `.tmp/answers.json` `free_text` is consulted first; the bank is only
+  a fallback. A role-specific answer authored today always beats the stored default.
+- **No option match → skipped, never guessed.** A different form offering different
+  options gets `no_option_match` in the skipped report, not a nearest-neighbour guess.
+- **Store option TEXT, not a letter.** `match_option` is substring-based, so a bare `"A"`
+  would match almost any option on the page.
+- **`evidence` never reaches a form.** It exists so a later pass can re-check the claim
+  instead of trusting it. Keys starting with `_` are documentation, not answers.
+- **Blank answer = undecided** → omitted, so the field is skipped and reported (invariant #2).
+
+When a form asks something close to a banked question but the options differ materially,
+answer it fresh in `.tmp/answers.json` rather than bending the stored answer to fit.
 
 ## Browser for the apply flow — OWN home IP, no proxy (the block fix)
 The apply tools open a **headful, logged-in** window. **Apply runs on the `own`

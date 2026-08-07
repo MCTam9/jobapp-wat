@@ -1,7 +1,8 @@
 """Pass 2 of auto-apply: fill an application form from a form map + answers.
 
 Consumes the Pass-1 form map, the agent-authored answers JSON, the recurring
-answers store (profile/application_answers.json) and master profile, plus the
+answers store (profile/application_answers.json — including its `screening` block
+of once-decided screening-question answers) and master profile, plus the
 tailored CV / cover-letter PDFs. Resolves a value for each field and FILLS it —
 text typed CHARACTER BY CHARACTER (human-like, to pass Cloudflare/reCAPTCHA bot
 scoring; `--fast` for instant fill on unprotected forms), dropdowns via
@@ -33,6 +34,7 @@ import argparse
 import json
 import os
 import random
+import re
 import sys
 from pathlib import Path
 
@@ -163,6 +165,42 @@ def flatten_answers(app: dict, master: dict, *, map_path: Path | None = None) ->
     return vals
 
 
+def _norm_label(s: str) -> str:
+    """Normalise a question label for screening-bank matching. Forms render the same
+    question with a trailing required-marker asterisk, stray whitespace or a colon,
+    so exact string equality misses far too often to be useful."""
+    s = (s or "").replace("*", " ")
+    s = re.sub(r"\s+", " ", s).strip()
+    return s.rstrip(" :?").lower()
+
+
+def screening_answers(app: dict) -> dict:
+    """Flatten the persistent `screening` block of application_answers.json into
+    normalised-label -> answer text.
+
+    WHY THIS EXISTS (2026-08-06). Recurring screening questions ("Which best describes
+    your experience building backend systems in production?") carry no canonical_key,
+    so they could only ever live in the per-run answers file, which is thrown away.
+    That meant re-deriving the same judgement from the master profile on every form,
+    and a judgement remade repeatedly is a judgement that drifts. Deciding it once and
+    storing the evidence alongside makes it auditable instead.
+
+    Each entry is a bare string or {answer, evidence}. `evidence` is documentation for
+    the human and the agent; it is NEVER sent to a form. A blank answer is omitted, so
+    an undecided question is skipped and reported rather than fabricated (invariant #2).
+    Stored answers must be the substantive option TEXT, not a letter: match_option does
+    substring matching, so a bare "A" would match almost any option.
+    """
+    out: dict[str, str] = {}
+    for label, entry in (app.get("screening") or {}).items():
+        if label.startswith("_"):      # `_notes` and friends are documentation, not answers
+            continue
+        ans = entry.get("answer", "") if isinstance(entry, dict) else entry
+        if isinstance(ans, str) and ans.strip():
+            out[_norm_label(label)] = ans.strip()
+    return out
+
+
 def match_option(value: str, options: list[str]) -> str | None:
     """Closest option to a desired value: exact (case-insensitive) then contains."""
     v = (value or "").strip().lower()
@@ -183,6 +221,9 @@ def resolve_fills(form_map: dict, answers: dict, app_answers: dict, master: dict
     """Pure: build the fill plan from the inputs without touching a browser.
     Returns {actions: [...], skipped: [...]}. Only ever emits ALLOWED_ACTIONS."""
     free_text = answers.get("free_text", {}) or {}
+    # Persistent screening bank, consulted only AFTER the per-run answers file, so a
+    # role-specific answer I author today always beats the stored default.
+    screening = screening_answers(app_answers or {})
     overrides = answers.get("overrides", {}) or {}
     vals = flatten_answers(app_answers, master)
     for k, v in overrides.items():
@@ -201,7 +242,8 @@ def resolve_fills(form_map: dict, answers: dict, app_answers: dict, master: dict
         sel, ftype, key = f.get("selector", ""), f.get("type"), f.get("canonical_key")
         # Answer keyed by selector OR by field label — so an answers file authored for
         # the live path (label-keyed) also resolves here, and vice-versa (no footgun).
-        ft_ans = free_text.get(sel, "") or free_text.get(f.get("label", ""), "")
+        ft_ans = (free_text.get(sel, "") or free_text.get(f.get("label", ""), "")
+                  or screening.get(_norm_label(f.get("label", "")), ""))
 
         # Agent-authored answer for THIS field, by selector. Covers free-text
         # textareas AND unique dropdown questions (e.g. "pick the best capability"),
