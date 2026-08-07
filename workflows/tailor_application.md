@@ -18,6 +18,7 @@ never submit** (README invariant #1). **No fabrication** (invariant #2).
 ## Tools
 | Tool | Role | Status |
 |---|---|---|
+| `tools/generate/save_jd.py` | capture the JD into the package as `JD.md`; also CREATES the package dir | Built |
 | `tools/render_cv_pdf.py` | CV markdown → A4 PDF (system Chrome) | Built |
 | `tools/render_letter_pdf.py` | cover-letter markdown → A4 PDF | Built |
 
@@ -27,6 +28,18 @@ never submit** (README invariant #1). **No fabrication** (invariant #2).
 | Master profile | `profile/master_profile.json` |
 | JD text + keywords | `.tmp/shortlist_kw.json` from `match_and_score` (or a single JD fetch) |
 | Voice/verb/format rules | memory `cv-writing-rules` (below) |
+
+## Package contents
+```
+output/pending/<Company>_<Role>/
+  JD.md          the captured job description (INTERNAL, never sent)
+  CV.md / CV.pdf
+  CoverLetter.md / CoverLetter.pdf
+```
+`JD.md` is written by `save_jd.py` and is what the linter's JD-MATCH check reads.
+It is on the linter's internal deny-list, so the employer's own prose is never
+gated for truth or AI-ness. Occasional extras (`ApplicationAnswers.md`,
+`ScreenerAnswers.md`) ARE gated: they get sent.
 
 ## Writing rules (from cv-writing-rules — non-negotiable)
 - **No em-dashes** in sentences (look AI-written). Commas/colons/periods instead.
@@ -66,8 +79,7 @@ never submit** (README invariant #1). **No fabrication** (invariant #2).
 ## Writing quality gate — RUN THE TOOL, don't eyeball it
 
 ```bash
-python tools/quality/lint_application.py --package output/<Company>_<Role> \
-    [--jd .tmp/<role>_jd.txt] [--strict]
+python tools/quality/lint_application.py --package output/pending/<Company>_<Role> [--strict]
 ```
 **This is a required step, not a review habit.** It was prose-only guidance until
 2026-07-31, which meant it got run when there was time and skipped when there wasn't:
@@ -80,14 +92,21 @@ What it enforces, and why each exists:
 | Check | Fails on | Origin |
 |---|---|---|
 | TRUTH | a tool/tech name not in master_profile / application_answers / master CVs | Cursor, AWS cert, OpenAI |
+| TRUTH (learnable) | a `Currently building: X` line whose X is not in master_profile's `currently_learning` | honest framing used to fail while the flat claim passed |
+| JD | the package has no `JD.md` (`--allow-missing-jd` for speculative) | JD lost by interview time |
 | AI-NESS | em-dashes, aphoristic closers, mirror-the-JD openers, intensifier and tricolon density | Zero100 letter review |
 | CONFIDENCE | gap confessions and hedges in the LETTER | `no-gap-confessions` |
 | FIT | renders to a temp PDF and reads the ACTUAL auto-fit scale; fails under 0.95 | shrunken letters |
-| JD MATCH | (advisory) which JD requirement lines the package evidences | measured, not assumed |
+| JD MATCH | (advisory) which JD requirement lines the package evidences; reads `JD.md` unless `--jd` overrides | measured, not assumed |
 
 Two rules that matter when it fails:
 - **A TRUTH failure is never fixed by editing the profile to match the CV.** Fix the
   source only when the evidence is real and verified in the repos; otherwise cut the claim.
+  The one sanctioned edit is adding a genuinely-committed skill to
+  `currently_learning` in `profile/master_profile.json`. That list is NOT part of the
+  canonical corpus, so a term on it evidences a `Currently building:` line ONLY;
+  stated flat ("I build models in PyTorch") it still fails. Add a term only when he
+  has actually committed to learning it before that interview.
 - **A FIT failure means CUT A BLOCK, not rephrase.** Rephrasing recovers ~5 words and
   leaves the scale where it was (measured: 466 words at 0.875, rephrased to 461 at 0.925,
   only a structural merge to 415 reached 0.975). Merge two blocks that cover one idea.
@@ -178,12 +197,25 @@ have to be deleted, and the linter is the last gate before a PDF exists (step 3)
 ## Steps
 1. Read the JD + master profile. Pick the track framing (tech vs architecture) and
    the real bullets that hit the JD's asks; list any honest gaps (don't fill them).
-2. Write `output/pending/<Company>_<Role>/CV.md` and `CoverLetter.md` per the rules.
-3. **Lint, then render.** The gate must PASS first; rendering a package that has
+2. **Capture the JD FIRST.** This creates the package directory, so it comes before
+   any writing. The JD is otherwise lost: `.tmp/` is disposable and the listing will
+   close, which left every package before 2026-08-07 with nothing to prepare an
+   interview against.
+   ```bash
+   python tools/generate/save_jd.py --input .tmp/shortlist_jd.json \
+       --package output/pending/<Company>_<Role> --link <url>
+   ```
+   `--link` picks the job when the input holds several; omit it for a single-job
+   file. It refuses (exit 3) if that job has no `description` — fetch the JD with
+   `job_scrape_listing.py` first. For a genuinely speculative application with no
+   advert, skip this and lint with `--allow-missing-jd`.
+3. Write `output/pending/<Company>_<Role>/CV.md` and `CoverLetter.md` per the rules.
+4. **Lint, then render.** The gate must PASS first; rendering a package that has
    not passed it is how a fabrication ships. The linter checks EVERY document in the
    package, not just CV.md and CoverLetter.md, so screener answers are covered too.
+   It reads `JD.md` for the match report automatically.
    ```bash
-   python tools/quality/lint_application.py --package output/<Company>_<Role>
+   python tools/quality/lint_application.py --package output/pending/<Company>_<Role>
    python tools/render_cv_pdf.py output/pending/<Company>_<Role>/CV.md
    python tools/render_letter_pdf.py output/pending/<Company>_<Role>/CoverLetter.md
    ```
@@ -191,7 +223,7 @@ have to be deleted, and the linter is the last gate before a PDF exists (step 3)
    output/pending/<Company>_<Role>/CV.md`. To combine CV + letter into a single upload:
    `python tools/merge_pdfs.py output/pending/<Company>_<Role>/CV.pdf
    output/pending/<Company>_<Role>/CoverLetter.pdf --output output/pending/<Company>_<Role>/Application.pdf`.
-4. **Log it to the tracker — ALWAYS, tailoring and logging are one flow (not
+5. **Log it to the tracker — ALWAYS, tailoring and logging are one flow (not
    optional).** Every tailored package MUST get a Tracker v2 row (and, conversely,
    no role is tailored without being logged). Hand off to `track_application` with
    the artifact paths so the row and the folder point at each other:
@@ -204,7 +236,7 @@ have to be deleted, and the linter is the last gate before a PDF exists (step 3)
    portfolio/start-date flags). Status stays `New` (white) until the user actually
    submits — tailoring prepares, it does not apply. If the row already exists
    (found the role earlier), upsert by the same `link` to enrich it in place.
-5. Hand the folder to the user. They review + submit; on submit, flip the row with
+6. Hand the folder to the user. They review + submit; on submit, flip the row with
    `sheets_set_status.py --status Applied` (yellow).
 
 ## Connected to track_application (bidirectional invariant)

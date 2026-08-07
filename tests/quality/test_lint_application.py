@@ -84,6 +84,20 @@ def test_currently_extending_flagged_in_letter():
     assert any("gap confession" in i for i in issues)
 
 
+def test_expanded_do_not_yet_is_flagged():
+    """The Studio Jayga letter confessed the JD's ESSENTIAL tool and passed the gate:
+    the pattern matched only the contracted "I don't yet"."""
+    issues = L.check_confidence("I do not yet work in Vectorworks.")
+    assert any("gap confession" in i for i in issues)
+
+
+def test_will_be_straight_about_is_flagged():
+    for text in ("so I will be straight about that",
+                 "I'll be honest about the gap",
+                 "I am going to be upfront about it"):
+        assert any("gap confession" in i for i in L.check_confidence(text)), text
+
+
 def test_hedge_flagged():
     issues = L.check_confidence("I would welcome the chance to discuss the role.")
     assert any("hedge" in i for i in issues)
@@ -207,6 +221,120 @@ def test_a_plain_positive_claim_is_still_caught():
         assert L.check_truth({"CV.md": text}, "python claude code gemini"), text
 
 
+# --------------------------------------------------------------------------- #
+# Declared to-dos. A learnable JD skill BELONGS on the CV as "Currently building:
+# X" (cv-jd-learnable-skills). Gating that as a fabrication failed the honest
+# framing while the flat claim passed, which is backwards.
+# --------------------------------------------------------------------------- #
+def test_currently_building_passes_when_declared_in_the_profile():
+    docs = {"CV.md": "**Currently building:** PyTorch and NumPy for model training."}
+    assert L.check_truth(docs, "python", {"pytorch", "numpy"}) == []
+
+
+def test_currently_building_fails_when_not_declared():
+    docs = {"CV.md": "**Currently building:** PyTorch and NumPy for model training."}
+    issues = L.check_truth(docs, "python", set())
+    assert any("currently_learning" in i for i in issues)
+    assert all(i.startswith("TRUTH:") for i in issues)
+
+
+def test_a_declared_learning_term_is_still_not_experience():
+    """The whole point: 'Currently building: PyTorch' is fine, 'I built it in
+    PyTorch' is not, even with PyTorch on the learning list."""
+    docs = {"CV.md": "Built and deployed production models in PyTorch."}
+    issues = L.check_truth(docs, "python", {"pytorch"})
+    assert any("NOT in any canonical source" in i for i in issues)
+
+
+def test_the_learning_list_is_not_part_of_the_canonical_corpus(monkeypatch):
+    """If it were, declaring PyTorch as a to-do would silently evidence it as
+    experience everywhere."""
+    monkeypatch.setattr(L, "_profile", lambda: {"skills": ["Python"],
+                                                L.LEARNING_KEY: ["PyTorch"]})
+    assert "pytorch" not in L.canonical_corpus()
+
+
 def test_negation_does_not_swallow_a_following_paragraph():
     docs = {"CV.md": "I have not used Docker.\n\nI use Cursor daily.\n"}
     assert any("Cursor" in i for i in L.check_truth(docs, "python"))
+
+
+# --------------------------------------------------------------------------- #
+# JD capture (2026-08-07). The JD lived only in disposable .tmp/ files, so it was
+# gone by interview time. A package must now carry it, and the gate is HARD
+# because prose guidance is what produced 118 packages with no JD in any of them.
+# --------------------------------------------------------------------------- #
+def _linted(tmp_path, monkeypatch, capsys, files, argv_extra=()):
+    monkeypatch.setattr(L, "measure_fit", lambda p: (1, 1.0))
+    monkeypatch.setattr(L, "canonical_corpus", lambda: "python rhino grasshopper")
+    _pkg(tmp_path, files)
+    monkeypatch.setattr(sys, "argv",
+                        ["lint", "--package", str(tmp_path), *argv_extra])
+    rc = L.main()
+    return rc, capsys.readouterr().out
+
+
+_CLEAN = {"CV.md": "Python and Rhino work.", "CoverLetter.md": "I built it in Rhino."}
+
+
+def test_missing_jd_fails_the_gate(tmp_path, monkeypatch, capsys):
+    rc, out = _linted(tmp_path, monkeypatch, capsys, dict(_CLEAN))
+    assert rc == 1, "a package with no JD.md must not pass"
+    assert "JD: no JD.md" in out
+    assert "save_jd.py" in out, "the failure must name the tool that fixes it"
+
+
+def test_allow_missing_jd_escapes_the_gate(tmp_path, monkeypatch, capsys):
+    rc, out = _linted(tmp_path, monkeypatch, capsys, dict(_CLEAN),
+                      argv_extra=["--allow-missing-jd"])
+    assert rc == 0, out
+
+
+def test_package_jd_is_used_for_the_match_report(tmp_path, monkeypatch, capsys):
+    files = dict(_CLEAN)
+    files["JD.md"] = ("# Role\n\n---\n\n"
+                      "Strong Python and Rhino scripting across live projects\n"
+                      "Experience deploying Kubernetes clusters at scale in production\n")
+    rc, out = _linted(tmp_path, monkeypatch, capsys, files)
+    assert rc == 0, out
+    assert "JD match (JD.md)" in out, "the package's own JD must drive the report"
+    assert "SKIPPED" not in out
+    assert "Kubernetes" in out, "an unevidenced JD line should be reported"
+
+
+def test_jd_content_is_never_gated_for_truth(tmp_path, monkeypatch, capsys):
+    """The JD is the EMPLOYER's prose. Gating it would fail every package whose
+    advert names a tool he does not have, and the only way to pass would be to
+    edit the employer's words."""
+    files = dict(_CLEAN)
+    files["JD.md"] = "We use Kubernetes, Terraform and Databricks daily."
+    rc, out = _linted(tmp_path, monkeypatch, capsys, files)
+    assert rc == 0, out
+    assert "TRUTH" not in out
+    assert "internal, not gated: JD.md" in out
+
+
+def test_jd_body_strips_the_save_jd_header():
+    """The header is provenance, not requirements; scoring it reports 'Link:**' and
+    'Location: London' as unevidenced asks."""
+    text = ("# AI Engineer\n\n**Company:** X\n**Link:** https://x.test/1\n"
+            "**Captured:** 2026-08-07\n\n---\n\nYou will build agents in Python.\n")
+    body = L.jd_body(text)
+    assert "You will build agents" in body
+    assert "**Link:**" not in body and "**Captured:**" not in body
+
+
+def test_jd_body_leaves_a_plain_text_jd_alone():
+    """A hand-made .txt passed with --jd has no header to strip, and a JD that
+    merely contains a --- rule must not be truncated."""
+    for text in ("Requirements\n\n---\n\n3 years Python\n", "Plain JD text\n"):
+        assert L.jd_body(text) == text
+
+
+def test_the_jd_filename_agrees_across_the_two_tools():
+    """save_jd.py writes it and the linter demands it; a silent divergence would
+    make the gate unfailable."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "generate"))
+    import save_jd
+
+    assert save_jd.JD_FILENAME == L.JD_FILENAME

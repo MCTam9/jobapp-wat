@@ -12,18 +12,25 @@ Checks, in the order the workflow says to run them:
   1. TRUTH      every tech/tool name used must appear in a canonical source
                 (master_profile.json, application_answers.json, output/CV_Master_*.md).
                 This is the check that would have caught Cursor and the AWS certification.
-  2. JD MATCH   optional: pass --jd; reports which JD requirement lines the package
-                evidences, so "covered" is measured rather than assumed.
-  3. AI-NESS    em-dashes (banned outright), repeated aphoristic closers, mirror-the-JD
+  2. JD         the package must CARRY its JD as JD.md, written by
+                tools/generate/save_jd.py. Added 2026-08-07: the JD used to live only in
+                disposable .tmp/ files, so by interview time the employer's own asks were
+                gone and unrecoverable (listings close; the boards worth re-fetching are
+                Cloudflare-gated). --allow-missing-jd for a speculative application that
+                genuinely has no JD.
+  3. JD MATCH   reports which JD requirement lines the package evidences, so "covered" is
+                measured rather than assumed. Reads the package's own JD.md unless --jd
+                overrides it; it used to need a hand-typed .tmp path, so it ran rarely.
+  4. AI-NESS    em-dashes (banned outright), repeated aphoristic closers, mirror-the-JD
                 openers, intensifiers, tricolon density.
-  4. CONFIDENCE gap confessions and hedges in the LETTER (the CV may carry a factual
+  5. CONFIDENCE gap confessions and hedges in the LETTER (the CV may carry a factual
                 "currently learning" line; a letter may not confess).
-  5. FIT        renders to a temp PDF and reads the ACTUAL auto-fit scale rather than
+  6. FIT        renders to a temp PDF and reads the ACTUAL auto-fit scale rather than
                 guessing from word count. Below 0.95 means the reader gets shrunken type,
                 which is a content problem: cut a block, do not rephrase.
 
-    python tools/quality/lint_application.py --package output/SOLRAI_FoundingBackendEngineer
-    python tools/quality/lint_application.py --package output/X --jd .tmp/jd.txt --strict
+    python tools/quality/lint_application.py --package output/pending/SOLRAI_FoundingBackendEngineer
+    python tools/quality/lint_application.py --package output/sent/X --jd .tmp/jd.txt --strict
 """
 from __future__ import annotations
 
@@ -74,6 +81,12 @@ GAP_CONFESSIONS = [
     r"I have not (run|built|used|done)", r"I haven'?t (run|built|used|done)",
     r"I lack\b", r"I am not yet", r"I'm not yet", r"my .{0,30} is still building",
     r"I don'?t yet", r"I should be (straight|honest|candid) about",
+    # Near-misses found 2026-08-07 in a PENDING Studio Jayga letter, which confessed
+    # the JD's ESSENTIAL tool ("your essential tool is Vectorworks. I do not yet work
+    # in Vectorworks, so I will be straight about that"). "I don't yet" did not match
+    # the expanded "I do not yet", and the confession framing was "I will be straight
+    # about" rather than "I should be". Both are the same move.
+    r"I do not yet", r"I(?:'ll| will| am going to) be (straight|honest|candid|upfront) about",
 ]
 HEDGES = [
     r"I would welcome the chance", r"\bI hope\b", r"\bperhaps\b",
@@ -81,12 +94,38 @@ HEDGES = [
 ]
 
 
+# A JD skill Vincent can realistically pick up before an interview belongs on the CV
+# as a flagged to-do ("Currently building: X"), never as experience — see the
+# cv-jd-learnable-skills rule. This profile key is the ONE place that list is
+# declared, so the gate can tell a real learning plan from an invented one. It is
+# deliberately NOT part of the canonical corpus: a term declared here is evidence
+# that he is learning it, never evidence that he has done it.
+LEARNING_KEY = "currently_learning"
+
+
+def _profile() -> dict:
+    p = _REPO / "profile" / "master_profile.json"
+    if not p.exists():
+        return {}
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {}
+
+
+def learning_terms() -> set[str]:
+    return {str(t).lower() for t in _profile().get(LEARNING_KEY, [])}
+
+
 def canonical_corpus() -> str:
     parts = []
-    for p in [_REPO / "profile" / "master_profile.json",
-              _REPO / "profile" / "application_answers.json"]:
-        if p.exists():
-            parts.append(p.read_text(encoding="utf-8"))
+    prof = _profile()
+    if prof:
+        prof.pop(LEARNING_KEY, None)   # a to-do is not evidence of experience
+        parts.append(json.dumps(prof))
+    p = _REPO / "profile" / "application_answers.json"
+    if p.exists():
+        parts.append(p.read_text(encoding="utf-8"))
     for p in sorted((_REPO / "output").glob("CV_Master*.md")):
         parts.append(p.read_text(encoding="utf-8"))
     for p in sorted((_REPO / "output").glob("CoverLetter_Master*.md")):
@@ -147,19 +186,45 @@ def claimed_text(text: str) -> str:
     return "\n".join(kept)
 
 
-def check_truth(docs: dict[str, str], canon: str) -> list[str]:
-    """Every KNOWN_TECH term CLAIMED must appear in a canonical source."""
+# "Currently building: PyTorch and NumPy" is a declared to-do, not a claim of
+# experience, and the cv-jd-learnable-skills rule says a learnable JD skill BELONGS
+# on the CV in exactly this form. Flagging it as a fabrication made the honest
+# framing fail and the dishonest one (stating it flat) pass, which is backwards.
+_LEARNING_LEADIN = re.compile(
+    r"^\s*(?:[-*•]\s*)?\*{0,2}currently (?:building|learning|extending|studying)\b", re.I)
+
+
+def check_truth(docs: dict[str, str], canon: str,
+                learning: set[str] | tuple[()] = ()) -> list[str]:
+    """Every KNOWN_TECH term CLAIMED must appear in a canonical source.
+
+    A term on a "Currently building:" line is held to a different, weaker standard:
+    it must be declared in the profile's `currently_learning` list. That keeps the
+    incident this gate was built for — an invented "Currently extending: Cloud
+    platform certification (AWS)" — failing, because the test is whether the
+    LEARNING PLAN is real, not whether the sentence is hedged.
+    """
+    learning = {t.lower() for t in learning}
     issues = []
     for name, text in docs.items():
-        low = claimed_text(text).lower()
+        plain, declared = [], []
+        for line in claimed_text(text).splitlines():
+            (declared if _LEARNING_LEADIN.match(line) else plain).append(line)
+        plain_low, declared_low = "\n".join(plain).lower(), "\n".join(declared).lower()
         for term in KNOWN_TECH:
             t = term.lower()
             # word-ish boundary so "react" doesn't match "reaction"
-            if not re.search(r"(?<![a-z0-9])" + re.escape(t) + r"(?![a-z0-9])", low):
+            pat = r"(?<![a-z0-9])" + re.escape(t) + r"(?![a-z0-9])"
+            if re.search(pat, canon):
                 continue
-            if not re.search(r"(?<![a-z0-9])" + re.escape(t) + r"(?![a-z0-9])", canon):
+            if re.search(pat, plain_low):
                 issues.append(f"TRUTH: '{term}' used in {name} but NOT in any canonical "
                               f"source. Evidence it in master_profile.json or remove it.")
+            elif re.search(pat, declared_low) and t not in learning:
+                issues.append(
+                    f"TRUTH: '{term}' is declared as currently-learning in {name} but is "
+                    f"not in master_profile.json's `{LEARNING_KEY}`. Add it there if he "
+                    f"is genuinely picking it up before the interview, or cut it.")
     return issues
 
 
@@ -217,6 +282,20 @@ def measure_fit(md_path: Path) -> tuple[int | None, float | None]:
         return None, None
 
 
+def jd_body(text: str) -> str:
+    """Drop save_jd.py's provenance header, keeping the employer's own words.
+
+    Without this the match report scores its own header: 'Link:** https://...' and
+    'Location: London' are not requirements, and they read as 0%-covered asks.
+    Only a header this tool recognises is stripped, so a hand-made .txt JD passed
+    with --jd is left exactly as it is.
+    """
+    head, sep, body = text.partition("\n---\n")
+    if sep and head.lstrip().startswith("# ") and "**Captured:**" in head:
+        return body
+    return text
+
+
 def check_jd_match(docs: dict[str, str], jd_text: str) -> tuple[list[str], list[str]]:
     """Report which JD requirement lines the package evidences. Heuristic and advisory:
     it surfaces what to look at, it does not decide."""
@@ -245,6 +324,11 @@ def check_jd_match(docs: dict[str, str], jd_text: str) -> tuple[list[str], list[
 _INTERNAL = ("notes", "readme", "interviewprep", "talkingpoints", "checklist",
              "jd", "research", "draft", "scratch", "todo")
 
+# The captured job description. Written by tools/generate/save_jd.py, which owns the
+# same constant; tests/quality/test_lint_application.py asserts the two agree, because
+# a silent divergence would make this gate unfailable.
+JD_FILENAME = "JD.md"
+
 
 def is_internal(name: str) -> bool:
     stem = name.rsplit(".", 1)[0].lower().replace("_", "").replace("-", "").replace(" ", "")
@@ -264,7 +348,11 @@ def doc_class(name: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--package", type=Path, required=True, help="output/pending/<Company>_<Role>/")
-    ap.add_argument("--jd", type=Path, help="job-description text file (optional, for JD match)")
+    ap.add_argument("--jd", type=Path,
+                    help=f"JD text file for the match report (default: the package's "
+                         f"own {JD_FILENAME})")
+    ap.add_argument("--allow-missing-jd", action="store_true",
+                    help="permit a package with no JD.md (speculative applications only)")
     ap.add_argument("--min-scale", type=float, default=0.95,
                     help="fail if the rendered auto-fit scale drops below this")
     ap.add_argument("--strict", action="store_true",
@@ -298,9 +386,20 @@ def main() -> int:
     # honestly in phrasings no keyword heuristic will ever fully cover. Making it
     # hard there would mean the only way to pass was to delete the honest answer.
     claims = {n: t for n, t in docs.items() if doc_class(n) in ("cv", "letter")}
-    issues = check_truth(claims, canonical_corpus())
+    canon, learning = canonical_corpus(), learning_terms()
+    issues = check_truth(claims, canon, learning)
     advisories = [i.replace("TRUTH:", "CHECK:", 1) for i in check_truth(
-        {n: t for n, t in docs.items() if doc_class(n) == "prose"}, canonical_corpus())]
+        {n: t for n, t in docs.items() if doc_class(n) == "prose"}, canon, learning)]
+
+    # The package must carry the JD it was written against. This is a HARD failure
+    # because the alternative — a note in the workflow — is exactly what the JD
+    # capture already was, and it produced 118 packages with no JD in any of them.
+    package_jd = args.package / JD_FILENAME
+    if not package_jd.exists() and not args.allow_missing_jd:
+        issues.append(
+            f"JD: no {JD_FILENAME} in the package. Capture it: python "
+            f"tools/generate/save_jd.py --input <jobs.json> --package {args.package} "
+            f"(or --allow-missing-jd if this is speculative and has no JD).")
 
     # AI-ness (em-dashes, aphoristic closers, mirror-the-JD openers) applies to
     # ALL prose. CONFIDENCE does not: "never confess a gap" is a COVER-LETTER
@@ -346,19 +445,26 @@ def main() -> int:
             flag = f"  <-- shrunken; CUT a block, do not rephrase"; fit_bad = True
         print(f"  fit  {name:<16} pages={pages} scale={scale:.3f}{flag}")
 
-    if args.jd:
+    # An explicit --jd wins; otherwise the package's own JD.md drives the match
+    # report. Before it had a default, the report needed someone to remember an
+    # ad-hoc .tmp path, so the check that measures coverage almost never ran.
+    jd_path = args.jd if args.jd else (package_jd if package_jd.exists() else None)
+    if jd_path:
         # A typo'd --jd used to skip the whole check and still print PASS.
-        if not args.jd.exists():
-            print(f"  error: --jd not found: {args.jd}", file=sys.stderr)
+        if not jd_path.exists():
+            print(f"  error: --jd not found: {jd_path}", file=sys.stderr)
             return 2
-        covered, missing = check_jd_match(docs, args.jd.read_text(encoding="utf-8"))
-        print(f"\n  JD match: {len(covered)} covered / {len(missing)} not evidenced")
+        covered, missing = check_jd_match(
+            docs, jd_body(jd_path.read_text(encoding="utf-8")))
+        print(f"\n  JD match ({jd_path.name}): {len(covered)} covered / "
+              f"{len(missing)} not evidenced")
         for m in missing[:8]:
             print(f"    not evidenced: {m}")
     else:
-        print("\n  JD match: SKIPPED (no --jd)")
+        print(f"\n  JD match: SKIPPED (no --jd and no {JD_FILENAME})")
 
-    hard = [i for i in issues if i.startswith(("TRUTH", "CONFIDENCE")) or "em-dash" in i]
+    hard = [i for i in issues
+            if i.startswith(("TRUTH", "CONFIDENCE", "JD:")) or "em-dash" in i]
     print()
     if hard:
         print(f"  FAIL: {len(hard)} hard issue(s). Fix before rendering.")
