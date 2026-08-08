@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -49,11 +50,33 @@ from _jobio import load_jobs  # noqa: E402  (shared loud loader + title<->positi
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Saturation points: how much weighted evidence ≈ a perfect score. Title-only
-# saturates fast (few keywords fit in a title). TARGET_WITH_JD lowered from the old
-# 24 → 10 so a genuinely strong full-JD fit lands in a "clearly a contender" band
-# instead of the teens (the old 24 made near-perfect fits read like rejects).
+# saturates fast (few keywords fit in a title).
 _TARGET_TITLE_ONLY = 6
 _TARGET_WITH_JD = 10
+
+# --------------------------------------------------------------------------- #
+# Density curve (2026-08-08). The full-JD score used `min(1, raw/TARGET)`, whose
+# HARD CLIP was the real defect, not the value of TARGET:
+#
+#   measured over 137 real JDs (one day's scrape): TARGET=10 clipped 24% of roles
+#   to exactly 100. A batch of "jobs similar to X" is homogeneous by construction,
+#   so 26 roles tied at 100 and the number could not rank anything. Raising TARGET
+#   only trades that for the OPPOSITE failure the 24 → 10 change fixed in July,
+#   where strong fits scored in the teens and read like rejects.
+#
+# So: replace the clip with an asymptotic curve. score = 100·(1 − e^(−raw/K)).
+# It approaches 100 without ever reaching it, so MORE evidence always scores
+# higher and ties become impossible by construction. K=11 keeps the July
+# calibration intuition intact — raw 10, "a solid fit", still lands ~60 — while
+# spreading the top decile that used to be one flat line:
+#
+#   raw   4    6    8   10   12   15   17   19        (19 = the max observed)
+#   old  40   60   80  100  100  100  100  100        <- everything ≥10 ties
+#   new  30   42   52   60   66   75   79   82
+#
+# Re-measure K if the profile's keyword list grows a lot: more keywords means more
+# hits per JD, which shifts the whole raw distribution up.
+_DENSITY_K = 11.0
 
 # High-precision synonyms: JD surface forms that legitimately evidence a profile
 # keyword the candidate HAS. Keys are exact profile keywords (lower-case); values
@@ -72,6 +95,112 @@ _SYNONYMS: dict[str, list[str]] = {
 }
 
 _NORM_RE = re.compile(r"[^a-z0-9+#]+")
+
+# --------------------------------------------------------------------------- #
+# Level extraction. Keyword density measures TOPIC overlap and is blind to LEVEL,
+# which is the axis Vincent actually gets filtered on: a £120–150k "AI Product
+# Engineer" matches his stack almost perfectly and is unreachable. Measured on the
+# 2026-08-08 batch, the top-scoring band was ~40% roles demanding 4+ years.
+#
+# This is deterministic PARSING (regex over the JD), not judgment — which of these
+# to apply for stays the agent's call in match_and_score. The components are all
+# emitted separately so a number can always be traced back to its cause.
+
+# "3+ years", "3-5 years", "minimum of 4 years" — but ONLY where the number is
+# actually about the CANDIDATE's experience. A bare `\d+ years` match reads company
+# copy as a hiring bar: Monzo's "our product offering has grown a lot in the last 10
+# years" and "accounts for 16-17 year olds" both parsed as "requires 10 years", which
+# demoted three real roles by up to 41 points for nothing. So the figure must be
+# followed, within one clause, by an experience cue.
+_YOE_CUE = r"(?=[^.\n]{0,60}?\b(?:experience|experienced|working|worked|commercial|" \
+           r"industry|professional|background|track record|in a similar|building|" \
+           r"developing|hands[- ]on)\b)"
+_YOE_RE = re.compile(
+    r"(?:at least|minimum(?:\s+of)?|min\.?|over|more than)?\s*"
+    r"(\d{1,2})\s*\+?\s*(?:(?:-|–|to)\s*\d{1,2}\s*)?\s*years?\b" + _YOE_CUE, re.I)
+
+# Seniority in the TITLE is a hard signal about the role. In the BODY it is weak
+# and often not about the candidate at all ("work alongside senior engineers",
+# "report to the Principal", "present to senior stakeholders") — the phrases below
+# are excluded outright, because that false positive is what made Bionic's
+# "Junior Full Stack Software Engineer" read as senior on the first pass.
+_SENIOR_TITLE_RE = re.compile(r"\b(senior|snr|staff|principal|lead|head of|director|vp)\b", re.I)
+_SENIOR_BODY_RE = re.compile(r"\b(senior|staff|principal)\b", re.I)
+_SENIOR_BODY_EXCLUDE = re.compile(
+    r"(?:alongside|with|from|to|by|our|the|other|more|reporting to|guidance of|"
+    r"team of|support(?:ed)? by|mentor(?:ed|ship)? (?:by|from))\s+\w{0,12}\s*"
+    r"(senior|staff|principal)|(senior)\s+(?:stakeholder|leadership|management|"
+    r"team|colleague|engineer\w*\s+(?:will|who|to)\b)", re.I)
+
+# The role DECLARING itself senior in the body. Aggregator titles are truncated or
+# rewritten — LinkedIn listed Geomiq's "Senior AI Automation Engineer" as plain "AI
+# Automation Engineer", and Unitary's "Senior Software Engineer" as "Software
+# Engineer" — so a title-only check under-reads seniority on exactly the roles most
+# worth filtering out. A self-declaration in the body is as strong as a title.
+_SENIOR_DECL_RE = re.compile(
+    r"\b(?:as an?|we(?:'| a)re (?:looking for|hiring|seeking)|seeking|hiring)\s+"
+    r"(?:an?\s+)?(?:experienced\s+)?(senior|staff|principal|lead)\b", re.I)
+
+# Salary as a LEVEL signal. Some JDs carry no seniority word at all yet advertise a
+# band that says it outright: Cuvva's "Full Stack Engineer" reads junior-neutral and
+# pays £72,000–82,500. Vincent's band tops out around £50k, so a floor far above it
+# means the role is pitched above him whatever it calls itself.
+_SALARY_RE = re.compile(r"£\s?(\d{2,3})(?:,(\d{3})|\s?k\b)", re.I)
+
+
+def _max_salary(text: str) -> int | None:
+    """Largest plausible annual GBP figure in the JD, or None. Ignores anything
+    under £20k (day rates, per-hour figures, bonuses quoted in hundreds)."""
+    vals = []
+    for whole, thousands in _SALARY_RE.findall(text or ""):
+        v = int(whole) * 1000 + int(thousands or 0) if thousands else int(whole) * 1000
+        if 20_000 <= v <= 500_000:
+            vals.append(v)
+    return max(vals) if vals else None
+
+
+# Explicitly junior framing — the strongest positive signal available, because it
+# says the employer expects to hire at his level.
+_JUNIOR_RE = re.compile(
+    r"\b(junior|graduate|entry[- ]level|trainee|apprentice|intern(?:ship)?|"
+    r"part\s*(?:2|ii)|architectural assistant|early[- ]career|no experience required)\b", re.I)
+
+
+def extract_level(title: str, desc: str) -> dict:
+    """Deterministic level signals from a JD. Returns min_years (int|None),
+    senior_title/senior_body/junior (bool) and the level adjustment applied."""
+    t, d = title or "", desc or ""
+    years = [int(m) for m in _YOE_RE.findall(d) if 0 < int(m) <= 15]
+    min_years = min(years) if years else None
+
+    body = _SENIOR_BODY_EXCLUDE.sub(" ", d)          # drop the "work with senior…" uses
+    # A body self-declaration counts as a title: same confidence, different place.
+    senior_title = bool(_SENIOR_TITLE_RE.search(t)) or bool(_SENIOR_DECL_RE.search(body))
+    senior_body = bool(_SENIOR_BODY_RE.search(body))
+    junior = bool(_JUNIOR_RE.search(t)) or bool(_JUNIOR_RE.search(d))
+    max_salary = _max_salary(d)
+
+    adj = 0
+    if min_years is not None:
+        # Two years is the bar he clears (Torq, Aug 2024–). Every year beyond it is
+        # a real filter, so charge for it — capped, so a "10+ years" ad is dismissed
+        # but cannot drag a score below what the density earned by more than 24.
+        adj -= min(24, 8 * max(0, min_years - 2))
+    if senior_title:
+        adj -= 15                                     # the role IS senior
+    elif senior_body:
+        adj -= 5                                      # weaker, body-only hint
+    if junior:
+        adj += 10
+    if max_salary is not None:
+        # Priced above his band => pitched above his level, whatever it is called.
+        if max_salary >= 90_000:
+            adj -= 20
+        elif max_salary >= 70_000:
+            adj -= 12
+    return {"min_years": min_years, "senior_title": senior_title,
+            "senior_body": senior_body, "junior": junior,
+            "max_salary": max_salary, "level_adjust": adj}
 
 
 def _norm(s: str) -> str:
@@ -114,8 +243,20 @@ def score_job(job: dict, matchers: list[tuple[str, re.Pattern]]) -> dict:
     desc_only_hits = [kw for kw in all_hits if kw not in title_hits]
 
     raw = 2 * len(title_hits) + len(desc_only_hits)
-    target = _TARGET_WITH_JD if has_jd else _TARGET_TITLE_ONLY
-    score = round(100 * min(1.0, raw / target))
+    if has_jd:
+        # Asymptotic: always discriminates, never ties at the ceiling.
+        score = round(100 * (1 - math.exp(-raw / _DENSITY_K)))
+    else:
+        # Title-only stays a coarse CLIPPED pre-rank on purpose. It exists to pick
+        # a shortlist cheaply, and a title carries too few keywords for a curve to
+        # mean anything. Never compare a title-only score with a full-JD one.
+        score = round(100 * min(1.0, raw / _TARGET_TITLE_ONLY))
+
+    # Level is only knowable from a real JD; a stub has nothing to parse.
+    level = extract_level(job.get("position") or "", desc) if has_jd else {
+        "min_years": None, "senior_title": False, "senior_body": False,
+        "junior": False, "max_salary": None, "level_adjust": 0}
+    fit_score = max(0, min(100, score + level["level_adjust"])) if has_jd else score
 
     # Gaps: the JD's salient asks the profile doesn't evidence (boundary-matched, so
     # no spurious "covered" from a keyword buried inside an unrelated word).
@@ -129,11 +270,14 @@ def score_job(job: dict, matchers: list[tuple[str, re.Pattern]]) -> dict:
         "source": job.get("source", ""),
         "location": job.get("location", ""),
         "score": score,
+        "fit_score": fit_score,
+        "raw": raw,
         "matched_keywords": sorted(all_hits),
         "title_keywords": sorted(title_hits),
         "jd_keywords": jd_keywords,
         "gaps": gaps,
         "has_jd": has_jd,
+        **level,
     }
 
 
@@ -155,7 +299,7 @@ def main() -> int:
 
     jobs = load_jobs(args.input)
     scored = sorted((score_job(j, matchers) for j in jobs),
-                    key=lambda r: r["score"], reverse=True)
+                    key=lambda r: (r["fit_score"], r["score"]), reverse=True)
     if args.top:
         scored = scored[: args.top]
 
@@ -164,7 +308,13 @@ def main() -> int:
 
     with_jd = sum(1 for r in scored if r["has_jd"])
     print(f"score_match: scored {len(jobs)} job(s) ({with_jd} with full JD) → {len(scored)} written")
-    print(f"  score range: {scored[-1]['score']}–{scored[0]['score']}" if scored else "  (none)")
+    if scored:
+        ties = max(sum(1 for r in scored if r["fit_score"] == v) for v in {r["fit_score"] for r in scored})
+        print(f"  fit range: {scored[-1]['fit_score']}–{scored[0]['fit_score']}  "
+              f"(density {min(r['score'] for r in scored)}–{max(r['score'] for r in scored)}); "
+              f"largest tie: {ties}")
+    else:
+        print("  (none)")
     print(f"  → {args.output}")
     return 0
 

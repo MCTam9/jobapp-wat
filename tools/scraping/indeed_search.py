@@ -1,8 +1,27 @@
 """Indeed job search adapter → job stubs.
 
-Indeed gates results behind Cloudflare, so live runs MUST go through the AdsPower
-profile (residential proxy). The pure parser (`parse_search_results`) is
-offline-testable via --html-file. Output matches tools/_schemas/job.json.
+Indeed gates results behind Cloudflare. As of 2026-08-08 the RESIDENTIAL-PROXY path
+no longer gets through at all: search pages, and even uk.indeed.com itself, return a
+39k "Just a moment..." / "Blocked - Indeed.com" interstitial whose Turnstile widget
+never even renders an iframe, so there is nothing to solve or wait out.
+
+What DOES work, verified live: the `own` driver (real Chrome, the user's home IP, no
+proxy) run HEADFUL. Same request, 1.4 MB of real page with job cards. Measured
+matrix, all with patchright active:
+
+    proxy  + headless -> blocked        own + headless -> "Blocked - Indeed.com"
+    proxy  + headful  -> blocked        own + headful   -> CLEARED
+
+So this adapter forces own+headful for itself, the way the apply tools force their
+own driver, instead of leaving it to whoever remembers the env vars. Scraping's
+global JOBAPP_BROWSER_DRIVER stays untouched for the other boards. Override with
+JOBAPP_INDEED_DRIVER / JOBAPP_INDEED_HEADFUL=0 if Indeed's posture changes again.
+
+Cost of this path, worth knowing: it uses the home IP rather than the proxy, and a
+visible Chrome window opens for each fetch.
+
+The pure parser (`parse_search_results`) is offline-testable via --html-file.
+Output matches tools/_schemas/job.json.
 
 Usage:
     python tools/scraping/indeed_search.py --query "Data Scientist" \
@@ -13,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -21,7 +41,21 @@ from urllib.parse import urlencode
 from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _browser import open_browser, polite_delay, settle  # noqa: E402
+from _browser import goto_resilient, open_browser, polite_delay, settle  # noqa: E402
+
+
+def _force_indeed_driver() -> tuple[str, bool]:
+    """Pin THIS process to the only configuration Indeed currently serves.
+
+    Sets the env vars `_browser` reads, for this process only, so the global
+    scraping driver used by LinkedIn/Dezeen is unaffected. Returns
+    (driver, headful) for logging."""
+    driver = (os.environ.get("JOBAPP_INDEED_DRIVER") or "own").strip().lower()
+    headful = (os.environ.get("JOBAPP_INDEED_HEADFUL") or "1").strip() not in ("0", "false", "no")
+    os.environ["JOBAPP_BROWSER_DRIVER"] = driver
+    if headful:
+        os.environ["JOBAPP_HEADFUL"] = "1"
+    return driver, headful
 
 # uk.indeed.com for UK roles; change the host if the user's market differs.
 BASE = "https://uk.indeed.com/jobs"
@@ -90,12 +124,26 @@ def parse_search_results(html: str) -> list[dict]:
 
 
 def fetch_search_html(query: str, location: str, *, start: int = 0,
-                      max_age_days: int | None = None) -> str:
+                      max_age_days: int | None = None) -> tuple[str, bool]:
+    """Fetch one Indeed SERP. Returns (html, cleared).
+
+    `cleared` is False when a Cloudflare managed challenge never resolved.
+    Indeed began challenging SEARCH pages (not just per-listing detail pages)
+    by 2026-08-08: a bare `page.goto` returned a 39k "Just a moment..."
+    interstitial, every selector missed, and the run reported "parsed 0 unique
+    job(s)" — indistinguishable from a genuinely empty market. Twenty queries
+    in a row read as a dead board when the board was simply walled.
+
+    `goto_resilient` is what job_scrape_listing.py has used since 2026-07-03 to
+    survive exactly this; the search adapter was never updated to match. Use it
+    here, and hand the caller the truth about whether a real page loaded.
+    """
     url = build_search_url(query, location, start=start, max_age_days=max_age_days)
-    with open_browser() as page:
-        page.goto(url, wait_until="load", timeout=60_000)
+    with open_browser(headless=False) as page:
+        cleared = goto_resilient(page, url, wait_until="domcontentloaded",
+                                 timeout=60_000)
         settle(page)
-        return page.content()
+        return page.content(), cleared
 
 
 def main() -> int:
@@ -115,19 +163,30 @@ def main() -> int:
     if args.html_file:
         jobs = parse_search_results(args.html_file.read_text(encoding="utf-8"))
     elif args.query:
+        drv, hf = _force_indeed_driver()
+        print(f"  Indeed: driver={drv} headful={hf} (the only config Indeed serves; "
+              f"override with JOBAPP_INDEED_DRIVER / JOBAPP_INDEED_HEADFUL)", flush=True)
         # Indeed serves ~15 results/page via the `start` offset. Advance by the
         # actual batch size and page until a target count, instead of two
         # fixed 10-strided requests that overlapped and capped ~16.
         jobs_per_page, max_requests = 15, 40
         jobs, seen = [], set()
         target = max(1, args.pages) * jobs_per_page
-        start = 0
+        start, blocked = 0, False
         for _ in range(max_requests):
-            html = fetch_search_html(args.query, args.location, start=start,
-                                     max_age_days=args.max_age_days)
+            html, cleared = fetch_search_html(args.query, args.location, start=start,
+                                              max_age_days=args.max_age_days)
             if args.save_html and start == 0:
                 args.save_html.parent.mkdir(parents=True, exist_ok=True)
                 args.save_html.write_text(html, encoding="utf-8")
+            if not cleared:
+                # BLOCKED is not EMPTY. Say so, and exit non-zero below, so a
+                # walled board can never be mistaken for a board with no jobs.
+                blocked = True
+                print(f"  Indeed: BLOCKED by an anti-bot challenge at start={start} "
+                      f"(no results parsed). Retry with JOBAPP_HEADFUL=1, or wait out "
+                      f"the block. This is NOT 'no matching jobs'.", file=sys.stderr)
+                break
             batch = parse_search_results(html)
             if not batch:
                 break
@@ -152,13 +211,17 @@ def main() -> int:
         seen.add(j["link"])
         deduped.append(j)
 
-    print(f"  Indeed: parsed {len(deduped)} unique job(s)", flush=True)
+    blocked = locals().get("blocked", False)
+    status = " (BLOCKED — partial/empty)" if blocked else ""
+    print(f"  Indeed: parsed {len(deduped)} unique job(s){status}", flush=True)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps({"jobs": deduped}, indent=2), encoding="utf-8")
     else:
         print(json.dumps(deduped[:5], indent=2))
-    return 0
+    # Exit 1 on a block so a sweep loop cannot silently record a walled board as
+    # a board with nothing on it. A genuinely empty result still exits 0.
+    return 1 if blocked else 0
 
 
 if __name__ == "__main__":

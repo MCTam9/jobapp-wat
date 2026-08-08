@@ -74,6 +74,49 @@ standing between a stray `mv` and a stranded tracker pointer is this instruction
 disagrees with the row's Status) and `stray-package` (a package still at the old
 flat `output/sent/<Package>/` location).
 
+## Checking whether listings are still live
+
+```bash
+python tools/tracker/check_listings.py                        # New,Interested
+python tools/tracker/check_listings.py --row 44 --apply       # close the dead ones
+python tools/tracker/check_listings.py --status Applied --output .tmp/live.json
+```
+
+Fetches each row's Link through the shared browser and classifies it `live` /
+`closed` / `blocked` / `unknown`. Read-only by default; `--apply` sets
+Status=Closed, grey fill, and stamps Notes with the check date, for `closed`
+rows ONLY.
+
+**`blocked` and `unknown` are never written.** An anti-bot wall is not evidence a
+role is dead, and burying a live application under a proxy failure is the one
+mistake this sweep must not make. On the 2026-08-08 run, 5 of 20 came back
+`blocked` (all Indeed, Cloudflare) and were correctly left alone.
+
+Scope it deliberately:
+- **New / Interested** is the default and the normal case: a dead advert means drop it.
+- **Applied rows are NOT swept by default.** An advert coming down does not mean an
+  application in flight is dead, and `Closed` would overwrite the Applied history.
+  If a stale-application triage is wanted, that is a different question (`Ghosted`
+  by age-since-applied), not this one.
+- Rows with no link or no position are skipped: a prospect lead with notes "No
+  opening" is a research entry, not a posting. That skipped 45 rows on 2026-08-08.
+
+A status change moves the package, so run `sync_packages.py --apply` afterwards.
+
+## Watching a long-running tool
+
+```bash
+python tools/bg_status.py            # snapshot
+python tools/bg_status.py --watch    # refresh until Ctrl-C
+```
+
+Reads the OS process table and the `.tmp/*.log` files, so it works in any UI.
+Exists because Claude Code's **VS Code extension has no background-task panel**
+(verified 2026-08-08: that is Desktop-only, and `/tasks` is CLI-only), which left
+no supported way to tell a scrape that is progressing from one that has hung.
+Flags a log untouched for 3 minutes while its tool is still alive as `STALLED?` —
+the signature of a fetch stuck on a challenge page.
+
 ## Repairing it
 
 Fix values with `set_fields.py` (patches only the named cells):

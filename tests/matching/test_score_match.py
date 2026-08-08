@@ -8,7 +8,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "matching"))
-from score_match import build_matchers, score_job, _norm, _covers  # noqa: E402
+from score_match import (build_matchers, score_job, extract_level,  # noqa: E402
+                         _norm, _covers)
 
 PROFILE_KW = [
     "ai agents", "llm", "react", "next.js", "typescript", "full-stack",
@@ -58,7 +59,56 @@ def test_strong_jd_beats_control_and_scores_fairly():
     s_strong = score_job(strong, M)["score"]
     s_control = score_job(control, M)["score"]
     assert s_control == 0
-    assert s_strong >= 40  # a genuine multi-skill fit is a clear contender, not the teens
+    # Threshold lowered 40 -> 30 with the 2026-08-08 asymptotic curve, NOT because the
+    # bar moved but because this fixture is a ONE-LINE synthetic JD worth raw=5, while
+    # a real JD in the same batch scores raw 10-19. Under the old hard clip raw=5 hit
+    # 50; under the curve it is 37. The property being tested is unchanged: a genuine
+    # multi-skill fit is a clear contender, far above an unrelated role at 0.
+    assert s_strong >= 30
+    assert s_strong > s_control * 3 if s_control else s_strong > 0
+
+
+def test_full_jd_score_never_saturates():
+    """The defect the curve replaced: `min(1, raw/10)` clipped everything with 10+
+    weighted hits to exactly 100, so 26 of 137 real roles tied and the number could
+    not rank them. More evidence must ALWAYS score strictly higher."""
+    def s(desc):
+        return score_job({"position": "AI Engineer", "description": desc}, M)["score"]
+
+    good = ("python react typescript next.js llm rag ai agents api github postgresql "
+            "fastapi playwright pytest tailwind css vercel stripe")
+    better = good + " grasshopper rhino parametric revit bim excel power query sql"
+    assert s(good) < s(better) < 100, "score must keep discriminating and stay under 100"
+
+
+def test_level_extraction_ignores_non_experience_years():
+    """Monzo's "grown a lot in the last 10 years" and "16-17 year olds" were parsed as
+    a 10-year hiring bar, demoting three real roles by up to 41 points."""
+    company_copy = ("Our product offering has grown a lot in the last 10 years in the UK. "
+                    "We also offer accounts for 16-17 year olds.")
+    assert extract_level("Credit Analyst", company_copy)["min_years"] is None
+    real_bar = "You will have 4+ years of commercial experience building web apps."
+    assert extract_level("Engineer", real_bar)["min_years"] == 4
+
+
+def test_level_reads_seniority_declared_only_in_the_body():
+    """Aggregators rewrite titles: LinkedIn listed Geomiq's "Senior AI Automation
+    Engineer" as plain "AI Automation Engineer", so a title-only check under-read the
+    roles most worth filtering out."""
+    body = "About us. The Role We're looking for a Senior AI Automation Engineer to join."
+    assert extract_level("AI Automation Engineer", body)["senior_title"] is True
+    # ...but working ALONGSIDE senior people is not a seniority bar on the candidate.
+    junior = "You'll work alongside senior engineers as a junior developer."
+    lvl = extract_level("Junior Developer", junior)
+    assert lvl["senior_title"] is False and lvl["junior"] is True
+
+
+def test_salary_above_band_demotes_a_topically_perfect_role():
+    """Cuvva's "Full Stack Engineer" carries no seniority word and pays £72,000-82,500;
+    WeDo's AI Product Engineer pays £120k. Both matched the stack almost perfectly."""
+    desc = "Full stack role with react, typescript, python. Salary £72,000 - £82,500."
+    lvl = extract_level("Full Stack Engineer", desc)
+    assert lvl["max_salary"] == 82_500 and lvl["level_adjust"] < 0
 
 
 def test_gaps_use_boundary_matching():

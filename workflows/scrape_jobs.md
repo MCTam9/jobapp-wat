@@ -237,9 +237,54 @@ the OS/UA isn't pinned it can land on **mobile/iOS**, which serves a different D
 and breaks the desktop parsers. The tool now pins a macOS desktop UA +
 1440×900; if you ever see a mobile layout, re-run with `--update`.
 
-## Cloudflare on Indeed JD pages — root cause + fix (RESOLVED 2026-07-03)
-Indeed *search* scrapes fine, but per-listing **detail** pages throw a Cloudflare
-"Additional Verification Required" managed challenge. Root cause (proven by
+## Indeed now needs the OWN driver, headful (2026-08-08) — READ BEFORE SCRAPING IT
+
+Indeed escalated: the challenge that used to hit only *detail* pages now hits
+**search** pages, and even `uk.indeed.com` itself. The residential-proxy path is
+dead for this board — it returns a 39k `Just a moment...` / `Blocked - Indeed.com`
+interstitial whose Turnstile widget never even renders an iframe, so there is
+nothing to click or wait out. Measured matrix, patchright active throughout:
+
+| | headless | headful |
+|---|---|---|
+| **proxy** | blocked | blocked |
+| **own** (home IP, real Chrome) | `Blocked - Indeed.com` | **CLEARED, 1.4 MB, job cards** |
+
+`indeed_search.py` now **pins itself** to `own` + headful (like the apply tools
+pin theirs), leaving the global `JOBAPP_BROWSER_DRIVER` untouched for LinkedIn and
+Dezeen. Nothing to remember; just run it. Override with `JOBAPP_INDEED_DRIVER` /
+`JOBAPP_INDEED_HEADFUL=0` when Indeed's posture changes again.
+
+**Two costs, and tell the user before a big sweep:** it uses the HOME IP, not the
+proxy, and a visible Chrome window opens for every fetch.
+
+### The silent zero that hid it (the real lesson)
+All 20 queries in the 2026-08-08 sweep printed `parsed 0 unique job(s)` — identical
+to "no jobs match". It read as a dead market for a whole run. Root cause:
+`indeed_search.py` used a bare `page.goto()` while `job_scrape_listing.py` had used
+`goto_resilient()` since 2026-07-03; the search adapter was never updated when the
+detail-page fix landed. It now uses `goto_resilient`, prints
+`BLOCKED ... This is NOT 'no matching jobs'`, and **exits 1**, so a sweep loop can
+never record a walled board as an empty one.
+
+**Generalise this:** when one adapter gets a resilience fix, check the others for
+the same bare call. And a scraper that cannot distinguish *blocked* from *empty* is
+worse than one that crashes.
+
+### patchright was installed but misconfigured (fixed same day)
+`JOBAPP_UNDETECTED=1` was set and `patchright` present, yet `_open_proxy` ran it in
+three configurations patchright explicitly warns against: bundled Chromium instead
+of real Chrome, an ephemeral context, and a spoofed UA/viewport/device-scale from
+`_context_kwargs()`. The patched CDP layer was doing its job while the context
+around it advertised automation. Undetected mode now uses real Chrome + a dedicated
+persistent profile (`.tmp/pw_profile_undetected`, kept separate so it never inherits
+the flagged history of the stock profile) with no fingerprint spoof. This did NOT
+fix Indeed, but it is correct — regression-tested on LinkedIn (30 jobs) since it
+touches every board.
+
+## Cloudflare on Indeed JD pages — root cause + fix (2026-07-03; superseded above)
+At the time, Indeed *search* scraped fine and only per-listing **detail** pages threw
+the "Additional Verification Required" managed challenge. Root cause (proven by
 A/B/C testing, not guessed):
 - **It's CDP automation detection, not headless-ness.** Headful (`JOBAPP_HEADFUL=1`)
   did NOT clear it — vanilla Playwright leaks the `Runtime.enable` CDP call that

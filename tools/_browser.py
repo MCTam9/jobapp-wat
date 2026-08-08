@@ -75,6 +75,10 @@ _DEFAULT_ADSPOWER_API = "http://local.adspower.net:50325"
 # browser. This is the single biggest anti-Cloudflare + bandwidth win.
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _DEFAULT_PROFILE_DIR = _REPO_ROOT / ".tmp" / "pw_profile"
+# Separate profile for the patchright/undetected path, so a cf_clearance banked by
+# a browser that can actually clear a challenge is never mixed with the flagged
+# fingerprint history of the stock-playwright profile above.
+_UNDETECTED_PROFILE_DIR = _REPO_ROOT / ".tmp" / "pw_profile_undetected"
 # Persistent profile the APPLY flow reuses (portal login + multi-step form state).
 # Created by tools/scraping/login_session.py; same default so "log in once, then
 # apply" just works.
@@ -265,13 +269,33 @@ def _open_proxy(headless: bool) -> Iterator[Page]:
     # this at a dir only to reuse a cf_clearance you solved manually on this IP.
     profile_dir = (os.environ.get("JOBAPP_BROWSER_PROFILE_DIR") or "").strip()
 
+    # UNDETECTED MODE = patchright's documented configuration, which is the exact
+    # OPPOSITE of the stock-playwright hardening above (2026-08-08).
+    #
+    # Having patchright installed is not the same as being undetected. Indeed's
+    # SEARCH pages started serving a managed challenge that never cleared, and the
+    # cause was that we ran patchright in three configurations it explicitly warns
+    # against: bundled Chromium instead of real Chrome, an ephemeral context, and a
+    # spoofed UA/viewport/device-scale from _context_kwargs(). Each is independently
+    # fingerprintable, so the patched CDP layer was doing its job while the context
+    # around it advertised automation.
+    #
+    # The 2026-07-03 "persistence makes it WORSE" lesson still holds for STOCK
+    # playwright, which cannot solve a challenge and so only banks a flagged
+    # fingerprint. Patchright can clear one, so persistence is what lets it bank
+    # cf_clearance and stop being re-challenged. The dir is deliberately SEPARATE
+    # from _DEFAULT_PROFILE_DIR so it never inherits that flagged history.
+    if undetected and not profile_dir:
+        profile_dir = str(_UNDETECTED_PROFILE_DIR)
+
     with pw_factory() as pw:
         browser = None
         if profile_dir:
             Path(profile_dir).mkdir(parents=True, exist_ok=True)
-            context = pw.chromium.launch_persistent_context(
-                profile_dir, headless=launch_headless, proxy=proxy, args=args,
-                **_context_kwargs(),
+            context = _launch_persistent(
+                pw, profile_dir, headless=launch_headless, proxy=proxy, args=args,
+                use_chrome=undetected,
+                kwargs=_own_context_kwargs() if undetected else _context_kwargs(),
             )
         else:
             browser = pw.chromium.launch(headless=launch_headless, proxy=proxy, args=args)
@@ -723,6 +747,39 @@ def is_challenged(page: Page) -> bool:
     return any(m in body for m in _CHALLENGE_MARKERS)
 
 
+def _try_turnstile_click(page: Page) -> bool:
+    """Click the Turnstile checkbox on an INTERACTIVE Cloudflare challenge.
+
+    Added 2026-08-08 for Indeed, which escalated from a non-interactive managed
+    challenge (patchright alone clears those) to one whose page carries a
+    `turnstile` widget and "Additional Verification Required". That variant never
+    self-resolves: the JS probe passes, "Verification successful" appears and a
+    cf_clearance is even issued, but the page sits on the interstitial until the
+    checkbox is actually clicked, so polling for the markers to clear waits forever.
+
+    The widget lives in a cross-origin iframe, so its checkbox cannot be reached by
+    selector. We click by GEOMETRY: the checkbox sits at a small, stable offset
+    inside the iframe's bounding box. Best-effort and never raises; a board with no
+    Turnstile simply has no matching frame.
+    """
+    try:
+        for fl in page.query_selector_all("iframe"):
+            src = (fl.get_attribute("src") or "").lower()
+            title = (fl.get_attribute("title") or "").lower()
+            if "challenges.cloudflare.com" not in src and "turnstile" not in title:
+                continue
+            box = fl.bounding_box()
+            if not box or box["width"] < 20:
+                continue
+            # The checkbox is inset from the widget's left edge, vertically centred.
+            page.mouse.click(box["x"] + 28, box["y"] + box["height"] / 2)
+            page.wait_for_timeout(2_500)
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def goto_resilient(page: Page, url: str, *, wait_until: str = "domcontentloaded",
                    timeout: int = 60_000, cf_wait_s: float = 40.0) -> bool:
     """Navigate to `url` and, if a Cloudflare managed challenge is shown, give its
@@ -740,6 +797,7 @@ def goto_resilient(page: Page, url: str, *, wait_until: str = "domcontentloaded"
         return True
     deadline = time.time() + cf_wait_s
     reloaded = False
+    clicked = False
     while time.time() < deadline:
         page.wait_for_timeout(1_500)
         try:
@@ -748,6 +806,13 @@ def goto_resilient(page: Page, url: str, *, wait_until: str = "domcontentloaded"
             pass
         if not is_challenged(page):
             return True
+        # An INTERACTIVE challenge never self-resolves; click its checkbox once,
+        # early, so the rest of the budget is spent waiting for the redirect
+        # rather than waiting for something that will never happen on its own.
+        if not clicked:
+            clicked = _try_turnstile_click(page)
+            if clicked and not is_challenged(page):
+                return True
         # Past the half-way mark, cf_clearance is usually set — one reload then
         # serves the real page instead of the (cached) interstitial DOM.
         if not reloaded and time.time() > deadline - cf_wait_s / 2:

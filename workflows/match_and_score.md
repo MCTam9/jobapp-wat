@@ -54,10 +54,54 @@ pattern: treating the number as the decision.
    Hand strong fits to `tailor_application`; record with `track_application`.
 
 ## Scoring formula (score_match.py — deterministic, transparent)
-`raw = 2·(profile keywords in title) + 1·(profile keywords in description-only)`;
-`score = round(100 · min(1, raw/TARGET))`, TARGET=6 title-only, **10 with JD**.
-Title-weighted because the title is the strongest role signal. `gaps` = salient
-JD terms not evidenced by the profile — surfaced, never fabricated away.
+`raw = 2·(profile keywords in title) + 1·(profile keywords in description-only)`.
+Title-weighted because the title is the strongest role signal.
+
+- **Full JD:** `score = round(100 · (1 − e^(−raw/11)))` — asymptotic, so it
+  approaches 100 but never reaches it.
+- **Title-only pre-rank:** still the coarse clip, `min(1, raw/6)`. A title carries
+  too few keywords for a curve to mean anything. **Never compare a title-only score
+  with a full-JD one.**
+
+`gaps` = salient JD terms not evidenced by the profile — surfaced, never
+fabricated away.
+
+### The curve replaced a hard clip (2026-08-08) — third calibration, read all three
+`min(1, raw/TARGET)` was the defect, not TARGET's value. Measured over 137 real JDs
+from one day's scrape: **TARGET=10 clipped 24% of roles to exactly 100**. A "jobs
+similar to X" batch is homogeneous by construction, so 26 roles tied at the ceiling
+and the number ranked nothing. Raising TARGET only buys back the July failure below.
+The curve cannot saturate, so more evidence always scores strictly higher. K=11
+keeps raw 10 ≈ 60, the July anchor. Largest tie: 26 → 14, and the survivors are at
+the BOTTOM, where ties are harmless. Re-measure K if the profile keyword list grows
+a lot.
+
+### `fit_score` — density is blind to LEVEL, which is what actually filters him
+Keyword density measures TOPIC overlap. On 2026-08-08 a £120–150k "AI Product
+Engineer" matched the stack almost perfectly and was unreachable; ~40% of the
+top-scoring band demanded 4+ years. `score_job` now also emits `min_years`,
+`senior_title`, `senior_body`, `junior`, `max_salary` and `level_adjust`, and
+`fit_score = score + level_adjust` (clamped 0–100). **Rank on `fit_score`; read
+`score` to see the topical match underneath it.** Adjustments:
+
+| Signal | Adjustment | Why |
+|---|---|---|
+| years demanded above 2 | −8/yr, cap −24 | 2 is the bar he clears (Torq, Aug 2024–) |
+| senior/staff/principal/lead in title **or self-declared in body** | −15 | aggregators rewrite titles: LinkedIn listed Geomiq's "**Senior** AI Automation Engineer" as plain "AI Automation Engineer" |
+| senior only loosely in body | −5 | weak; "work alongside senior engineers" is excluded outright |
+| junior/graduate/Part II/entry | +10 | the employer expects to hire at his level |
+| max salary ≥ £70k / ≥ £90k | −12 / −20 | Cuvva's "Full Stack Engineer" names no seniority and pays £72–82.5k |
+
+This is deterministic PARSING, not judgment — which to apply for stays the agent's
+call, and every component is emitted separately so a number traces to its cause.
+
+**Never parse a bare `\d+ years` as a hiring bar.** Monzo's "grown a lot in the last
+10 years" and "accounts for 16-17 year olds" were read as a 10-year requirement and
+demoted three real roles by up to 41 points. A year figure now needs an experience
+cue within the same clause. That corrected 15 of 137 roles.
+
+**Old scores are not comparable to new ones.** A tracker `match_score` written
+before 2026-08-08 used the clip; re-score with the fetched JD before trusting it.
 
 **Matching (fixed 2026-07-29):** keywords match on WORD BOUNDARIES over a
 normalised string, so short tokens (`ai`, `sql`, `css`) no longer false-match
