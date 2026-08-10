@@ -117,3 +117,13 @@ def test_gaps_use_boundary_matching():
     out = score_job(job, M)
     assert "python" not in out["gaps"]          # evidenced -> not a gap
     assert "kubernetes" in out["gaps"]           # genuinely missing -> a gap
+
+
+def test_mentoring_juniors_is_not_a_junior_role():
+    """"Mentor junior engineers" describes the team, not the candidate: &Dine and
+    Tecknuovo both took the +10 junior credit from that phrase (2026-08-10) and two
+    mid-level roles ranked as junior."""
+    mid = "You will lead development across product areas and mentor junior engineers."
+    assert extract_level("Full Stack Engineer", mid)["junior"] is False
+    real = "We're looking for a junior engineer early in their career."
+    assert extract_level("Junior Full Stack Engineer", real)["junior"] is True

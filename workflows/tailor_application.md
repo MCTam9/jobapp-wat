@@ -178,12 +178,15 @@ have to be deleted, and the linter is the last gate before a PDF exists (step 3)
   Experience bullets are PLAIN (`- Lead-in: text`, no bold); only Skills bullets
   use `**bold:**` lead-ins. Merge Languages into the last Skills line. Aim one page.
   EDUCATION entries follow `**{institution}** / {qualification} / {year}`, each a
-  standalone line. A Levels is its OWN entry (`**A Levels** / A*A*A*A`) at the
-  bottom of Education — NEVER appended to the degree line above it. (Root cause of
-  the 2026-06 mis-placement: the profile stored A Levels with an empty
-  `institution`, so it didn't fit the entry pattern and got tacked onto the RCA
-  line; profile now carries `institution: "A Levels"` and both master CVs show the
-  canonical line.)
+  standalone line. A Levels is its OWN entry at the bottom of Education — NEVER
+  appended to the degree line above it — and its canonical form is
+  `**Clifton College** / A Levels A*A*A*A`, exactly as the master CVs and the
+  profile (`institution: "Clifton College"`) carry it. (History: the 2026-06
+  mis-placement happened because the profile once stored A Levels with an empty
+  `institution`; a stale version of THIS paragraph then said the entry was
+  `**A Levels** / A*A*A*A`, which dropped the school name from ten submitted CVs
+  across the 2026-08-08/10 batches before Vincent caught it. The profile is the
+  source of truth for the institution; this doc only fixes the LAYOUT.)
 - **Letter** (`render_letter_pdf.py`): contact appears ONCE, in a TOP letterhead
   (`# NAME` / `London, UK / email / phone` / `---`), exactly as `CoverLetter_Master.md`
   ships it. Then: recipient block (company + city on separate lines) / `Dear ...,` /

@@ -296,6 +296,28 @@ def jd_body(text: str) -> str:
     return text
 
 
+# The A Levels education line has ONE canonical form, carried by the profile
+# (`institution: "Clifton College"`) and both master CVs. A stale instruction in
+# tailor_application.md ("**A Levels** / A*A*A*A") dropped the school name from 66
+# SUBMITTED CVs across June-August 2026 before Vincent caught it on review; the
+# workflow text is fixed, but a workflow note is exactly the kind of fix that
+# failed the first time. Enforced here instead, as a HARD failure.
+A_LEVELS_CANON = "**Clifton College** / A Levels A*A*A*A"
+
+
+def check_a_levels_line(docs: dict[str, str]) -> list[str]:
+    issues = []
+    for name, text in docs.items():
+        if doc_class(name) != "cv":
+            continue
+        if "A Levels" in text and A_LEVELS_CANON not in text:
+            issues.append(
+                f"FORMAT: A Levels line in {name} is not the canonical "
+                f"'{A_LEVELS_CANON}' (the school name is part of the entry; "
+                f"see the profile's education institution).")
+    return issues
+
+
 def check_jd_match(docs: dict[str, str], jd_text: str) -> tuple[list[str], list[str]]:
     """Report which JD requirement lines the package evidences. Heuristic and advisory:
     it surfaces what to look at, it does not decide."""
@@ -420,6 +442,8 @@ def main() -> int:
             if em:
                 issues.append(f"AI-NESS: {em} em-dash(es) in {name}.")
 
+    issues += check_a_levels_line(docs)
+
     for i in issues:
         print(f"  ! {i}")
     for a in advisories:
@@ -464,7 +488,7 @@ def main() -> int:
         print(f"\n  JD match: SKIPPED (no --jd and no {JD_FILENAME})")
 
     hard = [i for i in issues
-            if i.startswith(("TRUTH", "CONFIDENCE", "JD:")) or "em-dash" in i]
+            if i.startswith(("TRUTH", "CONFIDENCE", "JD:", "FORMAT")) or "em-dash" in i]
     print()
     if hard:
         print(f"  FAIL: {len(hard)} hard issue(s). Fix before rendering.")

@@ -125,6 +125,29 @@ def _company_match(scraped: str, index: dict[str, list[dict]]) -> list[dict]:
     return hits
 
 
+def _client_in_title(title: str, by_company: dict[str, list[dict]]) -> list[dict]:
+    """Tracker rows whose COMPANY name appears inside the scraped TITLE.
+
+    Recruiter postings hide the end client in the company field and name it only
+    in the title: Jack & Jill posted "Applied AI Engineer at Seamflow" with
+    company="Jack & Jill", so company matching saw a recruiter it had never heard
+    of and bucketed as NEW the exact role Seamflow had ALREADY REJECTED (row 27,
+    31/07). Vincent caught it by memory (2026-08-10), which is the failure mode
+    the standing cross-reference rule exists to prevent.
+
+    Conservative on purpose: whole-name boundary match, and only for tracker
+    names of 4+ characters — short names ("Ki", "&Dine", "Emma") appear inside
+    ordinary title words, and one false client match would bury a live role."""
+    tl = " " + re.sub(r"[^a-z0-9&+]+", " ", (title or "").lower()) + " "
+    hits = []
+    for key, rows in by_company.items():
+        if len(key) < 4:
+            continue
+        if f" {key} " in tl:
+            hits.extend(rows)
+    return hits
+
+
 def cross_reference(jobs: list[dict], tracker_rows: list[dict]) -> dict:
     by_link = {(r.get("link") or "").strip(): r for r in tracker_rows if r.get("link")}
     by_company: dict[str, list[dict]] = {}
@@ -142,6 +165,8 @@ def cross_reference(jobs: list[dict], tracker_rows: list[dict]) -> dict:
             by_link_hit = True
         if not matches:
             matches = _company_match(j.get("company", ""), by_company)
+        if not matches:
+            matches = _client_in_title(j.get("position", ""), by_company)
 
         if not matches:
             buckets["new"].append(j)

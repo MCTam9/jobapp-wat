@@ -164,6 +164,16 @@ def _max_salary(text: str) -> int | None:
 _JUNIOR_RE = re.compile(
     r"\b(junior|graduate|entry[- ]level|trainee|apprentice|intern(?:ship)?|"
     r"part\s*(?:2|ii)|architectural assistant|early[- ]career|no experience required)\b", re.I)
+# ...but "mentor junior engineers" describes the TEAM the candidate would lead, not
+# the candidate. Both &Dine and Tecknuovo got the +10 junior credit from exactly
+# that phrase on 2026-08-10, ranking two mid-level roles as junior — the mirror
+# image of the "work alongside senior engineers" false positive above. Strip these
+# uses before testing for junior framing.
+_JUNIOR_EXCLUDE = re.compile(
+    r"\b(?:mentor(?:ing)?|support(?:ing)?|coach(?:ing)?|guide?(?:ing)?|grow(?:ing)?|"
+    r"develop(?:ing)?|manag(?:e|ing)|lead(?:ing)?|review(?:ing)?|help(?:ing)?|"
+    r"train(?:ing)?|onboard(?:ing)?)\s+(?:\w+\s+){0,3}?(junior|graduate|"
+    r"less experienced|early[- ]career)\b", re.I)
 
 
 def extract_level(title: str, desc: str) -> dict:
@@ -177,7 +187,8 @@ def extract_level(title: str, desc: str) -> dict:
     # A body self-declaration counts as a title: same confidence, different place.
     senior_title = bool(_SENIOR_TITLE_RE.search(t)) or bool(_SENIOR_DECL_RE.search(body))
     senior_body = bool(_SENIOR_BODY_RE.search(body))
-    junior = bool(_JUNIOR_RE.search(t)) or bool(_JUNIOR_RE.search(d))
+    d_junior = _JUNIOR_EXCLUDE.sub(" ", d)   # drop "mentor junior…" uses
+    junior = bool(_JUNIOR_RE.search(t)) or bool(_JUNIOR_RE.search(d_junior))
     max_salary = _max_salary(d)
 
     adj = 0

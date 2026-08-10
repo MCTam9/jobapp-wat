@@ -102,7 +102,12 @@ def recent_logs(limit: int = 8, max_age_h: float = 12.0) -> list[dict]:
             if m:
                 done, total = int(m.group(1)), int(m.group(2))
                 break
-        finished = bool(_DONE_RE.search(tail)) or (total is not None and done == total)
+        # Only an EXPLICIT completion marker means done. A full progress bar does
+        # not: job_scrape_listing prints [63/63] at the end of pass 1 and then runs
+        # a whole second pass retrying challenged listings, so "63/63" was reported
+        # as finished while ~an hour of work remained. Reaching the last item is not
+        # the same as having no work left.
+        finished = bool(_DONE_RE.search(tail))
         logs.append({"path": p, "age": age, "tail": tail, "finished": finished,
                      "done": done, "total": total, "size": st.st_size})
     logs.sort(key=lambda d: d["age"])

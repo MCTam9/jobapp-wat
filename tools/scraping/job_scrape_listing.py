@@ -246,8 +246,24 @@ def fetch_batch(jobs: list[dict]) -> list[dict]:
     is logged and skipped, never aborts the batch."""
     out: list[dict] = []
     blocked: list[int] = []            # indices in `out` to retry fresh
+    # A WALLED BOARD IS NOT A SLOW ONE. On 2026-08-09 an Indeed batch of 63 was
+    # challenged on 62, then retried all 62 in fresh contexts and recovered ONE —
+    # 126 fetches and about an hour to learn what the first eight already showed.
+    # Indeed's SEARCH pages clear on the own driver but its DETAIL pages are hard
+    # rate-limited after roughly one request. So: give up early and say why.
+    give_up_after = max(6, len(jobs) // 8)
+    consecutive = 0
+    aborted = False
     with open_browser() as page:
         for i, job in enumerate(jobs, 1):
+            if consecutive >= give_up_after and not any(j.get("description") for j in out):
+                aborted = True
+                print(f"  ABORTING pass 1: {consecutive} consecutive challenges and not one "
+                      f"JD recovered. This board is walled right now, not slow — "
+                      f"{len(jobs) - i + 1} listing(s) skipped. Fetch a couple by hand with "
+                      f"--url, or come back later.", flush=True)
+                out.extend(dict(j) for j in jobs[i - 1:])
+                break
             url = job.get("link", "")
             label = f"[{i}/{len(jobs)}] {job.get('position','?')[:38]} @ {job.get('company','?')[:18]}"
             if not url:
@@ -259,6 +275,7 @@ def fetch_batch(jobs: list[dict]) -> list[dict]:
                 if cleared:
                     merged = _merge_jd(job, html)
                     out.append(merged)
+                    consecutive = 0
                     print(f"  {label} — {len(merged['description'])} chars", flush=True)
                 else:
                     m = dict(job)
@@ -266,6 +283,7 @@ def fetch_batch(jobs: list[dict]) -> list[dict]:
                     m["_jd_blocked"] = True
                     out.append(m)
                     blocked.append(len(out) - 1)
+                    consecutive += 1
                     print(f"  {label} — challenged (queued for fresh retry)", flush=True)
             except Exception as e:
                 print(f"  {label} — FETCH FAILED: {e}", flush=True)
@@ -274,7 +292,11 @@ def fetch_batch(jobs: list[dict]) -> list[dict]:
                 polite_delay()
 
     # Pass 2: fresh isolated context per challenged listing (outer session closed).
-    if blocked:
+    if blocked and aborted:
+        print(f"  skipping the fresh-context retry of {len(blocked)} listing(s): pass 1 "
+              f"proved the board is walled, so retrying is just the same hour again.",
+              flush=True)
+    elif blocked:
         print(f"  retrying {len(blocked)} challenged listing(s) in fresh contexts…", flush=True)
         for idx in blocked:
             job = out[idx]

@@ -338,3 +338,21 @@ def test_the_jd_filename_agrees_across_the_two_tools():
     import save_jd
 
     assert save_jd.JD_FILENAME == L.JD_FILENAME
+
+
+# --------------------------------------------------------------------------- #
+# FORMAT — the A Levels line must carry the school name
+# --------------------------------------------------------------------------- #
+def test_a_levels_line_must_carry_clifton_college():
+    """A stale workflow instruction ('**A Levels** / A*A*A*A') dropped the school
+    name from 66 submitted CVs across June-August 2026. The canonical entry is
+    '**Clifton College** / A Levels A*A*A*A'; any other A Levels form hard-fails."""
+    bad = {"CV.md": "## EDUCATION\n\n**A Levels** / A*A*A*A\n"}
+    issues = L.check_a_levels_line(bad)
+    assert issues and issues[0].startswith("FORMAT")
+    good = {"CV.md": "## EDUCATION\n\n**Clifton College** / A Levels A*A*A*A\n"}
+    assert L.check_a_levels_line(good) == []
+    # A CV with no A Levels line at all is not the linter's business here.
+    assert L.check_a_levels_line({"CV.md": "## EDUCATION\n\n**RCA** / MA\n"}) == []
+    # Only CVs are gated: a letter mentioning A Levels in prose is fine.
+    assert L.check_a_levels_line({"CoverLetter.md": "my A Levels were..."}) == []
