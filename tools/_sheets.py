@@ -30,7 +30,7 @@ load_env()
 
 _SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_TAB = os.environ.get("JOB_TRACKER_TAB", "Tracker v2")
+DEFAULT_TAB = os.environ.get("JOB_TRACKER_TAB", "Tracker")
 
 
 def resolve_sheet_id(arg: str | None = None) -> str:
@@ -75,6 +75,7 @@ COLUMNS: list[tuple[str, str]] = [
     ("Cover Letter", "cover_letter"),
     ("Link", "link"),
     ("Notes", "notes"),
+    ("Furthest Stage", "furthest_stage"),
 ]
 LINK_COL_INDEX = next(i for i, (_, k) in enumerate(COLUMNS) if k == "link")  # 16 (col Q)
 
@@ -135,6 +136,47 @@ CANONICAL_STATUSES = ["New", "Interested", "Applied", "Interview", "Offer",
 # being placed (asserted in tests/meta/test_tool_conventions.py).
 PENDING_STATUSES = {"New", "Interested"}
 SENT_STATUSES = set(CANONICAL_STATUSES) - PENDING_STATUSES
+
+
+# ---------------------------------------------------------------- stage reached
+# Status says where a row is NOW; it does NOT say how far it got. A role that
+# interviewed and was then rejected reads as "Rejected", so counting Status
+# scored the interview rate at 2/180 when ten roles had actually reached
+# interview. `furthest_stage` is the HIGH-WATER MARK: the furthest point the
+# application ever got, which is the only honest denominator for "what got me
+# through".
+#
+# Only the PROGRESS statuses carry a rank. Rejected/Ghosted/Withdrawn/Closed are
+# outcomes, not stages: they say the process ended, never how far it went.
+STAGE_RANK: dict[str, int] = {"New": 0, "Interested": 1, "Applied": 2,
+                              "Interview": 3, "Offer": 4}
+STAGE_BY_RANK = {v: k for k, v in STAGE_RANK.items()}
+
+# What an outcome status proves on its own. You cannot be rejected or ghosted by
+# an employer you never applied to, so both imply Applied. Withdrawn and Closed
+# imply nothing: the user pulled out, or the listing died, possibly before applying.
+IMPLIED_MIN_STAGE: dict[str, str] = {"Rejected": "Applied", "Ghosted": "Applied"}
+
+
+def advance_stage(furthest: Any, status: Any) -> str:
+    """The high-water mark after observing `status`. Monotonic: never regresses.
+
+    Pure. Unknown/blank inputs contribute nothing, so calling this on a row with
+    no recorded stage and a terminal status still yields the implied minimum.
+    """
+    best = str(furthest or "").strip()
+    best_rank = STAGE_RANK.get(best, -1)
+    s = str(status or "").strip()
+    for candidate in (s, IMPLIED_MIN_STAGE.get(s, "")):
+        rank = STAGE_RANK.get(candidate, -1)
+        if rank > best_rank:
+            best, best_rank = candidate, rank
+    return best
+
+
+def reached(furthest: Any, stage: str) -> bool:
+    """Did this row get at least as far as `stage`? Pure."""
+    return STAGE_RANK.get(str(furthest or "").strip(), -1) >= STAGE_RANK[stage]
 
 
 def state_for_status(status: Any) -> str:
@@ -225,19 +267,48 @@ def position_matches(query: str | None, value: Any) -> bool:
 
 
 def find_row(rows: list[dict], *, link: str | None = None, row: int | None = None,
-             company: str | None = None, position: str | None = None) -> dict:
+             company: str | None = None, position: str | None = None,
+             expect_company: str | None = None) -> dict:
     """The one row matcher, shared by set_fields / sheets_set_status / delete_row.
 
     They each had their own, with different semantics: one-directional title
     containment in two of them and bidirectional in the third, so the same
     --company/--position pair could resolve to DIFFERENT rows in different tools,
     the delete tool included. Pure: takes read_existing_rows() output.
+
+    A ROW NUMBER IS NOT A STABLE KEY. sheets_upsert_job inserts new jobs at row 2
+    to keep the tracker newest-first, so every row number below the insert shifts
+    down. Read `query.py` output, upsert two scraped jobs, then patch "row 92" and
+    you are writing to whatever used to be row 90 -- silently, because the write
+    succeeds. That is not hypothetical: on 14/08/2026 an Atelier DB note was
+    written onto the Amazon row this exact way, destroying its notes.
+
+    So --row must be accompanied by expect_company, naming the row's Company as
+    the sheet currently reads it. Same gate as delete_row's --confirm: the value
+    is data, not a boolean, because naming the target requires having looked at it
+    after the shift. --link and --company are content keys and need no guard.
     """
     if row:
         hits = [r for r in rows if r["_row"] == row]
         if not hits:
             die(f"row {row} is not in the tab", EXIT_REFUSED)
-        return hits[0]
+        target = hits[0]
+        actual = (target.get("company") or "").strip()
+        label = f"row {row} is {actual!r} | {target.get('position')!r}"
+        if not (expect_company or "").strip():
+            die(f"--row needs --expect-company. Right now {label}.",
+                EXIT_REFUSED,
+                fix=f"prefer the stable key (--link, or --company/--position); a row "
+                    f"number goes stale the moment anything is inserted above it. "
+                    f"If you really mean this row: --expect-company {actual!r}")
+        if not company_matches(expect_company, actual):
+            die(f"row {row} is NOT {expect_company!r} -- {label}.\n"
+                f"  The tracker has almost certainly shifted under a row number you "
+                f"read earlier (new jobs insert at the top).",
+                EXIT_REFUSED,
+                fix="re-read the row with query.py, then match by --company/--link "
+                    "instead of --row")
+        return target
     if link:
         lk = link.strip()
         hits = [r for r in rows if (r.get("link") or "").strip() == lk]
@@ -353,13 +424,36 @@ def _col_letter(idx: int) -> str:
     return s
 
 
+def read_values(service, sheet_id: str, tab: str, a1: str) -> list[list]:
+    """`values.get` on `<tab>!<a1>`, with a legible error when the tab is gone.
+
+    Renaming the tracker tab in the Sheets UI used to surface as a raw
+    googleapiclient `HttpError 400 ... Unable to parse range`, which reads like
+    an auth or API fault rather than "the tab you configured no longer exists".
+    Every tracker read goes through here, so a rename names itself and prints
+    the tabs that DO exist alongside the setting to change.
+    """
+    from googleapiclient.errors import HttpError  # lazy, see module docstring
+    try:
+        resp = (service.spreadsheets().values()
+                .get(spreadsheetId=sheet_id, range=f"{tab}!{a1}").execute())
+    except HttpError as exc:
+        if exc.resp.status != 400 or b"Unable to parse range" not in exc.content:
+            raise
+        meta = service.spreadsheets().get(spreadsheetId=sheet_id).execute()
+        titles = [s["properties"]["title"] for s in meta.get("sheets", [])]
+        die(f"tab {tab!r} is not in spreadsheet {sheet_id}. Tabs present: "
+            f"{', '.join(repr(t) for t in titles)}.", EXIT_ENV,
+            fix="set JOB_TRACKER_TAB in .env to the tab's current name (or pass "
+                "--tab), or rename the tab back in Sheets")
+    return resp.get("values", [])
+
+
 def read_existing_links(service, sheet_id: str, tab: str = DEFAULT_TAB) -> dict[str, int]:
     """Map link -> 1-based row number for rows already in the sheet. Reads only
     the link column. Row 1 is the header; data starts at row 2."""
     col = _col_letter(LINK_COL_INDEX)
-    resp = (service.spreadsheets().values()
-            .get(spreadsheetId=sheet_id, range=f"{tab}!{col}2:{col}").execute())
-    rows = resp.get("values", [])
+    rows = read_values(service, sheet_id, tab, f"{col}2:{col}")
     out: dict[str, int] = {}
     for i, row in enumerate(rows, start=2):
         cell = row[0].strip() if row and row[0] else ""
@@ -375,9 +469,7 @@ def read_existing_rows(service, sheet_id: str, tab: str = DEFAULT_TAB) -> list[d
     COMPANY, not just by link (a firm applied to via LinkedIn won't share a link
     with the same firm found on Dezeen)."""
     last_col = _col_letter(len(COLUMNS) - 1)
-    resp = (service.spreadsheets().values()
-            .get(spreadsheetId=sheet_id, range=f"{tab}!A2:{last_col}").execute())
-    rows = resp.get("values", [])
+    rows = read_values(service, sheet_id, tab, f"A2:{last_col}")
     keys = [k for _, k in COLUMNS]
     out: list[dict] = []
     for i, row in enumerate(rows, start=2):

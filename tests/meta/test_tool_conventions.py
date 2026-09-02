@@ -127,6 +127,62 @@ def test_row_selecting_tools_offer_the_same_selectors():
     assert not missing, "\n  " + "\n  ".join(missing)
 
 
+# Gmail send endpoints, and the stdlib route an inline workaround would reach for.
+# `drafts().send` is listed separately from `messages().send` because it is the
+# easy one to add by accident: it sits one method away from the draft creation
+# this repo DOES do, reads as a natural completion of it, and would turn the
+# outreach tools from "prepares mail" into "sends mail on his behalf".
+_SEND_CALLS = re.compile(
+    r"messages\(\)\s*\.\s*send|drafts\(\)\s*\.\s*send|\.send\(\s*userId"
+    r"|import\s+smtplib|smtplib\.|SMTP_SSL\(|\.sendmail\(")
+
+
+def test_no_tool_ever_sends_email():
+    """README invariant #1, machine-checked for the mail half.
+
+    "The agent drafts, the human sends" is the same promise as "the agent fills
+    the form, the human submits", and prose is what it was before Phase 6 made it
+    a tool boundary. The scope the token carries (gmail.compose) permits sending,
+    because Google publishes no drafts-only scope, so the ONLY thing standing
+    between this repo and an agent that mails strangers on Vincent's behalf is
+    that no code does it. That is worth an assertion rather than a convention.
+    """
+    offenders = []
+    for p in tool_scripts() + sorted(TOOLS.glob("_*.py")):
+        for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            if line.lstrip().startswith("#"):
+                continue          # a comment saying "never send" is the point
+            if _SEND_CALLS.search(line):
+                offenders.append(f"{p.relative_to(REPO_ROOT)}:{n}: {line.strip()[:100]}")
+    assert not offenders, (
+        "a tool sends email. Outreach tools create a DRAFT and stop; the human "
+        "sends. See workflows/README.md invariant #1:\n  " + "\n  ".join(offenders))
+
+
+def test_the_outreach_statuses_are_defined_once_and_disjoint_from_the_tracker():
+    """The two vocabularies must not overlap.
+
+    A shared word would be read as a shared meaning by whoever next looks at a
+    row: an "Applied" on the Outreach tab implies a package and an application
+    that do not exist, and the reconciliation between the tabs would then be
+    ambiguous in exactly the cases that matter.
+    """
+    import _sheets as S
+    sys.path.insert(0, str(TOOLS / "outreach"))
+    import _outreach as O
+
+    assert not (set(O.OUTREACH_STATUSES) & set(S.CANONICAL_STATUSES)), (
+        "outreach and tracker statuses overlap: "
+        f"{sorted(set(O.OUTREACH_STATUSES) & set(S.CANONICAL_STATUSES))}")
+    assert O.OPEN_STATUSES <= set(O.OUTREACH_STATUSES)
+    assert O.CLOSED_STATUSES <= set(O.OUTREACH_STATUSES)
+    assert not (O.OPEN_STATUSES & O.CLOSED_STATUSES)
+    # The tabs must not share a schema either: same-named columns in a different
+    # order is the shape that survives ensure_header and then writes into the
+    # wrong cells.
+    assert O.build_header() != S.build_header()
+
+
 def test_the_status_to_state_partition_is_total():
     """Adding a tenth status must fail here until it is placed in pending or sent,
     rather than silently defaulting and stranding packages."""

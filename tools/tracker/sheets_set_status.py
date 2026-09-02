@@ -14,7 +14,7 @@ Non-destructive: updates one row in place, never deletes.
 
     python tools/tracker/sheets_set_status.py --link "<url>" --status Applied --applied 2026-06-12
     python tools/tracker/sheets_set_status.py --company AECOM --position "AI Solution Engineer" --status Applied --applied 2026-06-12
-    python tools/tracker/sheets_set_status.py --row 38 --status Rejected
+    python tools/tracker/sheets_set_status.py --row 38 --expect-company Acme --status Rejected
     python tools/tracker/sheets_set_status.py --link "<url>" --status Closed --dry-run
 
 Env: GOOGLE_APPLICATION_CREDENTIALS, JOB_TRACKER_SHEET_ID (or --sheet-id).
@@ -30,7 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _cli import EXIT_USAGE, die, run  # noqa: E402
 from _sheets import (resolve_sheet_id, STATUS_FILLS as _SHARED_FILLS,  # noqa: E402
-                     COLUMNS, DEFAULT_TAB, _col_letter, _sheet_gid,
+                     COLUMNS, DEFAULT_TAB, _col_letter, _sheet_gid, advance_stage,
                      find_row, get_sheets_service, read_existing_rows)
 
 # The row-fill convention. RGB 0-1.
@@ -42,7 +42,11 @@ _COL = {key: i for i, (_, key) in enumerate(COLUMNS)}
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--link", help="exact listing link (preferred, unambiguous key)")
-    ap.add_argument("--row", type=int, help="1-based tracker row, as query.py prints it")
+    ap.add_argument("--row", type=int, help="1-based tracker row, as query.py prints it. "
+                                            "Needs --expect-company: row numbers shift")
+    ap.add_argument("--expect-company", default=None,
+                    help="required with --row: the row's Company as the sheet reads "
+                         "it NOW. Row numbers shift when jobs insert at the top")
     ap.add_argument("--company", help="match by company (with --position) when no link")
     ap.add_argument("--position", help="match by position substring (with --company)")
     ap.add_argument("--status", required=True, help="e.g. Applied, Closed, New, Interview, Rejected")
@@ -59,7 +63,7 @@ def main() -> int:
 
     svc = get_sheets_service()
     target = find_row(read_existing_rows(svc, args.sheet_id, args.tab),
-                      link=args.link, row=args.row,
+                      link=args.link, row=args.row, expect_company=args.expect_company,
                       company=args.company, position=args.position)
     row, link = target["_row"], (target.get("link") or "")
 
@@ -69,6 +73,9 @@ def main() -> int:
     if args.applied:
         plan.append(f"Applied -> {args.applied}")
     plan.append(f"colour -> {color_key if color else 'unchanged'}")
+    _stage = advance_stage(target.get("furthest_stage"), args.status)
+    if _stage and _stage != (target.get("furthest_stage") or "").strip():
+        plan.append(f"furthest stage -> {_stage}")
     print(f"  row {row} ({link[:50]}): " + ", ".join(plan))
 
     if args.dry_run:
@@ -76,6 +83,14 @@ def main() -> int:
         return 0
 
     data = [{"range": f"{args.tab}!{_col_letter(_COL['status'])}{row}", "values": [[args.status]]}]
+    # Keep the high-water mark current in the SAME write as the status. Status
+    # regresses (Interview -> Rejected); Furthest Stage must not, or the
+    # Dashboard's interview rate silently decays back to counting live rows only.
+    stage = advance_stage(target.get("furthest_stage"), args.status)
+    if stage and stage != (target.get("furthest_stage") or "").strip():
+        data.append({"range": f"{args.tab}!{_col_letter(_COL['furthest_stage'])}{row}",
+                     "values": [[stage]]})
+        print(f"  furthest stage -> {stage!r}")
     if args.applied:
         data.append({"range": f"{args.tab}!{_col_letter(_COL['applied'])}{row}", "values": [[args.applied]]})
     svc.spreadsheets().values().batchUpdate(

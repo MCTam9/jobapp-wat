@@ -55,12 +55,17 @@ def test_delete_row_refuses_a_wrong_confirm_value(svc, monkeypatch):
 
 
 def test_delete_row_proceeds_on_the_exact_company(svc, monkeypatch):
-    assert _run(monkeypatch, delete_row, ["--row", "12", "--confirm", "Acme Ltd"]) == 0
+    # --expect-company guards WHICH row (numbers shift on insert); --confirm guards
+    # the deletion itself. Two gates, two questions.
+    assert _run(monkeypatch, delete_row,
+                ["--row", "12", "--expect-company", "Acme Ltd",
+                 "--confirm", "Acme Ltd"]) == 0
     assert svc.spreadsheets().batchUpdate.called
 
 
 def test_dry_run_prints_the_confirm_value_to_use(svc, monkeypatch, capsys):
-    assert _run(monkeypatch, delete_row, ["--row", "12", "--dry-run"]) == 0
+    assert _run(monkeypatch, delete_row,
+                ["--row", "12", "--expect-company", "Acme Ltd", "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "would DELETE" in out and "Acme Ltd" in out
     assert not svc.spreadsheets().batchUpdate.called

@@ -219,10 +219,13 @@ def _grab_html(page, url: str) -> tuple[str, bool]:
     return page.content(), cleared
 
 
-def fetch_html(url: str) -> str:
+def fetch_html(url: str) -> tuple[str, bool]:
+    """(html, cleared) for one listing. The `cleared` flag USED to be dropped here,
+    which made --url the one path with no block detection: a challenged fetch was
+    written out as a normal JD and only looked odd if someone read the char count
+    (Dezeen, 2026-08-11, 259 chars of "Performing security verification")."""
     with open_browser() as page:
-        html, _ = _grab_html(page, url)
-        return html
+        return _grab_html(page, url)
 
 
 def _merge_jd(job: dict, html: str) -> dict:
@@ -344,10 +347,18 @@ def main() -> int:
     if args.html_file:
         result = extract_description(args.html_file.read_text(encoding="utf-8"))
     elif args.url:
-        html = fetch_html(args.url)
+        html, cleared = fetch_html(args.url)
         if args.save_html:
             args.save_html.parent.mkdir(parents=True, exist_ok=True)
             args.save_html.write_text(html, encoding="utf-8")
+        if not cleared:
+            # Refuse to write. A blocked fetch that returns 0 is worse than a
+            # crash: the scored/tailored artifacts downstream all look fine.
+            print(f"  BLOCKED: {args.url} never cleared its anti-bot challenge; "
+                  f"nothing written. Retry with JOBAPP_HEADFUL=1 (persists a "
+                  f"cf_clearance cookie for next time), or save the page by hand "
+                  f"and parse it with --html-file.", file=sys.stderr)
+            return 1
         result = extract_description(html)
         result["link"] = args.url
     else:

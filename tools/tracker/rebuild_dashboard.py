@@ -9,7 +9,15 @@ pivots; those were live too, but only the top-left cell held the formula and the
 count cells looked like static numbers, which was confusing.)
 
 Structure written:
-  A/B : FUNNEL (all statuses) -> RATES -> BY SOURCE (one COUNTIF per source)
+  A/B : FUNNEL (all statuses) -> REACHED -> RATES -> BY SOURCE (one COUNTIF each)
+
+FUNNEL counts Status, which is where each row is NOW. That is the wrong basis for
+a conversion rate: a role that interviewed and was then rejected reads "Rejected",
+so the interview rate scored 2/180 while ten roles had actually reached interview.
+REACHED counts the `Furthest Stage` column (the high-water mark, column R), and
+the RATES are computed from it. The denominator is now "ever applied", not "still
+sitting at Applied" — rows that progressed used to be missing from the bottom of
+the fraction as well as the top.
   D/E : BY SECTOR (one COUNTIF per code) ... SECTOR LEGEND
 
 Reconciliation: each breakdown ends with a '(uncategorised)' row computed as
@@ -33,9 +41,12 @@ from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from _cli import run  # noqa: E402
-from _sheets import resolve_sheet_id, get_sheets_service, _sheet_gid  # noqa: E402
+from _sheets import (DEFAULT_TAB, resolve_sheet_id, get_sheets_service,  # noqa: E402
+                     _sheet_gid)
 
-DATA_TAB = "Tracker v2"
+# One source of truth for the data tab's name (JOB_TRACKER_TAB), so renaming the
+# tab in Sheets doesn't leave the Dashboard formulas pointing at a dead title.
+DATA_TAB = DEFAULT_TAB
 T = f"'{DATA_TAB}'"
 
 # Funnel: (label, status). Ordered as a pipeline: pre-application -> outcomes -> dead.
@@ -97,12 +108,27 @@ def main() -> int:
             ["Total tracked", f"=COUNTA({T}!A2:A)"]]
     for label, status in FUNNEL:
         colA.append([label, _countif("D", status)])
-    # Applied=B6, Interview=B7, Offer=B8, Rejected=B9 (2 header rows + Total + New +
-    # Interested precede Applied).
-    colA += [["", ""], ["RATES (of Applied)", ""],
-             ["Response rate", "=IFERROR((B7+B8+B9)/B6,0)"],
-             ["Interview rate", "=IFERROR(B7/B6,0)"],
-             ["Offer rate", "=IFERROR(B8/B6,0)"],
+    # ---- REACHED: the high-water mark (column R), not the current status ----
+    # A row's Furthest Stage holds ONE value, the furthest point it ever got, so
+    # "ever applied" is the count of rows whose mark is Applied or beyond and
+    # each bucket below is a strict superset of the one under it.
+    reached_hdr = len(colA) + 2                     # 1-indexed, after a blank
+    colA += [["", ""], ["REACHED (furthest stage)", ""],
+             ["Ever applied", f'={_countif("R", "Applied")[1:]}+{_countif("R", "Interview")[1:]}'
+                              f'+{_countif("R", "Offer")[1:]}'],
+             ["Reached interview", f'={_countif("R", "Interview")[1:]}+{_countif("R", "Offer")[1:]}'],
+             ["Reached offer", _countif("R", "Offer")]]
+    ever_applied = f"B{reached_hdr + 1}"
+    reached_iv = f"B{reached_hdr + 2}"
+    reached_offer = f"B{reached_hdr + 3}"
+    # A rejection IS a response, but a row rejected AFTER interviewing is already
+    # counted in reached_interview; COUNTIFS on both columns avoids double-count.
+    rejected_pre_iv = f'COUNTIFS({T}!D2:D,"Rejected",{T}!R2:R,"Applied")'
+    rates_hdr = len(colA) + 2
+    colA += [["", ""], ["RATES (of ever applied)", ""],
+             ["Response rate", f"=IFERROR(({reached_iv}+{rejected_pre_iv})/{ever_applied},0)"],
+             ["Interview rate", f"=IFERROR({reached_iv}/{ever_applied},0)"],
+             ["Offer rate", f"=IFERROR({reached_offer}/{ever_applied},0)"],
              ["", ""], ["BY SOURCE", ""], ["Source", "Count"]]
     src_first = len(colA) + 1                       # 1-indexed first source row
     for s in sources:
@@ -122,6 +148,8 @@ def main() -> int:
     legend_row = len(dcol) + 2                      # blank gap, then legend
 
     print(f"Funnel: Total + {', '.join(s for _, s in FUNNEL)}")
+    print(f"REACHED block at A{reached_hdr} (reads Furthest Stage, col R); "
+          f"RATES at A{rates_hdr}, now denominated on ever-applied")
     print(f"BY SOURCE: {len(sources)} sources (COUNTIF each) + (uncategorised), "
           f"rows {src_first}-{src_last + 1}")
     print(f"BY SECTOR: {len(sectors)} codes (COUNTIF each) + (uncategorised), "
@@ -162,11 +190,14 @@ def main() -> int:
                                                           "bold": bold}}},
             "fields": "userEnteredFormat.textFormat"}}
 
-    # 1-indexed anchors within colA.
-    rates_hdr = 14        # "RATES (of Applied)"
-    response_row = 15     # first of 3 rate rows
-    by_source_row = 19    # "BY SOURCE"
-    src_hdr_row = 20      # "Source" / "Count"
+    # 1-indexed anchors, derived from colA itself. They were hardcoded (14/15/19/20)
+    # until the REACHED block was inserted above RATES and shifted every one of them.
+    def anchor(label: str) -> int:
+        return next(i for i, r in enumerate(colA, start=1) if r[0] == label)
+
+    response_row = rates_hdr + 1        # first of 3 rate rows
+    by_source_row = anchor("BY SOURCE")
+    src_hdr_row = by_source_row + 1
     reqs = [
         # reset entire region to plain body text
         fmt(0, 80, 0, 6, size=BODY_SIZE, bold=False),
@@ -183,6 +214,7 @@ def main() -> int:
         fmt(legend_row - 1, legend_row, 3, 4, size=TITLE_SIZE, bold=True),        # SECTOR LEGEND
         # sub-headers (bold, body size)
         fmt(rates_hdr - 1, rates_hdr, 0, 1, bold=True),              # RATES
+        fmt(reached_hdr - 1, reached_hdr, 0, 1, bold=True),          # REACHED
         fmt(1, 2, 3, 5, bold=True),                                  # Sector/Count
         fmt(src_hdr_row - 1, src_hdr_row, 0, 2, bold=True),          # Source/Count
         fmt(legend_row, legend_row + len(LEGEND) - 1, 3, 4, bold=True),  # legend keys

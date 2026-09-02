@@ -43,13 +43,24 @@ from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
+sys.path.insert(0, str(_REPO / "tools" / "quality"))  # sibling imports (audit_skill_drift) when spec-loaded
 
 # Tool/tech names that a CV writer is tempted to invent because they sound plausible for
 # this profile. Every one of these that APPEARS in a package must trace to a canonical
 # source. Extend the list when a new family of claim shows up; never extend the profile
 # to make a lint pass unless the evidence is real.
+# The gate is only as wide as this list, and its gaps are silent: a term that is
+# not here is never checked at all. On 2026-08-14 a drift audit found ArcGIS,
+# CrewAI and LlamaIndex claimed flat in sent CVs with no profile backing, and the
+# linter had passed all three because none of them were listed. CrewAI/LlamaIndex
+# went out on a LIVE £80-130k application. Vincent confirmed the same day that he
+# does not use any of them, so they are here to be REFUSED: none appear in
+# master_profile.json, so any future document naming them now hard-fails.
+# Adding a term costs nothing when it is genuinely evidenced; omitting one costs
+# a fabrication nobody catches until an interviewer asks.
 KNOWN_TECH = [
     "Cursor", "Copilot", "Claude Code", "Gemini", "ChatGPT", "LangChain", "LangGraph",
+    "CrewAI", "LlamaIndex", "Vertex AI", "Bedrock", "Streamlit", "Gradio",
     "AWS", "Azure", "GCP", "Google Cloud", "Vercel", "Cloudflare", "Netlify", "Heroku",
     "Docker", "Kubernetes", "Terraform", "Ansible", "Jenkins", "CircleCI", "GitHub Actions",
     "Postgres", "PostgreSQL", "Supabase", "Neon", "MySQL", "SQLite", "MongoDB", "Redis",
@@ -63,6 +74,20 @@ KNOWN_TECH = [
     "Vectorworks", "SketchUp", "Blender", "Enscape", "Twinmotion", "D5 Render", "QGIS",
     "OpenAI", "Anthropic", "Hugging Face", "PyTorch", "TensorFlow", "scikit-learn",
     "pandas", "NumPy", "Power BI", "Tableau", "Notion", "Airtable", "Zapier", "n8n",
+    # Geospatial. ArcGIS is the one that slipped: QGIS is deeply evidenced and
+    # reads adjacent, which is exactly what made "GIS (QGIS/ArcGIS)" look harmless.
+    "ArcGIS", "PostGIS", "GeoPandas", "Shapely", "osmnx", "rasterio", "GDAL", "pyproj",
+    # Environmental simulation. Real as of 2026-08-14 (see the profile's
+    # _evidence_notes.environmental_simulation); listed so the neighbouring
+    # unevidenced ones -- IES VE, Sefaira, EnergyPlus -- still fail.
+    "Ladybug", "Honeybee", "ClimateStudio", "Eddy3D", "IES VE", "Sefaira", "EnergyPlus",
+    # Computational / BIM interop
+    "Speckle", "Dynamo", "Rhino.Inside", "Karamba", "Kangaroo", "Galapagos", "Wallacei",
+    "IFC", "COBie", "Solibri", "BIM 360",
+    # Visualisation & DCC
+    "V-Ray", "Lumion", "KeyShot", "Cinema 4D", "3ds Max", "Substance Painter", "Unreal",
+    # Data
+    "Matplotlib", "Plotly", "Looker", "Snowflake", "BigQuery", "Kafka", "GraphQL",
 ]
 
 BANNED_EM_DASH = "—"
@@ -117,12 +142,29 @@ def learning_terms() -> set[str]:
     return {str(t).lower() for t in _profile().get(LEARNING_KEY, [])}
 
 
+def strip_notes(o):
+    """Drop every underscore-prefixed key, recursively.
+
+    Those keys are COMMENTARY, and half of them exist to say do-not-claim-this.
+    `_ai_tooling_note` names OpenAI precisely to forbid it; `_evidence_notes`
+    names CrewAI and LlamaIndex to forbid them. While the corpus was the raw
+    profile text, writing "never claim X" was the very thing that EVIDENCED X:
+    on 2026-08-14 a package naming all three ruled-out tools linted green,
+    because the note ruling them out had been added minutes earlier.
+    """
+    if isinstance(o, dict):
+        return {k: strip_notes(v) for k, v in o.items() if not k.startswith("_")}
+    if isinstance(o, list):
+        return [strip_notes(v) for v in o]
+    return o
+
+
 def canonical_corpus() -> str:
     parts = []
     prof = _profile()
     if prof:
         prof.pop(LEARNING_KEY, None)   # a to-do is not evidence of experience
-        parts.append(json.dumps(prof))
+        parts.append(json.dumps(strip_notes(prof)))
     p = _REPO / "profile" / "application_answers.json"
     if p.exists():
         parts.append(p.read_text(encoding="utf-8"))
@@ -203,15 +245,37 @@ def check_truth(docs: dict[str, str], canon: str,
     incident this gate was built for — an invented "Currently extending: Cloud
     platform certification (AWS)" — failing, because the test is whether the
     LEARNING PLAN is real, not whether the sentence is hedged.
+
+    The lead-in is not the only honest form. "I am extending that side through
+    Rhino.Inside.Revit" hedges mid-sentence, and until 2026-08-19 only the audit
+    recognised it, so one gate passed what the other failed. Both now call
+    audit_skill_drift.is_hedged.
     """
-    learning = {t.lower() for t in learning}
+    # Imported lazily: audit_skill_drift imports KNOWN_TECH from this module, so a
+    # module-level import here would be a cycle.
+    from audit_skill_drift import _mentions, is_hedged
+
+    # A profile entry names the tool in full ("Rhino.Inside.Revit", "Dynamo for
+    # Revit", "vector databases (Pinecone, pgvector)"); KNOWN_TECH carries the bare
+    # term. Exact set membership therefore failed an HONESTLY declared to-do while
+    # audit_skill_drift, which matches with _mentions, passed the same line. Same
+    # split the is_hedged fix closed in 2026-08-19; both gates now use one test.
+    learning = [str(t) for t in learning]
     issues = []
     for name, text in docs.items():
         plain, declared = [], []
-        for line in claimed_text(text).splitlines():
+        lines = claimed_text(text).splitlines()
+        for line in lines:
             (declared if _LEARNING_LEADIN.match(line) else plain).append(line)
         plain_low, declared_low = "\n".join(plain).lower(), "\n".join(declared).lower()
         for term in KNOWN_TECH:
+            # A term hedged in prose on EVERY line that mentions it is declared,
+            # not claimed. One unhedged mention still counts as flat: the flat
+            # sentence is the one a screener probes.
+            mentions = [ln for ln in plain if term.lower() in ln.lower()]
+            if mentions and all(is_hedged(ln, term) for ln in mentions):
+                declared_low += "\n" + "\n".join(m.lower() for m in mentions)
+                plain_low = plain_low.replace(term.lower(), "")
             t = term.lower()
             # word-ish boundary so "react" doesn't match "reaction"
             pat = r"(?<![a-z0-9])" + re.escape(t) + r"(?![a-z0-9])"
@@ -220,7 +284,8 @@ def check_truth(docs: dict[str, str], canon: str,
             if re.search(pat, plain_low):
                 issues.append(f"TRUTH: '{term}' used in {name} but NOT in any canonical "
                               f"source. Evidence it in master_profile.json or remove it.")
-            elif re.search(pat, declared_low) and t not in learning:
+            elif re.search(pat, declared_low) and not any(
+                    _mentions(entry, term) for entry in learning):
                 issues.append(
                     f"TRUTH: '{term}' is declared as currently-learning in {name} but is "
                     f"not in master_profile.json's `{LEARNING_KEY}`. Add it there if he "
@@ -249,6 +314,45 @@ def check_ai_ness(letter: str) -> list[str]:
     if tri >= 6:
         issues.append(f"AI-NESS: {tri} tricolons. Break some into shorter, uneven "
                       f"sentences; unevenness is what reads human.")
+    return issues
+
+
+def check_stale_certs(docs: dict[str, str], certifications: list[str]) -> list[str]:
+    """A doc claiming "(in progress)" for a certification the profile records as
+    COMPLETED is stale, not humble. Origin (2026-08-23): 15 sent CVs said "CS50
+    Databases with SQL (HarvardX, in progress)". On checking dates, ALL predated
+    the award (sent 15 Jun-4 Jul; certificate Jul 2026) — true when sent, so no
+    incident occurred. But only luck ordered it that way: tailoring copies
+    precedent packages, so the FIRST post-award CV tailored from a June package
+    would have shipped the understatement. This check closes that path before it
+    fires. The truth checks only catch OVERclaiming; this is the other direction.
+
+    Matching is per-claim, not per-line: a CV line may legitimately hold one
+    completed cert and one in-progress cert ("CS50 Databases/SQL (Harvard) /
+    Revit BIM (in progress)"), so the claim text is the span from the previous
+    separator to the phrase, never the whole line.
+    """
+    import re as _re
+    _STOP = {"with", "the", "and", "for", "introduction", "fundamentals",
+             "professional", "certification", "certificate"}
+
+    def toks(s: str) -> set[str]:
+        return {w for w in _re.findall(r"[a-z0-9]{3,}", s.lower()) if w not in _STOP}
+
+    completed = [c for c in certifications if "in progress" not in c.lower()]
+    issues = []
+    for name, text in docs.items():
+        for m in _re.finditer(r"in progress", text, _re.I):
+            start = max(text.rfind("/", 0, m.start()), text.rfind("\n", 0, m.start()))
+            claim = text[start + 1:m.start()]
+            ct = toks(claim)
+            for cert in completed:
+                overlap = ct & toks(cert)
+                if len(overlap) >= 2:
+                    issues.append(
+                        f"STALE: {name} hedges {sorted(overlap)} as 'in progress' but the "
+                        f"profile records it COMPLETED ({cert!r}). State it as done.")
+                    break
     return issues
 
 
@@ -410,6 +514,11 @@ def main() -> int:
     claims = {n: t for n, t in docs.items() if doc_class(n) in ("cv", "letter")}
     canon, learning = canonical_corpus(), learning_terms()
     issues = check_truth(claims, canon, learning)
+    # Staleness cuts the other way from TRUTH: hedging a certification the
+    # profile records as completed. Hard on claim documents.
+    import json as _json
+    _prof = _json.loads((_REPO / "profile" / "master_profile.json").read_text())
+    issues += check_stale_certs(claims, _prof.get("certifications", []))
     advisories = [i.replace("TRUTH:", "CHECK:", 1) for i in check_truth(
         {n: t for n, t in docs.items() if doc_class(n) == "prose"}, canon, learning)]
 

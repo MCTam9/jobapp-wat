@@ -115,9 +115,25 @@ _NORM_RE = re.compile(r"[^a-z0-9+#]+")
 _YOE_CUE = r"(?=[^.\n]{0,60}?\b(?:experience|experienced|working|worked|commercial|" \
            r"industry|professional|background|track record|in a similar|building|" \
            r"developing|hands[- ]on)\b)"
+# The figure is often SPELLED OUT, especially in architecture ads: TEO Architects
+# (2026-08-11) asked for "a minimum of three years' post-Part 2 experience" and the
+# digits-only pattern read no bar at all, so the role kept a +10 junior bonus for
+# saying "Part 2" and scored 57 when its real bar is a year above his.
+_YOE_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+              "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
+              "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15}
+_YOE_NUM = r"\d{1,2}|" + "|".join(_YOE_WORDS)
 _YOE_RE = re.compile(
     r"(?:at least|minimum(?:\s+of)?|min\.?|over|more than)?\s*"
-    r"(\d{1,2})\s*\+?\s*(?:(?:-|–|to)\s*\d{1,2}\s*)?\s*years?\b" + _YOE_CUE, re.I)
+    rf"({_YOE_NUM})\s*\+?\s*(?:(?:-|–|to)\s*(?:{_YOE_NUM})\s*)?\s*years?[’'s]*\b"
+    + _YOE_CUE, re.I)
+
+
+def _yoe_int(token: str) -> int | None:
+    """A `_YOE_RE` capture ('3' or 'three') as an int, or None if out of range."""
+    t = token.strip().lower()
+    n = _YOE_WORDS.get(t, int(t) if t.isdigit() else 0)
+    return n if 0 < n <= 15 else None
 
 # Seniority in the TITLE is a hard signal about the role. In the BODY it is weak
 # and often not about the candidate at all ("work alongside senior engineers",
@@ -180,7 +196,7 @@ def extract_level(title: str, desc: str) -> dict:
     """Deterministic level signals from a JD. Returns min_years (int|None),
     senior_title/senior_body/junior (bool) and the level adjustment applied."""
     t, d = title or "", desc or ""
-    years = [int(m) for m in _YOE_RE.findall(d) if 0 < int(m) <= 15]
+    years = [n for n in (_yoe_int(m) for m in _YOE_RE.findall(d)) if n is not None]
     min_years = min(years) if years else None
 
     body = _SENIOR_BODY_EXCLUDE.sub(" ", d)          # drop the "work with senior…" uses

@@ -14,7 +14,32 @@ def test_header_matches_columns():
     h = _sheets.build_header()
     assert h[0] == "Company"
     assert h[_sheets.LINK_COL_INDEX] == "Link"
-    assert h[-1] == "Notes"
+    assert h[-1] == "Furthest Stage"     # appended 2026-08-19; Notes is now h[-2]
+    assert h[-2] == "Notes"
+
+
+def test_furthest_stage_never_regresses_on_an_outcome():
+    """The bug this column exists for: Interview -> Rejected must keep Interview,
+    or the Dashboard's interview rate counts only rows still live."""
+    assert _sheets.advance_stage("Interview", "Rejected") == "Interview"
+    assert _sheets.advance_stage("Offer", "Applied") == "Offer"
+    assert _sheets.advance_stage("Applied", "Interview") == "Interview"
+
+
+def test_an_outcome_implies_the_stage_it_presupposes():
+    """You cannot be rejected by an employer you never applied to. Withdrawn and
+    Closed imply nothing: either can happen before an application goes out."""
+    assert _sheets.advance_stage("", "Rejected") == "Applied"
+    assert _sheets.advance_stage("", "Ghosted") == "Applied"
+    assert _sheets.advance_stage("", "Closed") == ""
+    assert _sheets.advance_stage("", "Withdrawn") == ""
+
+
+def test_reached_is_inclusive_of_later_stages():
+    assert _sheets.reached("Offer", "Interview")
+    assert _sheets.reached("Interview", "Interview")
+    assert not _sheets.reached("Applied", "Interview")
+    assert not _sheets.reached("", "Applied")
 
 
 def test_job_to_row_defaults_status():
@@ -272,3 +297,40 @@ def test_find_row_ambiguous_lists_the_candidates():
         _sheets.find_row(rows, company="Thomson Reuters", position="Data Engineer")
     assert e.value.code == _cli.EXIT_REFUSED
     assert "row 2" in str(e.value) and "row 9" in str(e.value)
+
+
+# --------------------------------------------------------------------------- #
+# A row number is not a stable key. sheets_upsert_job inserts at row 2 to keep
+# the tracker newest-first, so every row below shifts DOWN. On 14/08/2026 a row
+# number read before an upsert was used after it, and an Atelier DB note landed
+# on the Amazon row, destroying its notes. The write succeeded, so nothing
+# surfaced it. These tests make the tool refuse instead.
+# --------------------------------------------------------------------------- #
+def test_row_alone_is_refused_because_row_numbers_shift():
+    import _cli
+    with pytest.raises(_cli.CliError) as e:
+        _sheets.find_row(ROWS, row=4)
+    assert e.value.code == _cli.EXIT_REFUSED
+    # Name the occupant, so the fix is visible without a second query.
+    assert "Foster Wheeler" in str(e.value)
+
+
+def test_row_with_wrong_expect_company_is_refused():
+    """The shift case: caller believes row 4 is Thomson Reuters; it is not."""
+    import _cli
+    with pytest.raises(_cli.CliError) as e:
+        _sheets.find_row(ROWS, row=4, expect_company="Thomson Reuters")
+    assert e.value.code == _cli.EXIT_REFUSED
+    assert "Foster Wheeler" in str(e.value)
+
+
+def test_row_with_matching_expect_company_is_allowed():
+    assert _sheets.find_row(ROWS, row=4, expect_company="Foster Wheeler")["_row"] == 4
+    # Same anchored matcher as --company, so the tracker's fuller name still passes.
+    assert _sheets.find_row(ROWS, row=5, expect_company="Smith & Newton")["_row"] == 5
+
+
+def test_content_keys_need_no_expect_company():
+    """--link and --company are content keys; nothing shifts them."""
+    assert _sheets.find_row(ROWS, link="https://x/3")["_row"] == 4
+    assert _sheets.find_row(ROWS, company="Foster")["_row"] == 4

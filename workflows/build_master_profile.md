@@ -25,6 +25,7 @@ agent judgment.
 |---|---|---|
 | `tools/profile/parse_documents.py` | .docx/.pdf → `.tmp/profile_extract.json` | Built |
 | `tools/_schemas/profile.json` | shape of `master_profile.json` | Built |
+| `tools/quality/audit_skill_drift.py` | tools named in `output/` but missing from the profile | Built |
 
 ## Steps
 1. **Extract** the high-signal docs (the master CVs + the `Description_*` docs —
@@ -45,6 +46,23 @@ agent judgment.
      the surface `score_match.py` overlaps JDs against.
    - Record `sources` (provenance).
 3. **Validate**: JSON loads and all `required` schema fields are present.
+4. **Audit the drift** — the profile is supposed to be a SUPERSET of every
+   document, and it silently stopped being one:
+   ```bash
+   python tools/quality/audit_skill_drift.py          # exit 1 = flat claims found
+   ```
+   `lint_application.py` gates a package at write time against the profile; this
+   asks the inverse question, has the profile fallen BEHIND `output/`. Run it
+   after any tailoring batch, and whenever a JD introduces a stack.
+   - **DRIFT** (claimed flat) → resolve **in the profile**: add it to `skills` if
+     it is real, or treat it as a fabrication to never repeat. Never resolve it by
+     editing the sent document.
+   - **LEARNING** (hedged behind "Currently building:" or an honest negation) →
+     add the term to `currently_learning`, which is the list `lint_application.py`
+     checks that framing against.
+   - Underscore-prefixed profile keys are **excluded** from the evidence corpus on
+     purpose: `_ai_tooling_note` names OpenAI in order to FORBID it, so counting a
+     note as evidence would let "never claim X" license claiming X.
 
 ## Required inputs
 | Input | Source | Notes |

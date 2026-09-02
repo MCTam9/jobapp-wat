@@ -30,12 +30,22 @@ uses_tool = bool(re.search(r"python[0-9.]*\s+\S*tools/\S+\.py", cmd))
 MUTATE = (r"\.batchUpdate\(|values\(\)\.update|values\(\)\.append|insertDimension"
           r"|deleteDimension|moveDimension|repeatCell|updateCells")
 SCRAPE = r"sync_playwright|connect_over_cdp|chromium\.launch|pw\.chromium"
+# Mail, added with Phase 7. Inline Gmail API calls sailed past this guard while
+# the equivalent Sheets write was blocked, and mail is the one action here with
+# no undo: a draft written inline bypasses the lint gate AND the Outreach tab,
+# and a send bypasses the human. smtplib is listed although no tool imports it,
+# precisely because that is the shape an inline workaround would take.
+MAIL = (r"users\(\)\.drafts|users\(\)\.messages|gmail\.compose|gmail\.send"
+        r"|smtplib|SMTP\(|sendmail\(")
 
 is_mutate = bool(re.search(MUTATE, cmd))
 is_scrape = bool(re.search(SCRAPE, cmd))
+is_mail = bool(re.search(MAIL, cmd))
 
-if inline and not uses_tool and (is_mutate or is_scrape):
-    kind = "a Google Sheets write" if is_mutate else "browser automation / scraping"
+if inline and not uses_tool and (is_mutate or is_scrape or is_mail):
+    kind = ("a Google Sheets write" if is_mutate else
+            "browser automation / scraping" if is_scrape else
+            "an email draft or send")
     sys.stderr.write(
         "WAT GUARD blocked this command.\n"
         f"It performs {kind} inline instead of through a tool in tools/.\n"

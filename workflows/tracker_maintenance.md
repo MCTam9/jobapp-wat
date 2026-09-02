@@ -142,6 +142,32 @@ The sole sanctioned use of `delete_row.py` is removing an accidental DUPLICATE.
 The tracker otherwise never deletes rows: a dead role becomes `Closed`, a
 withdrawn one `Withdrawn`.
 
+## Stage reached (what actually got through the sift)
+
+`Status` is where a row is NOW, so a role that interviewed and was then rejected
+reads `Rejected`. Counting Status scored the interview rate at 2/180 while ten
+roles had in fact reached interview, which made the one number worth steering on
+useless. The `Furthest Stage` column (R) holds the HIGH-WATER MARK instead, and
+the Dashboard's REACHED block and all three rates read it.
+
+```bash
+python tools/tracker/backfill_furthest_stage.py            # dry-run, prints every inference
+python tools/tracker/backfill_furthest_stage.py --apply
+```
+
+It derives the mark from three sources and prints the reason for each row it
+infers beyond the status: the status itself (`Rejected`/`Ghosted` imply `Applied`;
+`Withdrawn`/`Closed` imply nothing), a curated evidence phrase in Notes, or an
+InterviewPrep/CallPrep file in the row's package. Two traps are already encoded,
+both of which fired on the first run: notes saying an interview never happened,
+and notes describing the employer's ADVERTISED process ("Interview process 3-4
+rounds") rather than a round that took place. That second class inflated the
+count by three before it was caught, so re-read the printed inferences rather
+than trusting the total.
+
+`sheets_set_status.py` advances the mark automatically on every status write, so
+the backfill is a one-off repair, not a routine step.
+
 ## Structure and formatting
 
 ```bash

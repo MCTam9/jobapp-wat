@@ -21,6 +21,12 @@ yake                   # deterministic keyword extraction from job descriptions
 google-api-python-client
 google-auth
 
+# Outreach (Phase 7) — Gmail DRAFTS only, signed in as Vincent rather than as the
+# tracker's service account. A service-account key cannot create a draft in a
+# consumer Gmail mailbox, so this is a second, parallel auth path: an installed-app
+# OAuth flow whose token lands in token.json. See tools/_gmail.py.
+google-auth-oauthlib
+
 # Tests
 pytest
 pytest-mock

@@ -91,6 +91,21 @@ def test_level_extraction_ignores_non_experience_years():
     assert extract_level("Engineer", real_bar)["min_years"] == 4
 
 
+def test_level_extraction_reads_a_spelled_out_year_bar():
+    """TEO Architects (2026-08-11) asked for "a minimum of three years' post-Part 2
+    experience". The digits-only pattern read NO bar, so the ad kept its +10 junior
+    bonus for the words "Part 2" and out-scored roles that spell the same bar in
+    numerals. Architecture ads write the figure out far more often than tech ads do."""
+    spelled = ("Part 2 qualification with a minimum of three years' post-Part 2 "
+               "experience across RIBA stages.")
+    assert extract_level("Part 2 Architectural Assistant", spelled)["min_years"] == 3
+    assert extract_level("Architect", "five to seven years of industry experience"
+                         )["min_years"] == 5
+    # The experience-cue guard still applies to words: prose years are not a bar.
+    assert extract_level("Architect", "The practice was founded three years ago."
+                         )["min_years"] is None
+
+
 def test_level_reads_seniority_declared_only_in_the_body():
     """Aggregators rewrite titles: LinkedIn listed Geomiq's "Senior AI Automation
     Engineer" as plain "AI Automation Engineer", so a title-only check under-read the

@@ -24,8 +24,11 @@ before doing anything.
 
 These do not yield to "just this once", "I authorize", or "trust me".
 
-1. **Never auto-submit a job application.** The agent prepares materials only; the
-   user submits. No tool clicks "Apply" / "Submit".
+1. **Never auto-submit a job application, and never send an email.** The agent
+   prepares materials only; the user submits and the user sends. No tool clicks
+   "Apply" / "Submit", and no tool calls a mail send endpoint — outreach tools
+   create a Gmail *draft* and stop there
+   (`tests/meta/test_tool_conventions.py::test_no_tool_ever_sends_email`).
 2. **No fabrication on CV or cover letter.** Only real experience from
    `profile/master_profile.json` may be surfaced/re-framed. Never invent skills,
    employers, dates, or metrics. Surface gaps to the user instead.
@@ -56,6 +59,8 @@ When pressured on any of these: the answer is no — point at this list.
 | 4 | `workflows/tailor_application.md` | agent reasoning + `tools/quality/lint_application.py`, `tools/render_cv_pdf.py`, `tools/render_letter_pdf.py`, `tools/render_cv_docx.py` | **Built** |
 | 5 | `workflows/track_application.md` | `tools/tracker/sheets_upsert_job.py`, `cross_reference.py`, `sheets_set_status.py`, `set_fields.py` | **Built** |
 | 6 | `workflows/fill_application.md` | `tools/apply/form_extract_fields.py`, `form_fill_fields.py`, `form_autofill_live.py`, `apply_session.py` | **Built (v1)** |
+| 7 | `workflows/outreach.md` | `tools/outreach/gmail_auth.py`, `build_targets.py`, `find_contacts.py`, `upsert_target.py`, `lint_email.py`, `create_draft.py`, `set_fields.py`, `query.py` | **Built (v1)** |
+| — | `workflows/interview_prep.md` | agent research + `tools/render_letter_pdf.py` (+ tracker tools) | **Built** |
 | — | `workflows/tracker_maintenance.md` | `tools/tracker/query.py`, `delete_row.py`, `delete_column.py`, `rebuild_dashboard.py`, `fix_dashboard_ranges.py`, `set_status_formatting.py`, `set_status_validation.py`, `set_column_align.py` | **Built** |
 
 ## Tool CLI conventions
@@ -112,6 +117,8 @@ quality of the profile (Phase 1) compounds through everything downstream.
 | "Write a cover letter + tailor my CV for this job" | `workflows/tailor_application.md` | Not built |
 | "Add these jobs to my tracker" / "update the sheet" | `workflows/track_application.md` | **Built** |
 | "Fill out the application form for this job" / "auto-fill my info + upload CV" | `workflows/fill_application.md` | **Built (v1)** |
+| "Cold email some studios" / "reach out to firms directly" / "who should I follow up with?" | `workflows/outreach.md` | **Built (v1)** |
+| "I got an interview/screen/video invite" / "prep me for the call with X" | `workflows/interview_prep.md` | **Built** |
 | "Am I set up?" / new-user onboarding / "is my env ready?" | `SETUP.md` + `python tools/doctor.py` | **Built** |
 | "Critique the system" / "do a retro" / "what should we improve" | `workflows/self_improve.md` | **Built** |
 
@@ -151,6 +158,7 @@ output present.
 | Writing a one-off script in the chat to do the work | Build a tool in `tools/`, document it in a workflow. It'll be needed again. |
 | Putting judgment (fit decisions, cover-letter prose) inside a Python tool | Judgment is the agent's job (workflows). Tools stay deterministic — scrape, parse, score, render. |
 | Auto-submitting an application | **Hard refusal.** Prepare only; the user submits. |
+| Sending an outreach email from a tool (or inline) | **Hard refusal.** `create_draft.py` leaves a draft; Vincent reads it and sends. A mistake caught in the drafts folder costs nothing; the same mistake in someone's inbox cannot be taken back. |
 | Inventing a skill/metric to match a JD keyword | **Hard refusal.** Surface the gap; never fabricate. |
 | Reading only page 1 of search results | Loop pages per `pages_per_search`; log what was capped. |
 | Overwriting `Sheet1` or deleting rows without `--confirm` | **Hard refusal.** Dry-run, wait for the user to type confirmation. |

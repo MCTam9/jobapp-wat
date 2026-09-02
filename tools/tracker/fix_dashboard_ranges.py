@@ -25,14 +25,18 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from _cli import run  # noqa: E402
-from _sheets import resolve_sheet_id, get_sheets_service, _col_letter  # noqa: E402
+from _sheets import (DEFAULT_TAB, resolve_sheet_id, get_sheets_service,  # noqa: E402
+                     _col_letter)
 
-DATA_TAB = "Tracker v2"
+# One source of truth for the data tab's name (JOB_TRACKER_TAB); renaming the tab
+# in Sheets rewrites the formulas, so the pattern below has to follow it.
+DATA_TAB = DEFAULT_TAB
 FIRST_DATA_ROW = 2  # row 1 is the header
 
-# Matches a range start inside a 'Tracker v2' reference: !A95: or !A95 (open col).
-# Group 1 = column letters, Group 2 = start row number.
-_REF_RE = re.compile(r"('Tracker v2'!\$?)([A-Z]+)(\d+)")
+# Matches a range start inside a data-tab reference: !A95: or !A95 (open col).
+# The quotes are optional: Sheets stores a one-word tab title unquoted
+# (Tracker!D2:D) and only quotes titles that need it ('Tracker v2'!D2:D).
+_REF_RE = re.compile(rf"('?{re.escape(DATA_TAB)}'?!\$?)([A-Z]+)(\d+)")
 
 
 def _normalise(formula: str) -> str:

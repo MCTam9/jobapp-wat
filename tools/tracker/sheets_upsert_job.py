@@ -168,6 +168,15 @@ def main() -> int:
 
     result = execute_sheet_writes(service, args.sheet_id, args.tab, plan)
     print(f"  wrote: {result['appended']} inserted at top, {result['updated']} updated.", flush=True)
+    if result["appended"]:
+        # Say it at the moment of invalidation, not in a doc nobody re-reads.
+        # Inserting at row 2 pushes every existing row down, so any row number
+        # read BEFORE this call now points at a different company. find_row's
+        # --expect-company gate catches the write; this explains it.
+        n = result["appended"]
+        print(f"  ⚠ every row number read before this call is now stale by {n}: "
+              f"rows shifted DOWN {n}. Re-read with query.py, and patch by "
+              f"--company/--link rather than --row.", file=sys.stderr, flush=True)
     return 0
 
 

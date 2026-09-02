@@ -36,6 +36,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--link")
     ap.add_argument("--row", type=int)
+    ap.add_argument("--expect-company", default=None,
+                    help="required with --row: the row's Company as the sheet reads "
+                         "it NOW. Row numbers shift when jobs insert at the top")
     ap.add_argument("--company")
     ap.add_argument("--position")
     ap.add_argument("--sheet-id", default=None)
@@ -53,6 +56,7 @@ def main() -> int:
     svc = get_sheets_service()
     rows = read_existing_rows(svc, args.sheet_id, args.tab)
     target = find_row(rows, link=args.link, row=args.row,
+                      expect_company=args.expect_company,
                       company=args.company, position=args.position)
     r = target["_row"]
     label = f"row {r}: {target.get('company')} | {target.get('position')} | {target.get('link')}"

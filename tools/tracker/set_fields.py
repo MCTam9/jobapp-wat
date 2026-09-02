@@ -2,13 +2,15 @@
 
 The generic "patch a few cells" operation (location, salary, sector, deadline,
 notes corrections) without rewriting the whole row or disturbing colour/status.
-Match the row by --link (preferred), --row (1-based), or --company [+ --position].
+Match the row by --link (preferred), --company [+ --position], or --row (1-based,
+and then --expect-company is REQUIRED: row numbers shift when new jobs insert at
+the top, and a stale one writes to the wrong company silently).
 Pass one or more FIELD=VALUE pairs using the COLUMNS keys (company, position,
 sector, status, source, location, city, salary, applied, last_contact,
 next_followup, posted, deadline, match_score, cv_version, cover_letter, link,
 notes). Only the named cells are written.
 
-    python tools/tracker/set_fields.py --row 12 location="Aldgate Tower, 2 Leman Street, London E1 8FA"
+    python tools/tracker/set_fields.py --row 12 --expect-company Amazon location="Aldgate Tower, 2 Leman Street, London E1 8FA"
     python tools/tracker/set_fields.py --link "<url>" salary="£50,000 - £55,000" sector=A
     python tools/tracker/set_fields.py --company AECOM --position "AI Solution Engineer" location="..."
 
@@ -78,6 +80,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--link")
     ap.add_argument("--row", type=int)
+    ap.add_argument("--expect-company", default=None,
+                    help="required with --row: the row's Company as the sheet reads "
+                         "it NOW. Row numbers shift when jobs insert at the top")
     ap.add_argument("--company")
     ap.add_argument("--position")
     ap.add_argument("--sheet-id", default=None)
@@ -111,13 +116,17 @@ def main() -> int:
         updates[k] = v
 
     svc = get_sheets_service()
-    row = find_row(read_existing_rows(svc, args.sheet_id, args.tab),
-                   link=args.link, row=args.row,
-                   company=args.company, position=args.position)["_row"]
+    target = find_row(read_existing_rows(svc, args.sheet_id, args.tab),
+                      link=args.link, row=args.row, expect_company=args.expect_company,
+                      company=args.company, position=args.position)
+    row = target["_row"]
 
     data = [{"range": f"{args.tab}!{_col_letter(_COL[k])}{row}", "values": [[v]]}
             for k, v in updates.items()]
-    print(f"  row {row}: " + ", ".join(f"{k} -> {v!r}" for k, v in updates.items()))
+    # Echo WHO is being written to, not just where. The row number alone reads as
+    # correct even when the sheet has shifted underneath it.
+    print(f"  row {row} ({target.get('company')} | {target.get('position')}): "
+          + ", ".join(f"{k} -> {v!r}" for k, v in updates.items()))
     if args.dry_run:
         print("  dry-run: nothing written.")
         return 0

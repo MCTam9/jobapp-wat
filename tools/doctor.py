@@ -21,6 +21,9 @@ Checks (✅ pass / ❌ required-fail / ⚠️ warn-only):
                                         adspower needs its creds; run preflight --live)
  10. application_answers.json is yours (warn — only the auto-apply form-fill leg
                                         needs it; ships as a redacted sample)
+ 11. Gmail drafting authorised       (warn — Phase 7 outreach only. A SECOND
+                                        Google sign-in, as you: the tracker's
+                                        service account has no mailbox)
 
 Exit code: 0 if all REQUIRED checks pass, 1 otherwise — CI/agents can gate on it.
 Secrets are never printed; client_email is an address, not a secret.
@@ -277,6 +280,36 @@ def check_application_answers() -> dict:
     return _check(name, True, False, "real form answers present")
 
 
+def check_gmail_outreach() -> dict:
+    """Gmail drafting for Phase 7. Warn-only: everything except the outreach
+    workflow works without it.
+
+    Worth its own line because the failure is confusing rather than obvious. The
+    tracker already authenticates to Google, so "Google works" is true and
+    misleading: Sheets uses a service-account key, and a service account has no
+    mailbox, so drafting needs a SECOND sign-in as Vincent himself. Without this
+    check the first symptom is create_draft.py failing at the end of a batch of
+    written emails, which is the worst possible moment to discover it.
+    """
+    name = "Gmail drafting (outreach)"
+    client = _REPO_ROOT / (os.environ.get("GMAIL_OAUTH_CLIENT_FILE") or "oauth_client.json")
+    token = _REPO_ROOT / (os.environ.get("GMAIL_TOKEN_FILE") or "token.json")
+    fix = ("enable the Gmail API in the same Google Cloud project, create an "
+           "OAuth client ID of type 'Desktop app', save it as oauth_client.json, "
+           "then run: python tools/outreach/gmail_auth.py --consent")
+    try:
+        import google_auth_oauthlib  # noqa: F401
+    except ImportError:
+        return _check(name, False, False, "google-auth-oauthlib not installed",
+                      "pip install -r requirements.txt")
+    if not client.exists():
+        return _check(name, False, False, f"no OAuth client file at {client.name}", fix)
+    if not token.exists():
+        return _check(name, False, False, "not consented yet (no token)",
+                      "python tools/outreach/gmail_auth.py --consent")
+    return _check(name, True, False, "consented; drafts only (no tool can send)")
+
+
 def run_checks(*, no_net: bool) -> list[dict]:
     return [
         check_deps(),
@@ -289,6 +322,7 @@ def run_checks(*, no_net: bool) -> list[dict]:
         check_search_yaml(),
         check_browser_driver(),
         check_application_answers(),
+        check_gmail_outreach(),
     ]
 
 
