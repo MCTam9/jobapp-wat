@@ -88,3 +88,55 @@ def test_overlong_cv_autofits_to_one_page(tmp_path):
     pages, scale = cv.render(str(md), str(pdf))
     assert pages == 1              # auto-fit rescued it
     assert scale < 1.0             # by shrinking, not by luck
+
+
+# ---- concurrency: the temp-HTML collision that shipped another package's CV ----
+#
+# On 2026-09-02 a batch of 13 packages was tailored in parallel. `_chrome_print`
+# wrote its intermediate HTML to `.tmp/<basename>.html`, so every CV.md in the repo
+# shared `.tmp/CV.html`: a sibling render overwrote the file between the write and
+# Chrome's read. The auto-fit scale jittered 0.85-1.00 on unchanged input, and worse,
+# PDFs were produced carrying ANOTHER package's content (Bridewell's CV.pdf held
+# Charlotte Tilbury's CV; an already-sent ECD Architects package held a Data Scientist
+# CV). A wrong-content PDF passes every other gate in this repo, because each one reads
+# the markdown rather than the rendered artifact. These guard the filename, which is
+# the only thing that made it impossible.
+
+def test_chrome_print_html_path_is_unique_per_call(monkeypatch, tmp_path):
+    """Two renders of the SAME basename must never share an intermediate HTML path."""
+    seen = []
+
+    def fake_run(cmd, **kwargs):
+        html_path = [c for c in cmd if c.startswith("file://")][0]
+        seen.append(html_path)
+        # Chrome would write the PDF; the caller only needs the file to exist.
+        out = [c for c in cmd if c.startswith("--print-to-pdf=")][0].split("=", 1)[1]
+        Path(out).write_bytes(b"%PDF-1.4\n")
+        class R: returncode = 0
+        return R()
+
+    monkeypatch.setattr(rc.subprocess, "run", fake_run)
+    rc._chrome_print("<html>A</html>", str(tmp_path / "CV.md"), str(tmp_path / "a.pdf"))
+    rc._chrome_print("<html>B</html>", str(tmp_path / "CV.md"), str(tmp_path / "b.pdf"))
+
+    assert len(seen) == 2
+    assert seen[0] != seen[1], (
+        "two renders of CV.md reused one temp HTML path; a concurrent render can "
+        "overwrite it between write and read and ship another package's content")
+
+
+def test_chrome_print_cleans_up_its_temp_html(monkeypatch, tmp_path):
+    """The intermediate HTML is removed, so a stale file can never be served."""
+    captured = {}
+
+    def fake_run(cmd, **kwargs):
+        captured["path"] = [c for c in cmd if c.startswith("file://")][0][len("file://"):]
+        assert Path(captured["path"]).exists(), "HTML must exist while Chrome reads it"
+        out = [c for c in cmd if c.startswith("--print-to-pdf=")][0].split("=", 1)[1]
+        Path(out).write_bytes(b"%PDF-1.4\n")
+        class R: returncode = 0
+        return R()
+
+    monkeypatch.setattr(rc.subprocess, "run", fake_run)
+    rc._chrome_print("<html>x</html>", str(tmp_path / "CV.md"), str(tmp_path / "o.pdf"))
+    assert not Path(captured["path"]).exists(), "temp HTML left behind after render"

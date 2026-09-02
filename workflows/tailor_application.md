@@ -21,6 +21,7 @@ never submit** (README invariant #1). **No fabrication** (invariant #2).
 | `tools/generate/save_jd.py` | capture the JD into the package as `JD.md`; also CREATES the package dir | Built |
 | `tools/render_cv_pdf.py` | CV markdown → A4 PDF (system Chrome) | Built |
 | `tools/render_letter_pdf.py` | cover-letter markdown → A4 PDF | Built |
+| `tools/quality/verify_package_pdfs.py` | the rendered PDF really is THIS package's document (SWAPPED vs STALE). The only check that reads the artifact rather than the markdown | Built |
 
 ## Inputs
 | Input | Source |
@@ -200,6 +201,11 @@ have to be deleted, and the linter is the last gate before a PDF exists (step 3)
 ## Steps
 1. Read the JD + master profile. Pick the track framing (tech vs architecture) and
    the real bullets that hit the JD's asks; list any honest gaps (don't fill them).
+   **Certifications and skills lines come from the PROFILE and the master CVs, never
+   from a precedent package** — a sent CV is a snapshot of what was true on its date,
+   and copying it forwards ships yesterday's hedges (the linter's STALE check exists
+   because "CS50 (in progress)" would have propagated past its Jul 2026 completion
+   this way).
 2. **Capture the JD FIRST.** This creates the package directory, so it comes before
    any writing. The JD is otherwise lost: `.tmp/` is disposable and the listing will
    close, which left every package before 2026-08-07 with nothing to prepare an
@@ -226,6 +232,9 @@ have to be deleted, and the linter is the last gate before a PDF exists (step 3)
    output/pending/<Company>_<Role>/CV.md`. To combine CV + letter into a single upload:
    `python tools/merge_pdfs.py output/pending/<Company>_<Role>/CV.pdf
    output/pending/<Company>_<Role>/CoverLetter.pdf --output output/pending/<Company>_<Role>/Application.pdf`.
+   **Then verify the PDF carries THIS package's content** with `verify_package_pdfs.py` (see "Batch
+   tailoring in parallel" below). Every gate in this repo reads the markdown; the
+   rendered artifact is the thing that gets sent, and nothing was checking it.
 5. **Log it to the tracker — ALWAYS, tailoring and logging are one flow (not
    optional).** Every tailored package MUST get a Tracker v2 row (and, conversely,
    no role is tailored without being logged). Hand off to `track_application` with
@@ -241,6 +250,70 @@ have to be deleted, and the linter is the last gate before a PDF exists (step 3)
    (found the role earlier), upsert by the same `link` to enrich it in place.
 6. Hand the folder to the user. They review + submit; on submit, flip the row with
    `sheets_set_status.py --status Applied` (yellow).
+
+## Batch tailoring in parallel: the PDF is not checked by anything (2026-09-02)
+
+Tailoring 13 packages at once through parallel subagents is fine, and it is how a
+scored shortlist gets worked in one pass. Two things about it are NOT fine unless
+you handle them deliberately.
+
+### 1. Renders used to collide, and shipped the WRONG CANDIDATE'S CV
+`_chrome_print` wrote its intermediate HTML to `.tmp/<basename>.html`. Every `CV.md`
+in the repo therefore shared **one** file, `.tmp/CV.html`, so a sibling render
+overwrote it between the write and Chrome's read. Symptoms, in escalating order of
+how bad they are:
+- an auto-fit scale that jittered 0.85–1.00 across identical runs (agents trimmed
+  real content chasing a phantom overflow);
+- **PDFs containing another package's CV entirely.** Measured across 150 packages:
+  Bridewell's `CV.pdf` held Charlotte Tilbury's CV, Charlotte Tilbury's held
+  JCDecaux's, and an already-**sent** package (`ECDArchitects_ArchitectureTechnologist`,
+  an architecture role) held a *Data Scientist (Pricing)* CV from a July batch.
+
+Fixed in `tools/_render_common.py`: the temp HTML is now `<stem>.<pid>.<seq>.html`,
+deleted after the run. Guarded by `tests/render/test_render_fit.py`
+(`test_chrome_print_html_path_is_unique_per_call`, `..._cleans_up_its_temp_html`),
+which fail against the old shared-name code.
+
+**The general lesson, which outlives this bug:** TRUTH, AI-NESS, CONFIDENCE and
+JD-MATCH all read the **markdown**. FIT renders a *temp* PDF and reads its scale.
+So a `CV.pdf` whose bytes are somebody else's document passed the entire gate stack
+and looked perfect in every log. `tools/quality/verify_package_pdfs.py` closes that
+blind spot by reading the artifact that actually gets sent. Run it after any batch
+render, and before handing a package over:
+
+```bash
+python tools/quality/verify_package_pdfs.py --package output/pending/<Company>_<Role>
+python tools/quality/verify_package_pdfs.py --pending-only --quiet   # sweep them all
+```
+It separates the two failure modes, because they are not equally bad:
+- **SWAPPED**: the PDF is a different document. Never send it; re-render and re-verify.
+- **STALE**: the right document, rendered before the markdown's last edit (decided on
+  mtime, not text, since a one-word edit is textually invisible). Just re-render.
+
+Coverage is calibrated against 302 real documents and never reaches 100%, because PDF
+extraction loses phrases to ligatures and line breaks; a genuine render scores 58-100%
+and the one truly swapped document scored 0%.
+
+### 2. FIT is non-deterministic at the page boundary, fix included
+Even with the collision gone, Chrome's page-breaking wobbles on borderline content:
+the same unchanged letter rendered as one page in only 4 of 8 identical runs. **A
+single green lint run is not proof of a fit pass.** Cut until the document renders
+one page repeatedly with headroom, rather than trusting one lucky measurement.
+This is a real candidate for the self-improvement loop: require the content to fit
+at ~1.02, or take the worst of N renders, instead of reading one.
+
+### 3. Brief subagents with the rules INLINE, and read what comes back
+The `no-gap-confessions` rule already says to put it in the subagent prompt rather
+than trusting the agent to read this file. That holds for the whole rule set, and
+it is still not sufficient on its own: in this batch a letter reached "the
+principles that shape a **Spring Boot** service are the ones I already design to"
+for a JD whose headline stack he does not have. Truthful, and still a soft gap
+confession, because naming their stack in that construction points a sifter at the
+absence. It passed every automated check. **Read the drafts.**
+
+Subagents must NOT write to the tracker: 13 concurrent upserts race on the sheet,
+and `sheets_upsert_job.py` inserts at the top and shifts every row number. Collect
+the packages, then do ONE batched upsert (dry-run first).
 
 ## Connected to track_application (bidirectional invariant)
 Tailor ⇄ Log are two ends of one action: **log those you have tailored, and tailor

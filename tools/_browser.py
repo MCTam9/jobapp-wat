@@ -110,11 +110,27 @@ try {
 } catch (e) {}
 """
 
-# Cloudflare / anti-bot interstitial fingerprints (lower-cased title or body).
+# Cloudflare / anti-bot interstitial fingerprints, PLUS site-native auth walls that
+# swap the real page for a login prompt (lower-cased title or body). Same failure
+# mode as a bot challenge — the caller needs a False, not a page of unrelated text —
+# so they share one list rather than a second parallel check.
+# ADD VARIANTS HERE, don't work around them at the call site: a marker this list
+# misses is invisible, because is_challenged() then returns False, goto_resilient
+# returns True without waiting a single second, and the extractor writes the
+# interstitial's own text out as the job description. That is how Dezeen's
+# variant ("Performing security verification", title = the bare hostname) landed
+# a 259-char "JD" in .tmp on 2026-08-11 with every tool reporting success. Same bug,
+# different source: LinkedIn's own "Join LinkedIn" sign-in wall (not Cloudflare —
+# some guest job postings just refuse an unauthenticated view) landed an identical
+# 1,341-char login page as the "JD" for 3/37 listings in one shortlist on
+# 2026-09-02, scored, and ranked as if it were real content.
 _CHALLENGE_MARKERS = (
     "just a moment", "additional verification required", "checking your browser",
     "cf-mitigated", "troubleshooting cloudflare", "verify you are human",
     "enable javascript and cookies to continue",
+    "performing security verification", "verification successful",
+    "security service to protect against malicious bots",
+    "join linkedin", "agree & join", "already on linkedin",
 )
 
 

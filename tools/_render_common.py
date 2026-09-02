@@ -16,6 +16,7 @@ This reflows for real (unlike CSS transform/zoom), so it is print-accurate.
 from __future__ import annotations
 
 import html
+import itertools
 import os
 import re
 import subprocess
@@ -26,6 +27,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _cli import REPO_ROOT  # noqa: E402
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+
+# Counter behind the per-render temp-HTML filename (see _chrome_print).
+_RENDER_SEQ = itertools.count()
 
 
 def inline(text: str) -> str:
@@ -77,14 +81,28 @@ def _chrome_print(doc_html: str, md_path: str, pdf_path: str) -> None:
     # dot-dir into the one folder the human browses on every render and lint.
     tmp_dir = os.path.join(str(REPO_ROOT), ".tmp")
     os.makedirs(tmp_dir, exist_ok=True)
+    # UNIQUE per call. The name used to be just the markdown's basename, so every
+    # CV.md in the repo shared .tmp/CV.html: two packages rendering at once (batch
+    # tailoring, or a lint running beside a render) overwrote each other's HTML
+    # between the write and Chrome's read. Symptoms were an auto-fit scale that
+    # jittered 0.85-1.00 across identical runs and, worse, a PDF that could carry
+    # ANOTHER package's content. Caught 2026-09-02 by diffing .tmp/CV.html against
+    # the doc just written for it: the file on disk was a different CV entirely.
+    stem = os.path.splitext(os.path.basename(md_path))[0]
     html_path = os.path.join(
-        tmp_dir, os.path.splitext(os.path.basename(md_path))[0] + ".html")
+        tmp_dir, f"{stem}.{os.getpid()}.{next(_RENDER_SEQ)}.html")
     with open(html_path, "w", encoding="utf-8") as f:
         f.write(doc_html)
-    subprocess.run([
-        CHROME, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
-        f"--print-to-pdf={pdf_path}", "file://" + html_path,
-    ], check=True, capture_output=True)
+    try:
+        subprocess.run([
+            CHROME, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+            f"--print-to-pdf={pdf_path}", "file://" + html_path,
+        ], check=True, capture_output=True)
+    finally:
+        try:
+            os.remove(html_path)
+        except OSError:
+            pass
 
 
 def render_fit(md_path: str, pdf_path: str, *, css: str, body: str,
