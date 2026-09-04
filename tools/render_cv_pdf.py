@@ -176,12 +176,18 @@ def parse(md):
     return "\n".join(out)
 
 
-def render(md_path, pdf_path):
-    """Render the CV to one page, auto-shrinking the type if it would overflow.
-    Returns (pages, scale)."""
+def render(md_path, pdf_path, max_pages: int = 1):
+    """Render the CV to `max_pages`, auto-shrinking the type if it would overflow.
+    Returns (pages, scale).
+
+    A CV is one page, which is why that is the default. `max_pages` exists so a
+    longer document rendered through this stylesheet is not squeezed to the 0.85
+    floor chasing a page count it was never meant to hit: small type is the opposite
+    of what a document you read under pressure needs. Prep notes and cue cards have
+    their own renderer (render_notes_pdf.py) and should use it."""
     with open(md_path, "r", encoding="utf-8") as f:
         body = parse(f.read())
-    return render_fit(md_path, pdf_path, css=CSS, body=body)
+    return render_fit(md_path, pdf_path, css=CSS, body=body, max_pages=max_pages)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -192,11 +198,17 @@ def build_parser() -> argparse.ArgumentParser:
     # permanently as aliases so existing habits and saved commands keep working.
     ap.add_argument("--output", "--out", "-o", dest="output", default=None,
                     help="write here (default: alongside the input, with .pdf)")
+    ap.add_argument("--max-pages", type=int, default=1, metavar="N",
+                    help="how many pages before the type starts shrinking to fit "
+                         "(default: 1, because a CV is one page). Prep notes and cue "
+                         "cards belong in render_notes_pdf.py instead.")
     return ap
 
 
 def main() -> int:
     args = build_parser().parse_args()
+    if args.max_pages < 1:
+        die(f"--max-pages must be at least 1, got {args.max_pages}", EXIT_USAGE)
     if args.output and len(args.md) > 1:
         die(f"--output takes one input, got {len(args.md)}; "
             f"rendering them all to one path would keep only the last",
@@ -205,11 +217,12 @@ def main() -> int:
         if not os.path.exists(md):
             die(f"input not found: {md}", EXIT_USAGE)
         pdf = args.output if args.output else os.path.splitext(md)[0] + ".pdf"
-        pages, scale = render(md, pdf)
+        pages, scale = render(md, pdf, max_pages=args.max_pages)
         note = "" if scale == 1.0 else f" (auto-fit {scale:.3f})"
-        if pages and pages > 1:
+        if pages and pages > args.max_pages:
             print(f"rendered  {md}  ->  {pdf}   ⚠ {pages} PAGES even at min scale "
-                  f"{scale:.3f} — genuinely too long; trim a bullet or a profile line.")
+                  f"{scale:.3f}, budget is {args.max_pages} — genuinely too long; "
+                  f"trim a bullet or a profile line.")
         else:
             print(f"rendered  {md}  ->  {pdf}{note}")
     return 0

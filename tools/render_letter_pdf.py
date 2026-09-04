@@ -109,7 +109,37 @@ def parse(md):
         out.append('<div class="meta-gap"></div>')
     # body: paragraphs until the sign-off; the two lines after it are the name
     # (Color Basic) and the contact line (below the name).
-    body = [l.strip() for l in lines[i:] if l.strip()]
+    #
+    # A paragraph is a RUN of non-blank lines, joined, with blank lines as the
+    # separator. A letter written one-line-per-paragraph is unaffected. It matters for
+    # hard-wrapped sources (the call prep notes), where line-per-paragraph split every
+    # sentence AND left `**bold**` spanning a wrap unmatched, printing literal
+    # asterisks into the PDF. Grouping stops at the sign-off, because the name and
+    # contact lines under it are adjacent by design and must stay separate.
+    body: list[str] = []
+    buf: list[str] = []
+    signoff_seen = False
+    for raw in lines[i:]:
+        line = raw.strip()
+        if signoff_seen:
+            if line:
+                body.append(line)
+            continue
+        if not line:
+            if buf:
+                body.append(" ".join(buf))
+                buf = []
+            continue
+        if line.lower().startswith("yours "):
+            if buf:
+                body.append(" ".join(buf))
+                buf = []
+            body.append(line)
+            signoff_seen = True
+            continue
+        buf.append(line)
+    if buf:
+        body.append(" ".join(buf))
     k = 0
     while k < len(body):
         para = body[k]

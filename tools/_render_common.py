@@ -33,9 +33,15 @@ _RENDER_SEQ = itertools.count()
 
 
 def inline(text: str) -> str:
-    """Escape HTML, then render **bold** as <strong>."""
+    """Escape HTML, then render **bold** as <strong> and *italic* as <em>.
+
+    Italics are done AFTER bold, so the leftover single `*` can only be an italic
+    marker. Before this existed, a `*phrase*` inside a line reached the PDF with its
+    asterisks intact: silently wrong, and only visible if you opened the render.
+    """
     text = html.escape(text)
     text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
+    text = re.sub(r"\*(.+?)\*", r"<em>\1</em>", text)
     return text
 
 
