@@ -14,11 +14,26 @@ can rewrite the line rather than discover the problem at commit time. Never
 hard-fails the harness: any import or parse problem exits 0, because a broken
 guard must not stop the user working.
 
-Files that legitimately hold a person's details are exempt: tests/persona.py is
-the synthetic identity every test draws from, and the sample profiles ship
-placeholder contact blocks so a new user can see the shape.
+Two classes of file are exempt, and both exemptions were added on 2026-09-05 after
+this guard blocked the pipeline's normal work on its first real tailoring run:
+
+- Files that legitimately hold a person's details. tests/persona.py is the
+  synthetic identity every test draws from, and the sample profiles ship
+  placeholder contact blocks so a new user can see the shape.
+- Anything git IGNORES. The leak this guard exists to stop is data reaching a
+  TRACKED file. A tailored CV under output/ must carry a real name, email and
+  phone or it is not a job application, and .gitignore is what keeps it out of
+  the repository. Blocking that write halts the pipeline's actual job while
+  protecting nothing.
+
+The path is scanned RELATIVE to the repo, never absolute. Scanning filenames is
+deliberate: a package directory named after a real employer is itself a leak. But
+an absolute path in a checkout under a person's home directory carries that
+person's name in every single write, so scanning it absolute made the guard fire
+on every file in the repo regardless of content, including this file.
 """
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -44,13 +59,43 @@ if dl is None:
     sys.exit(0)  # unconfigured, same third state leakcheck reports
 
 ti = data.get("tool_input") or {}
-path = str(ti.get("file_path") or "")
-if any(path.endswith(e) for e in EXEMPT):
+raw_path = str(ti.get("file_path") or "")
+
+
+def repo_relative(target: str) -> str:
+    """The path as the repository sees it, or "" when it is outside the repo.
+
+    Everything above the repo root is the machine's business, not the repo's, and
+    it is where a real person's name legitimately lives (a home directory)."""
+    if not target:
+        return ""
+    try:
+        return str(Path(target).resolve().relative_to(REPO))
+    except Exception:
+        return ""
+
+
+def git_ignored(target: str) -> bool:
+    """True when git would refuse to track this path. Fails CLOSED: any error
+    scans the write rather than waving it through."""
+    if not target:
+        return False
+    try:
+        return subprocess.run(["git", "check-ignore", "-q", "--", target],
+                              cwd=REPO, capture_output=True, timeout=5).returncode == 0
+    except Exception:
+        return False
+
+
+rel_path = repo_relative(raw_path)
+if any(rel_path.endswith(e) for e in EXEMPT):
+    sys.exit(0)
+if git_ignored(raw_path):
     sys.exit(0)
 
-# Write carries `content`; Edit carries `new_string`. Both plus the path itself,
-# because a filename is as much a leak as a line inside the file.
-payload = "\n".join(str(ti.get(k, "")) for k in ("content", "new_string", "file_path"))
+# Write carries `content`; Edit carries `new_string`. Both plus the repo-relative
+# path, because a filename is as much a leak as a line inside the file.
+payload = "\n".join([str(ti.get("content", "")), str(ti.get("new_string", "")), rel_path])
 if not payload.strip():
     sys.exit(0)
 
