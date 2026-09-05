@@ -103,6 +103,52 @@ cue within the same clause. That corrected 15 of 137 roles.
 **Old scores are not comparable to new ones.** A tracker `match_score` written
 before 2026-08-08 used the clip; re-score with the fetched JD before trusting it.
 
+### Role profiling — density is also blind to what KIND OF PERSON the role wants
+Added 2026-09-05. Density measures whether a JD *talks about* things they know, so
+an advert written in behaviour rather than technology scores near zero however well
+it fits. Measured: a Forward Deployed Engineer role named **three** technologies in
+2,986 characters and scored 24, while a structurally identical role elsewhere
+scored 63 purely because its writer listed LLM vocabulary. The score was honest
+arithmetic about the wrong axis.
+
+`score_job` now also emits `traits_wanted`, `traits_covered`, `role_coverage`,
+`jd_tech_named`, `low_signal_jd` and `role_adjust`, and
+**`fit_score = score + level_adjust + role_adjust`**.
+
+Ten traits, matched by regex on BOTH sides: the JD (what it asks for) and the
+master profile (what it evidences). Two design rules make it a signal rather than
+a constant:
+
+1. **The taxonomy includes traits this profile does NOT evidence** —
+   `team_leadership`, `scale_reliability`, `research_depth`. A dimension the
+   candidate always scores 100% on adds the same number to every role and ranks
+   nothing. These are what separate "wants a builder-generalist" from "wants a
+   team lead or a researcher".
+2. **The weight depends on how technically specified the advert is.** Under
+   `jd_tech_named` < 4 distinct technologies (from a candidate-independent
+   vocabulary) the JD is `low_signal_jd` and traits carry the weight (W=30);
+   otherwise density already means something and traits modify it (W=12).
+   `role_adjust = round(W · (coverage − 0.35))`, so 35% coverage is neutral.
+   Fewer than **two** demanded traits yields no adjustment at all: one regex hit
+   is a coin toss, not a profile of the role.
+
+**Product copy is not a requirement on the candidate.** "engage experts at scale"
+and "millions of candidates per week" describe the *product*; matching them fired
+`scale_reliability` on 11 of 19 adverts in one batch and dragged coverage down
+everywhere for nothing. Same failure shape as reading "60+ senior executives" as a
+seniority bar. Bare "at scale", "high-volume" and "millions of users" are therefore
+excluded; on-call, incident response, SLOs, distributed systems and observability
+are not.
+
+**Known limitation: the taxonomy is tech-role shaped.** Architecture adverts
+match few traits (an architecture practice advert in the same batch matched none),
+so they fall back to pure density. Extend the trait patterns before trusting
+`role_adjust` on the Part II track.
+
+`profile_traits(profile)` derives the evidenced set from the profile TEXT, so a
+profile that stops evidencing a trait stops scoring it. Passing `evidenced=None`
+to `score_job` opts out of the dimension entirely.
+
 **Matching (fixed 2026-07-29):** keywords match on WORD BOUNDARIES over a
 normalised string, so short tokens (`ai`, `sql`, `css`) no longer false-match
 inside "detail"/"email"/"success", and spacing/punctuation variants align

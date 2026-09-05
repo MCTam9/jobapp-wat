@@ -27,6 +27,14 @@ Score (0-100), title-weighted because the title is the strongest role signal:
     raw   = 2*(profile kw in title) + 1*(profile kw in description-only)
     score = round(100 * min(1, raw / TARGET))       # TARGET_WITH_JD or _TITLE_ONLY
 
+Two dimensions sit on top of density, both deterministic regex parsing:
+  - LEVEL (`level_adjust`): years bar, seniority, salary band.
+  - ROLE PROFILE (`role_adjust`, 2026-09-05): which behavioural traits the advert
+    asks for, and which the master profile evidences. Density is blind to what KIND
+    OF PERSON a role wants, so an advert written in behaviour rather than
+    technology scored 24 while a structurally identical one scored 63.
+    `fit_score = score + level_adjust + role_adjust`, clamped 0-100.
+
 `gaps` = the JD's salient asks (`jd_keywords`) the profile does not evidence — a
 truthful surface, never fabricated away. NOTE: YAKE emits noisy multi-word
 fragments (proper nouns, sentence slices), so gaps are a rough signal for the agent,
@@ -258,6 +266,137 @@ def _phrase_pattern(surface: str) -> str | None:
     return r"(?<![a-z0-9])" + r"\s+".join(re.escape(t) for t in toks) + r"(?![a-z0-9])"
 
 
+# --------------------------------------------------------------------------- #
+# Role profiling. Keyword density measures whether a JD TALKS ABOUT things the
+# candidate knows. It is blind to what KIND OF PERSON the role wants, and a job
+# advert written in behaviour rather than technology scores near zero however well
+# it fits: a Forward Deployed Engineer role on 2026-09-05 named three technologies
+# in 2,986 characters and scored 24, while a structurally identical role at another
+# company scored 63 purely because its writer happened to list LLM vocabulary.
+#
+# So: extract the traits the JD ASKS FOR, and the traits the PROFILE EVIDENCES, and
+# adjust on the overlap. Two properties make this worth having rather than a second
+# way to say the same thing:
+#
+#   1. The taxonomy deliberately includes traits this profile does NOT evidence
+#      (team leadership, operating at scale, research depth). A dimension the
+#      candidate always scores 100% on is a constant, not a signal.
+#   2. The adjustment is WEIGHTED BY HOW TECHNICALLY SPECIFIED THE JD IS. Where a
+#      JD names a real stack, density is informative and traits are a modifier.
+#      Where it names almost nothing, density is noise and traits carry the signal.
+#
+# Both sides are regex over text, so this stays deterministic parsing, not judgment.
+_TRAITS: dict[str, tuple[str, str]] = {
+    # trait: (what the JD asks for, what the profile must show to evidence it)
+    "ownership": (
+        r"end[- ]to[- ]end|single point of ownership|own(?:s|ing)? (?:the )?(?:problem|project|feature|outcome)"
+        r"|from (?:idea|conception|first conversation|problem definition|initial idea) (?:through|to)",
+        r"end[- ]to[- ]end|owning .{0,20}end to end",
+    ),
+    "customer_facing": (
+        r"directly with (?:customers|clients|users)|embed with (?:a )?customer|talk to (?:users|customers)"
+        r"|client sites?|customer feedback|engage directly with customers",
+        r"client liaison|stakeholder management|supplier negotiation|client-facing",
+    ),
+    "ambiguity": (
+        r"ambiguity|no one hands you a spec|without a pre[- ]?defined solution|define the problem yourself"
+        r"|first principles|imperfect information",
+        r"working in ambiguity|problem framing",
+    ),
+    "ships_own_work": (
+        r"side projects?|open[- ]source repo|for yourself and for your friends|on weekends"
+        r"|personal projects|track record of shipping|ship(?:s|ping)? daily|projects .{0,20}with .{0,12}users",
+        r"shipped|open[- ]source|side project|personal project",
+    ),
+    "founder": (
+        r"technical founder|ex[- ]founders?|entrepreneurial|start(?:ed)? a company|high agency",
+        r"\b(?:co[- ])?founder\b",
+    ),
+    "design_taste": (
+        r"\btaste\b|visual taste|design system|UI/UX|user experience|\bcraft\b|information hierarchy",
+        r"product design|design system|computational design|architectural designer|RIBA|UI design",
+    ),
+    "translation": (
+        r"non[- ]technical stakeholder|translat(?:e|ing) (?:complex |business )?(?:user needs|requirements)"
+        r"|partner with product|explain(?:ing)? a technical decision|work as equals with product",
+        r"visual \+ verbal communication|multidisciplinary coordination|stakeholder management",
+    ),
+    # --- the three below are the discriminators: this profile evidences none of
+    # them, so a role weighted towards them correctly scores lower. ---
+    "team_leadership": (
+        r"mentor(?:ing)? (?:junior|other|the |our )|line manage|manage a team|lead(?:ing)? a team"
+        r"|people management|level up those around you|grow(?:ing)? the (?:engineering )?team",
+        r"line manage|people management|managed a team of|mentored \d+",
+    ),
+    # NOTE the exclusions here. Bare "at scale" and "millions of users" are almost
+    # always PRODUCT copy ("engage experts at scale", "millions of candidates per
+    # week") rather than an operating burden placed on the hire, and matching them
+    # made this trait fire on 11 of 19 adverts in the 2026-09-05 batch, dragging
+    # coverage down everywhere for no information. Same failure as reading "60+
+    # senior executives" as a seniority bar: a phrase about the PRODUCT is not a
+    # requirement on the CANDIDATE.
+    "scale_reliability": (
+        r"on[- ]call|incident (?:response|management)|\bSLOs?\b|\bSLAs?\b|uptime|high[- ]traffic"
+        r"|distributed systems|scalability|reliability engineering|load balanc|observability",
+        r"on[- ]call|\bSLOs?\b|high[- ]traffic|distributed systems|load balanc",
+    ),
+    "research_depth": (
+        r"publication|research paper|\bPhD\b|novel (?:model|architecture)|fine[- ]tun|train(?:ing)? models"
+        r"|reinforcement learning|state[- ]of[- ]the[- ]art|benchmark(?:ing)? models",
+        r"\bPhD\b|published (?:a )?paper|fine[- ]tuned|trained (?:a|our) model",
+    ),
+}
+_TRAIT_JD = {k: re.compile(v[0], re.I) for k, v in _TRAITS.items()}
+_TRAIT_PROFILE = {k: re.compile(v[1], re.I) for k, v in _TRAITS.items()}
+
+# A candidate-independent vocabulary, used ONLY to ask "how technically specified is
+# this advert?". It must not depend on the profile: the question is about the JD.
+_TECH_VOCAB = re.compile(
+    r"\b(?:python|typescript|javascript|java|golang|go|rust|ruby|c\+\+|c#|scala|kotlin|swift|php|"
+    r"react|vue|angular|svelte|next\.js|node\.js|django|flask|fastapi|rails|spring|express|nest(?:js)?|"
+    r"postgres(?:ql)?|mysql|mongodb|dynamodb|redis|elasticsearch|snowflake|databricks|bigquery|kafka|"
+    r"aws|gcp|azure|lambda|kubernetes|docker|terraform|pulumi|helm|graphql|grpc|rest api|"
+    r"pytorch|tensorflow|scikit[- ]learn|pandas|numpy|spark|airflow|dbt|langchain|llamaindex|"
+    r"datadog|grafana|prometheus|sentry|jenkins|github actions|circleci|revit|rhino|grasshopper|"
+    r"navisworks|autocad|bim|qgis|arcgis|blender|figma|tailwind|sql)\b", re.I)
+
+# Below this many DISTINCT named technologies, the density score is measuring
+# almost nothing and the trait dimension should carry the weight instead. Four is
+# where the batch of 2026-09-05 separated behaviour-written adverts (0-3 names)
+# from stack-written ones (5-38).
+_LOW_SIGNAL_TECH = 4
+_ROLE_W_NORMAL = 12      # a modifier when density already means something
+_ROLE_W_LOW_SIGNAL = 30  # the main signal when the JD names no stack
+_ROLE_NEUTRAL = 0.35     # coverage that neither helps nor hurts
+
+
+def profile_traits(profile: dict) -> frozenset[str]:
+    """Which traits the master profile actually evidences. Derived from the profile
+    text, never asserted: a profile that stops evidencing a trait stops scoring it."""
+    blob = json.dumps(profile, ensure_ascii=False).lower()
+    return frozenset(t for t, rx in _TRAIT_PROFILE.items() if rx.search(blob))
+
+
+def role_profile(title: str, desc: str, evidenced: frozenset[str]) -> dict:
+    """Traits the advert asks for, how many the profile covers, and the resulting
+    adjustment. `wanted` under 2 yields no adjustment: too little to judge on."""
+    text = f"{title or ''}\n{desc or ''}"
+    wanted = sorted(t for t, rx in _TRAIT_JD.items() if rx.search(text))
+    tech_named = len({m.group(0).lower() for m in _TECH_VOCAB.finditer(text)})
+    low_signal = tech_named < _LOW_SIGNAL_TECH
+    covered = sorted(t for t in wanted if t in evidenced)
+    if len(wanted) < 2:
+        return {"traits_wanted": wanted, "traits_covered": covered,
+                "role_coverage": None, "jd_tech_named": tech_named,
+                "low_signal_jd": low_signal, "role_adjust": 0}
+    coverage = len(covered) / len(wanted)
+    w = _ROLE_W_LOW_SIGNAL if low_signal else _ROLE_W_NORMAL
+    return {"traits_wanted": wanted, "traits_covered": covered,
+            "role_coverage": round(coverage, 2), "jd_tech_named": tech_named,
+            "low_signal_jd": low_signal,
+            "role_adjust": round(w * (coverage - _ROLE_NEUTRAL))}
+
+
 def build_matchers(profile_kw: list[str]) -> list[tuple[str, re.Pattern]]:
     """One compiled matcher per profile keyword, matching the keyword OR any of its
     synonyms as a whole bounded phrase."""
@@ -274,7 +413,8 @@ def _covers(text_norm: str, matchers: list[tuple[str, re.Pattern]]) -> bool:
     return any(rx.search(text_norm) for _, rx in matchers)
 
 
-def score_job(job: dict, matchers: list[tuple[str, re.Pattern]]) -> dict:
+def score_job(job: dict, matchers: list[tuple[str, re.Pattern]],
+              evidenced: frozenset[str] | None = None) -> dict:
     title_norm = _norm(job.get("position") or "")
     desc = job.get("description") or ""
     has_jd = bool(desc.strip())
@@ -298,7 +438,18 @@ def score_job(job: dict, matchers: list[tuple[str, re.Pattern]]) -> dict:
     level = extract_level(job.get("position") or "", desc) if has_jd else {
         "min_years": None, "senior_title": False, "senior_body": False,
         "junior": False, "max_salary": None, "level_adjust": 0}
-    fit_score = max(0, min(100, score + level["level_adjust"])) if has_jd else score
+
+    # Role profiling needs both a JD to read and a profile to compare against.
+    # `evidenced=None` (the default) opts out entirely, so a caller holding only
+    # matchers scores exactly as it did before this dimension existed.
+    if has_jd and evidenced is not None:
+        role = role_profile(job.get("position") or "", desc, evidenced)
+    else:
+        role = {"traits_wanted": [], "traits_covered": [], "role_coverage": None,
+                "jd_tech_named": 0, "low_signal_jd": False, "role_adjust": 0}
+
+    fit_score = (max(0, min(100, score + level["level_adjust"] + role["role_adjust"]))
+                 if has_jd else score)
 
     # Gaps: the JD's salient asks the profile doesn't evidence (boundary-matched, so
     # no spurious "covered" from a keyword buried inside an unrelated word).
@@ -320,6 +471,7 @@ def score_job(job: dict, matchers: list[tuple[str, re.Pattern]]) -> dict:
         "gaps": gaps,
         "has_jd": has_jd,
         **level,
+        **role,
     }
 
 
@@ -338,9 +490,10 @@ def main() -> int:
               file=sys.stderr)
         return 1
     matchers = build_matchers(profile_kw)
+    evidenced = profile_traits(profile)
 
     jobs = load_jobs(args.input)
-    scored = sorted((score_job(j, matchers) for j in jobs),
+    scored = sorted((score_job(j, matchers, evidenced) for j in jobs),
                     key=lambda r: (r["fit_score"], r["score"]), reverse=True)
     if args.top:
         scored = scored[: args.top]

@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "matching"))
 from score_match import (build_matchers, score_job, extract_level,  # noqa: E402
-                         _norm, _covers)
+                         profile_traits, role_profile, _norm, _covers)
 
 PROFILE_KW = [
     "ai agents", "llm", "react", "next.js", "typescript", "full-stack",
@@ -168,3 +168,103 @@ def test_a_counted_group_of_senior_people_is_not_a_seniority_bar():
     # A role that declares itself senior in the body is still caught.
     assert extract_level("AI Engineer", "We are hiring a Senior AI Engineer."
                          )["senior_title"] is True
+
+
+# --------------------------------------------------------------------------- #
+# Role profiling (2026-09-05). Density measures whether a JD TALKS ABOUT things
+# the candidate knows; it is blind to what KIND OF PERSON the role wants. A
+# Forward Deployed Engineer advert named three technologies in 2,986 characters
+# and scored 24, while a structurally identical role elsewhere scored 63 purely
+# because its writer listed LLM vocabulary.
+# --------------------------------------------------------------------------- #
+BUILDER_PROFILE = {
+    "experience": [{"title": "Founder / AI Systems",
+                    "bullets": ["Direct end-to-end delivery, client liaison and "
+                                "supplier negotiation."]}],
+    "skills": {"soft": ["working in ambiguity", "problem framing",
+                        "stakeholder management", "multidisciplinary coordination",
+                        "visual + verbal communication"],
+               "domain": ["computational design"]},
+    "projects": [{"name": "Harness", "description": "Shipped an open-source repo."}],
+}
+
+# A JD written in BEHAVIOUR, naming almost no technology.
+BEHAVIOUR_JD = (
+    "You embed with a customer, define the problem with them, and build the "
+    "production system that solves it. You own projects end to end, from first "
+    "conversation to deployed system. Ambiguity is the default and nobody hands "
+    "you a spec. Built for people who have been the single point of ownership: a "
+    "technical founder, or a consultant who actually wrote the system. Strong "
+    "proficiency in Python or TypeScript. Explaining a technical decision to a "
+    "non-technical stakeholder matters here."
+)
+
+
+def test_the_profile_decides_its_own_traits():
+    """Derived from the profile text, never asserted. An empty profile evidences
+    nothing, so the dimension cannot silently credit a candidate."""
+    have = profile_traits(BUILDER_PROFILE)
+    assert {"ownership", "ambiguity", "founder", "customer_facing"} <= have
+    # ...and the three discriminator traits are absent, which is what stops this
+    # dimension being a constant that adds the same number to every role.
+    assert not ({"team_leadership", "scale_reliability", "research_depth"} & have)
+    assert profile_traits({}) == frozenset()
+
+
+def test_a_behaviour_written_jd_is_no_longer_scored_as_a_near_miss():
+    have = profile_traits(BUILDER_PROFILE)
+    plain = score_job({"position": "Forward Deployed Engineer",
+                       "description": BEHAVIOUR_JD}, M)
+    profiled = score_job({"position": "Forward Deployed Engineer",
+                          "description": BEHAVIOUR_JD}, M, have)
+    assert plain["role_adjust"] == 0, "evidenced=None must opt out entirely"
+    assert profiled["low_signal_jd"] is True, "this advert names almost no stack"
+    assert profiled["role_coverage"] == 1.0
+    assert profiled["fit_score"] >= plain["fit_score"] + 15
+
+
+def test_a_role_wanting_traits_the_profile_lacks_gets_no_credit():
+    """The mirror case, and the reason the taxonomy carries traits this profile
+    does not have. Without them the dimension would add a constant."""
+    jd = ("You will lead a team and mentor junior engineers, own the on-call "
+          "rotation and incident response, and publish research papers on novel "
+          "model architectures with reinforcement learning. Python, Kubernetes, "
+          "PyTorch, Terraform, Postgres, Kafka, Datadog, Airflow.")
+    out = score_job({"position": "Engineer", "description": jd}, M,
+                    profile_traits(BUILDER_PROFILE))
+    assert set(out["traits_wanted"]) >= {"team_leadership", "scale_reliability",
+                                         "research_depth"}
+    assert out["role_coverage"] == 0.0 and out["role_adjust"] < 0
+
+
+def test_product_copy_about_scale_is_not_a_requirement_on_the_candidate():
+    """"engage experts at scale" and "millions of candidates per week" describe the
+    PRODUCT. Matching them fired scale_reliability on 11 of 19 adverts in one batch
+    and dragged coverage down everywhere for no information. Same failure shape as
+    reading "60+ senior executives" as a seniority bar."""
+    product = ("Our platform helps investors find and engage experts at scale, "
+               "touching millions of candidates per week.")
+    assert "scale_reliability" not in role_profile("Engineer", product, frozenset())["traits_wanted"]
+    real = "You will own the on-call rotation and our incident response process."
+    assert "scale_reliability" in role_profile("Engineer", real, frozenset())["traits_wanted"]
+
+
+def test_one_trait_is_too_little_to_judge_on():
+    """Under two demanded traits the adjustment is skipped rather than guessed:
+    one regex hit is a coin toss, not a profile of the role."""
+    out = role_profile("Engineer", "You will own the outcome.", frozenset())
+    assert out["role_coverage"] is None and out["role_adjust"] == 0
+
+
+def test_a_stack_heavy_jd_weights_traits_far_less_than_a_behavioural_one():
+    """Where a JD names a real stack, density already means something and traits
+    are a modifier. Where it names nothing, traits carry the signal."""
+    traits = ("You own the problem end to end, thrive in ambiguity, and work "
+              "directly with customers.")
+    stack = (" We use Python, TypeScript, React, Postgres, AWS, Docker, "
+             "Kubernetes, Terraform, Kafka, Datadog.")
+    have = profile_traits(BUILDER_PROFILE)
+    lean = role_profile("Engineer", traits, have)
+    rich = role_profile("Engineer", traits + stack, have)
+    assert lean["low_signal_jd"] and not rich["low_signal_jd"]
+    assert lean["role_adjust"] > rich["role_adjust"] * 2
