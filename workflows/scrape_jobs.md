@@ -11,11 +11,11 @@ matching. There are TWO classes of source, and a complete sweep uses both:
    public JSON APIs, no browser and no proxy. Added 2026-07-30 (see below).
 
 **Why class 2 exists (do not skip it).** The pipeline was aggregator-only until an
-audit of seven roles Vincent found himself: FOUR of them (Seamflow, Zero100 and both
+audit of seven roles the user found themselves: FOUR of them (including both
 AECOM AI roles) appeared NOWHERE in 2,960 scraped stubs, because they live only on
 company ATS boards. Two of those four were the best-fitting roles in the batch. An
 aggregator-only sweep systematically misses ATS-hosted startups and scale-ups, which
-is exactly Vincent's best-converting segment.
+is exactly the user's best-converting segment.
 
 ## When to use
 - "Find jobs", "scrape LinkedIn/Indeed for X roles", "what's open for Part II /
@@ -131,7 +131,7 @@ for `--live`.)
    ```bash
    python tools/scraping/ats_search.py --platform workable \
        --query "AI Engineer" --location London --pages 2 --output .tmp/ats_wk.json
-   python tools/scraping/ats_search.py --platform ashby --company seamflow \
+   python tools/scraping/ats_search.py --platform ashby --company calder \
        --output .tmp/ats_ashby.json
    ```
    Two things make this path different from the aggregators:
@@ -169,7 +169,7 @@ for `--live`.)
    ⚠️ **Do not tighten the age window without a reason you can state.** This example
    said `--max-age-days 14` for months, against a config of 30, and the habit stuck.
    On 2026-09-02 that override deleted **171 roles the configured policy would have
-   kept**, among them Mace's *Applied AI Developer* (which Vincent found himself two
+   kept**, among them Mace's *Applied AI Developer* (which the user found themselves two
    days later and which tailored into a real application), Ashby's *Design Engineer*
    and Luma's *Creative Technologist*. The run printed `age:286` and looked healthy;
    nothing distinguished a stale posting from an in-policy one. `combine_jobs.py` now
@@ -223,7 +223,7 @@ for `--live`.)
      "AI Strategist" application there had been rejected — a real miss, of a real fit.
      The tool now compares titles and keeps a different role, annotated with the prior
      history. Recovered +45 roles across one sweep. Read the history before applying:
-     a firm that has rejected him once may still be worth a different role, but it is a
+     a firm that has rejected them once may still be worth a different role, but it is a
      judgement call, not an automatic yes.
    - Caveat: company match can't resolve ACRONYMS (e.g. RSHP vs "Rogers Stirk Harbour")
      — spot-check marquee names by full name before trusting "new".
@@ -364,7 +364,7 @@ is date-scoped.
 `config/search.yaml`'s `searches` was retuned by running every query and counting how
 many results survived filtering AND pre-ranked >= 60. Findings worth preserving:
 - **"Full Stack Engineer" was the highest-yield query of the whole sweep** (7 high
-  scorers, 24 new roles) and was MISSING. Vincent's strongest shipped artifact is a
+  scorers, 24 new roles) and was MISSING. The user's strongest shipped artifact is a
   production Next.js/TypeScript/Stripe storefront, so full-stack/product-engineer is a
   CORE track, not an adjacent one.
 - `DfMA` / `Modern Methods of Construction` / `Design for Manufacture and Assembly`
@@ -386,9 +386,9 @@ Pre-flight is a gate (`preflight_check.py`); profile setup is `create_profile.py
 
 ## Status update (2026-07-30) — ATS boards added
 `ats_search.py` closes the aggregator-only coverage gap. Verified live across all five
-platforms: a Workable global search for "AI Engineer"/London returns **Zero100 on page
+platforms: a Workable global search for "AI Engineer"/London returns **a target company on page
 one** (a role absent from 2,960 aggregator stubs), and the Ashby adapter returns
-Seamflow's Applied AI Engineer. Full `--all-boards` sweep: 1,788 postings → 682 unique
+another's Applied AI Engineer. Full `--all-boards` sweep: 1,788 postings → 682 unique
 in-window → 34 after London/title filters → 31 new after cross-reference, all scored
 from inline JDs with zero extra fetches. 11 unit tests in
 `tests/scraping/test_ats_search.py` cover every parser plus HTML stripping, date

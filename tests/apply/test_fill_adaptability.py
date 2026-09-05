@@ -34,9 +34,9 @@ def test_flatten_answers_config_extension(tmp_path):
     # A brand-new canonical key wired PURELY in config (no Python edit) resolves.
     ymap = tmp_path / "map.yaml"
     ymap.write_text("answer_paths:\n  - key: pronouns\n    path: app.identity.pronouns\n")
-    app = {"identity": {"pronouns": "he/him"}}
+    app = {"identity": {"pronouns": "they/them"}}
     v = ff.flatten_answers(app, {}, map_path=ymap)
-    assert v["pronouns"] == "he/him"
+    assert v["pronouns"] == "they/them"
 
 
 def test_two_pass_free_text_by_label():

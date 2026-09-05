@@ -61,20 +61,43 @@ def test_page_count_raw_fallback(tmp_path, monkeypatch):
 
 # ---- Chrome integration (golden one-page) ----
 
+# A committed CV of realistic near-page length. This used to read the owner's real
+# master CVs out of the gitignored output/ tree, which meant the render tests could
+# not run on a clone AND false-failed whenever a real CV was edited — a content
+# change looked like a renderer regression.
+FIXTURE_CV = Path(__file__).parent / "fixtures" / "cv_master_example.md"
+
+
 @chrome_only
-@pytest.mark.parametrize("master", ["CV_Master_Tech.md", "CV_Master_PartII.md"])
-def test_masters_render_one_page_unscaled(master):
-    md = ROOT / "output" / master
-    pdf = ROOT / ".tmp" / (master.replace(".md", "_test.pdf"))
-    pages, scale = cv.render(str(md), str(pdf))
+def test_a_full_length_cv_renders_one_page_unscaled(tmp_path):
+    pdf = tmp_path / "fixture_cv.pdf"
+    pages, scale = cv.render(str(FIXTURE_CV), str(pdf))
     assert pages == 1
-    assert scale == 1.0            # masters fit without shrinking
+    assert scale == 1.0            # a real-length CV fits without shrinking
+
+
+@chrome_only
+@pytest.mark.owner
+@pytest.mark.parametrize("master", ["CV_Master_Tech.md", "CV_Master_PartII.md"])
+def test_the_real_masters_still_render_one_page(master):
+    """The owner's actual masters, which live in the gitignored output/ tree.
+    Deselected by default; run with `python -m pytest -m owner`."""
+    md = ROOT / "output" / master
+    if not md.exists():
+        pytest.skip(f"{master} not present (gitignored)")
+    pages, scale = cv.render(str(md), str(tmp_pdf_for(master)))
+    assert pages == 1
+    assert scale == 1.0
+
+
+def tmp_pdf_for(master: str) -> Path:
+    return ROOT / ".tmp" / master.replace(".md", "_test.pdf")
 
 
 @chrome_only
 def test_overlong_cv_autofits_to_one_page(tmp_path):
-    # A realistic near-overflow: the Tech master plus a few extra bullets.
-    base = (ROOT / "output" / "CV_Master_Tech.md").read_text().splitlines()
+    # A realistic near-overflow: the fixture CV plus a few extra bullets.
+    base = FIXTURE_CV.read_text().splitlines()
     out, added = [], 0
     for line in base:
         out.append(line)

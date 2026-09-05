@@ -1,0 +1,52 @@
+# Company ATS boards for tools/scraping/ats_search.py.
+# COPY THIS FILE:  cp config/ats_boards.sample.yaml config/ats_boards.yaml
+# The real file is gitignored: which companies you watch is your data.
+#
+# WHY THIS SOURCE EXISTS, and do not skip it. An audit of seven roles the user
+# found by hand showed FOUR appeared nowhere in ~2,960 scraped stubs, because
+# they live only on company ATS boards. Two of those four were the best fits in
+# the batch. An aggregator-only sweep systematically misses ATS-hosted startups
+# and scale-ups, which is exactly the best-converting segment.
+#
+# These are public JSON APIs: no browser, no proxy, no Cloudflare. Cheap enough
+# to run every sweep.
+#
+# Only `workable` has a GLOBAL search, so it takes queries, not company names.
+# The others are per-company: you need the slug, which is the path segment in the
+# board URL —
+#     jobs.ashbyhq.com/<slug>                    -> ashby: <slug>
+#     boards.greenhouse.io/<slug>                -> greenhouse: <slug>
+#     jobs.lever.co/<slug>                       -> lever: <slug>
+#     jobs.smartrecruiters.com/<slug>/744...     -> smartrecruiters: <slug>
+# A slug that 404s is reported and skipped, never fatal, so guessing costs
+# nothing but a line of output. Add slugs as you meet them: every company you
+# apply to that uses one of these platforms is worth recording here, because it
+# turns a one-off find into a permanently monitored board.
+#
+# Record your PRUNED slugs in a comment too. A slug probed and found dead is a
+# result; without the note, a future sweep re-probes it every time.
+
+boards:
+  # Global free-text search across ALL Workable-hosted companies. Highest-yield
+  # entry point: one query hits company-wide AND the API embeds the full job
+  # description, so results are scorable without a second fetch. Mirror the
+  # queries in config/search.yaml.
+  workable_queries:
+    - "AI Engineer"
+    - "Full Stack Engineer"
+    - "Architectural Assistant"
+
+    # COMPANY WATCHES. Workable has no per-company board API (probed: both
+    # apply.workable.com/api/v1/widget/accounts/<slug> and <slug>.workable.com
+    # return 404), so a company is monitored by putting its NAME through the same
+    # global search. Verified to work.
+    # - "Some Company Ltd"
+
+  # Per-company boards. Add the slugs you actually want to watch.
+  ashby: []
+
+  smartrecruiters: []
+
+  greenhouse: []
+
+  lever: []

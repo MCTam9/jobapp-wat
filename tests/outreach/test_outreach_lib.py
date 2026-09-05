@@ -23,7 +23,7 @@ def test_header_matches_the_column_keys():
 
 def test_company_is_the_dedup_key_and_survives_spelling_drift():
     assert O.outreach_key("Cross Works") == O.outreach_key("Crossworks")
-    assert O.outreach_key("Tikari Works Ltd") == O.outreach_key("Tikari Works")
+    assert O.outreach_key("Fairhaven Studio Ltd") == O.outreach_key("Fairhaven Studio")
 
 
 def test_a_name_made_only_of_boilerplate_does_not_collapse_to_empty():
@@ -39,7 +39,7 @@ def test_patch_never_restates_status():
     """Re-running the target build must not walk a live conversation backwards."""
     existing = [{"company": "Crossworks", "status": "Sent", "_row": 4}]
     plan = O.plan_outreach_writes(
-        [{"company": "Cross Works", "email": "hi@crossworks.co.uk"}], existing)
+        [{"company": "Cross Works", "email": "hi@crossworks.example.com"}], existing)
     assert plan["appends"] == []
     assert len(plan["updates"]) == 1
     row, cells = plan["updates"][0]
@@ -63,9 +63,9 @@ def test_a_new_firm_appends_with_the_default_status():
 
 def test_a_duplicate_inside_one_batch_becomes_one_row():
     plan = O.plan_outreach_writes(
-        [{"company": "Aitch"}, {"company": "Aitch", "email": "x@aitch.com"}], [])
+        [{"company": "Aitch"}, {"company": "Aitch", "email": "x@aitch.example.com"}], [])
     assert len(plan["appends"]) == 1
-    assert "x@aitch.com" in plan["appends"][0]
+    assert "x@aitch.example.com" in plan["appends"][0]
 
 
 def test_replace_mode_rewrites_the_whole_row():
@@ -83,10 +83,10 @@ def test_replace_mode_rewrites_the_whole_row():
     ("status", "sent", False),             # case matters; the dropdown is exact
     ("last_contact", "2026-08-14", True),
     ("last_contact", "14/08/2026", False),
-    ("email", "studio@tikari.co.uk", True),
-    ("email", "studio at tikari", False),
-    ("website", "tikari.co.uk", False),    # needs a scheme, so urljoin behaves
-    ("website", "https://tikari.co.uk", True),
+    ("email", "studio@fairhaven.co.uk", True),
+    ("email", "studio at fairhaven", False),
+    ("website", "fairhaven.co.uk", False),    # needs a scheme, so urljoin behaves
+    ("website", "https://fairhaven.co.uk", True),
     ("followups", "2", True),
     ("followups", "-1", False),
     ("notes", "anything at all", True),

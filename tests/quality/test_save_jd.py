@@ -86,7 +86,7 @@ def test_absent_optional_fields_are_omitted_not_blank():
 
 
 def test_no_em_dash_in_the_header():
-    """Vincent's format rule is repo-wide, not just for sent documents."""
+    """the user's format rule is repo-wide, not just for sent documents."""
     assert "—" not in S.render_jd(JOB, captured="2026-08-07").split("---")[0]
 
 

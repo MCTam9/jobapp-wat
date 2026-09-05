@@ -7,8 +7,8 @@ documents, and they do different jobs:
 
 - **`CallPrep.md`** (or `VideoPrep.md`) — read beforehand. Carries the reasoning,
   the warnings and the truth guardrails.
-- **`CueCard.md`** — open during the call. **Only what he says out loud.** No
-  reasoning, no warnings, no do-not-say list: under pressure he needs the line,
+- **`CueCard.md`** — open during the call. **Only what they says out loud.** No
+  reasoning, no warnings, no do-not-say list: under pressure they needs the line,
   not the argument for it.
 
 Anything changed in one gets changed in the other, in the same turn. Two documents
@@ -42,19 +42,19 @@ in this repo reads a rendered PDF back.
    everything else.
 3. Research the company only where it changes what the user says (why-this-job,
    salary, business model). Verify before it goes in, see Facts below.
-4. Write `CallPrep.md` in the order the call runs, which is also the order he
+4. Write `CallPrep.md` in the order the call runs, which is also the order they
    will want to re-read it in:
    1. who the interviewer is, and what that means for the answers
    2. what this round is scoring (how it differs from the last one, their values)
    3. **the think-aloud flow (FRAME / STAKES / SHAPE / EDGES / DELIVER), plus three
       problems from THIS employer's domain worked end to end in spoken sentences.**
       For any round that is not purely behavioural this is the largest section,
-      because it is the part he loses points on. See the flow below.
+      because it is the part they loses points on. See the flow below.
    4. the opener
    5. the story bank, **indexed by the question that triggers each story**, each with
       its inevitable follow-up answered in the same block
    6. the questions you can predict, including salary and location
-   7. what to do when he doesn't know, or stalls
+   7. what to do when they doesn't know, or stalls
    8. questions to ask
    9. watch-outs
    10. later rounds and other interviewers, clearly labelled not-for-this-call
@@ -62,22 +62,23 @@ in this repo reads a rendered PDF back.
    block per story (trigger line, then the beats, then the line to land on), the
    predictable answers, and the questions to ask. **Strip every warning and every
    explanation of why a story works.** Those live in the prep. The five steps go on
-   the card as bare labels, never as a worked example: under pressure he needs the
+   the card as bare labels, never as a worked example: under pressure they needs the
    sequence, and a worked example on the card is a script waiting to be read out.
 6. Update the tracker row (status/stage, last_contact, next_followup, prep path).
 
 ## Profile the ROLE they hold now, not the career that got them there
-**The lesson from 51D round 2 (2026-09-03), and it cost the most of anything in that prep.**
+**The lesson from a data consultancy's second round (2026-09-03), and it cost more than
+anything else in that prep.**
 
-Graham Dodds was profiled from his CV: MMath, eighteen years in credit risk and analytics,
-so the prep predicted a numerate interrogator who would probe mechanism and catch vagueness.
-Wrong axis. His CV describes **what he can follow**. His current job describes **what he is
-testing**, and he stated it in the first three minutes: he is the least technical person in
-the company, deliberately excluded from code, and *"your ability to explain technical,
-complex subjects to me is a good indicator for how you'd be able to work with your
-clients."*
+The interviewer was profiled from their CV: a maths degree and eighteen years in credit risk
+and analytics, so the prep predicted a numerate interrogator who would probe mechanism and catch vagueness.
+Wrong axis. Their CV describes **what they can follow**. Their current job describes **what they are
+testing**, and they stated it in the first three minutes: they are the least technical person in
+the company, deliberately excluded from code, and they said outright that how well a
+candidate explains technical work to them predicts how well that candidate will work
+with clients.
 
-He then asked eight questions that were all one question: **how do you know it worked, how
+They then asked eight questions that were all one question: **how do you know it worked, how
 would you know it broke, how do you know when the model is wrong, why do engineers test.**
 The prep had prepared depth of evidence. The interview tested clarity of transmission.
 
@@ -96,7 +97,7 @@ For every story, write the **one sentence a non-technical listener could repeat 
 colleague afterwards**. If the story cannot survive that compression, it will not survive
 the room. In a consultancy this is not a simplification, it IS the assessed skill.
 
-The best moment of the 51D call was in none of the prep: *"a headless system breaks the site
+The best moment of that call was in none of the prep: *"a headless system breaks the site
 into several parts, so when you change one, the others stay consistent."* No jargon, no
 numbers, instantly retellable. Every story needs that sentence written next to it.
 
@@ -136,7 +137,7 @@ being marked. **When they say "I'm not testing if you get the right answer", the
 IS the artefact, and reasoning is invisible unless spoken.** An answer delivered whole is
 not a high mark with the workings omitted, it is an unmarkable one.
 
-Budget below is for a five to seven minute problem, which is what 51D's was.
+Budget below is for a five to seven minute problem, which is what that round's was.
 
 | Step | What it does | Time |
 |---|---|---|
@@ -155,12 +156,12 @@ Notes that carry the weight:
 - **Step 1 asks about the PROBLEM, never about the question.** "So you want me to design a
   job application system, is that right?" asks about the question, and made the interviewer
   restate the brief a third time.
-- **Step 4 is where points are lost invisibly.** Every follow-up 51D asked (same name,
-  changed name, which copy to keep) was an edge case he could have raised himself. The same
+- **Step 4 is where points are lost invisibly.** Every follow-up the interviewer asked (same name,
+  changed name, which copy to keep) was an edge case they could have raised themselves. The same
   content scores differently depending on who said it first.
 - **The reflex outside the five: when they change a constraint, the answer is always
   SUBTRACTION.** Deadline shortens, budget shrinks, scale grows: reply with what you REMOVE
-  and what you HAND OVER. He answered a shortened deadline by adding parallel sub-agents,
+  and what you HAND OVER. They answered a shortened deadline by adding parallel sub-agents,
   and the follow-up ("why wouldn't you have done that anyway?") has no escape from inside
   that answer, because it concedes the first answer was not the best one.
 
@@ -170,15 +171,15 @@ spoken sentences** (a consultancy gets client-data problems, a fintech gets reco
 an AEC firm gets drawings or registers). Not a method summary, not an answer bank. A worked
 example is the only form that shows pacing.
 
-### Write them as SENTENCES HE SAYS, never as steps he follows
-51D rejected him on 2026-09-05 and the interviewer named the reason: *"your answer read
-more as a prepared list of steps than working through the problem in the moment."* He had
+### Write them as SENTENCES HE SAYS, never as steps they follows
+That consultancy rejected them on 2026-09-05 and the interviewer named the reason: *"your answer read
+more as a prepared list of steps than working through the problem in the moment."* They had
 in fact spotted the hardest edge case unprompted (two different people sharing a name), so
 the thinking happened. It came out as a delivered list, because that is what a numbered
 prep list trains.
 
 **A step gets recited. A sentence gets spoken.** So every think-aloud move in a prep doc is
-written as a quoted line in his own voice, and the prep says explicitly that the finished
+written as a quoted line in their own voice, and the prep says explicitly that the finished
 answer scores nothing:
 
 > *"I'm not testing if you get the right answer"* means the answer is not the artefact. The
@@ -187,27 +188,27 @@ answer scores nothing:
 
 Three concrete rules that came out of that transcript, all cheap to check in a draft:
 
-- **Ban "the agent" as the subject of a verb.** Across one answer he said "get the agent to
+- **Ban "the agent" as the subject of a verb.** Across one answer they said "get the agent to
   organize", "get the agent to retrieve", "compared by the agent doing the retrieval". In an
-  answer about his reasoning, each one hands the reasoning to a model. Every verb takes "I",
+  answer about their reasoning, each one hands the reasoning to a model. Every verb takes "I",
   or names the specific mechanism and why it was chosen.
 - **Answer the follow-up before it is asked.** "How do you know it worked" is always
-  followed by "how would you know it broke". He answered the literal question and stopped,
-  four times in a row, until the interviewer had summarised his own answer back to him. The
+  followed by "how would you know it broke". They answered the literal question and stopped,
+  four times in a row, until the interviewer had summarised their own answer back to them. The
   prep must pair every question with its inevitable second half.
 - **Say the unsure part out loud, once per answer.** The interviewer asked for this by name:
   *"including the parts you're less sure about."* Locating the edge of your own knowledge
   reads as confidence, not doubt.
 
 Full dissection of that call, with the drills, in
-`output/sent/51D_GraduateAIEngineer/ThinkAloud_Practice.md`.
+the package's `ThinkAloud_Practice.md` (in the gitignored `output/` tree).
 
 **The prep's own model answers must pass this test too.** The `ModelAnswers` doc written
 after round 2 answered the duplicate-CV question as a numbered three-pass list. Delivered
 verbatim it would have earned exactly the criticism above.
 
 ## Rehearsal beats preparation, so offer it
-A prep doc is read once and produces recognition, not fluency. The 51D feedback was about
+A prep doc is read once and produces recognition, not fluency. That feedback was about
 delivery under pressure, which reading cannot fix. **After handing over any prep doc for a
 round with a live-reasoning component, offer to run a mock**: give one problem from the
 employer's domain, play the interviewer with the follow-ups they will actually ask
@@ -215,17 +216,16 @@ employer's domain, play the interviewer with the follow-ups they will actually a
 immediately. It costs nothing and it is the only part of this workflow that changes the
 behaviour rather than the knowledge.
 
-The drills he practises between rounds, and the failure modes each one targets, are in
-`output/sent/51D_GraduateAIEngineer/ThinkAloud_Practice.md`. Reuse it for any employer; it
-is not 51D-specific.
+The drills they practises between rounds, and the failure modes each one targets, are in
+the package's `ThinkAloud_Practice.md`. Reuse it for any employer; it is not specific to one.
 
 **When a rejection arrives with substantive feedback, that is a workflow input, not an
 ending.** Write the dissection against the transcript while both exist, name the fix
 mechanically (a sentence to say, a word to ban), and fold anything general back into this
-file. That is how the 51D loss produced the flow above.
+file. That is how that loss produced the flow above.
 
 ## Volume: three, not fourteen
-The 51D prep ran to nineteen pages with fourteen stories. Under pressure a person holds
+That prep ran to nineteen pages with fourteen stories. Under pressure a person holds
 about three. A long prep doc teaches that everything matters equally, which is the opposite
 of what it should teach. **Pick three stories before the call and mark them in the doc.**
 Everything else is a reserve, and should be labelled as one.
@@ -247,11 +247,11 @@ Second-hand facts decay. **If a claim cannot be checked in ten minutes, it does 
 the doc.**
 
 ## Tone: assume goodwill, because fear inflates
-The 51D prep framed the interviewer as an examiner who would catch a weak story ("he ran
+That prep framed the interviewer as an examiner who would catch a weak story ("they ran
 fraud, so spotting one that does not hold up is a trained reflex"). The actual call was warm,
-and he said outright that changing your mind counted in the candidate's favour.
+and they said outright that changing your mind counted in the candidate's favour.
 
-That framing is not harmless. **A candidate who believes he must impress a sceptic reaches
+That framing is not harmless. **A candidate who believes they must impress a sceptic reaches
 for the impressive version of a story instead of the true small one** — which is exactly how
 "the vendor emailed me" became "scheduled automated tests caught it". Write prep that makes
 the user comfortable being unimpressive and accurate. The correct instruction is: *the
@@ -281,7 +281,7 @@ skipped.
   drive, and match the real slot (a 20-minute call is a 90-second opener, their
   questions, and two or three of yours, not six).
 
-**2. No jargon the user cannot unpack if asked.** A term he cannot explain is a
+**2. No jargon the user cannot unpack if asked.** A term they cannot explain is a
 trap, because the follow-up is always "what do you mean by that?". Write what the
 thing does, not what it is called: "logins on the endpoints" not "authenticated
 endpoints"; "a script safe to run more than once" not "idempotent"; "an automated
@@ -291,11 +291,11 @@ precise word, and then make sure the doc says what it means.
 
 ## Confidence — engineered, not exhorted
 - **Never confess a gap** (memory `no-gap-confessions` applies to SPEECH too).
-  Fold it forward: what he owns, what he's extending, what he'll take off their
+  Fold it forward: what they owns, what they's extending, what they'll take off their
   plate. If an answer contains "not yet / only / I haven't", rewrite it.
 - One claim that could be checked beats ten hedges. First person, active: "I want
   to be the person who…" never "I'd love the opportunity to…".
-- **End answers with a full stop, not a fade.** Plan the stop: "Then STOP. Let him
+- **End answers with a full stop, not a fade.** Plan the stop: "Then STOP. Let them
   ask." Silence after a strong answer is the confident move.
 - Anchor every ambition to evidence (a system, a number) in the same breath.
 

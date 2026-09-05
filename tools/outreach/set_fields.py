@@ -5,7 +5,7 @@ by --company (anchored, so "SOM" cannot land on "Thomson") or --row, then pass
 FIELD=VALUE pairs using the OUTREACH_COLUMNS keys.
 
     python tools/outreach/set_fields.py --company Crossworks status=Replied
-    python tools/outreach/set_fields.py --company "Tikari Works" email=studio@tikari.co.uk
+    python tools/outreach/set_fields.py --company "Fairhaven Studio" email=studio@fairhaven.example.com
     python tools/outreach/set_fields.py --company Crossworks --sent
     python tools/outreach/set_fields.py --company Crossworks --followup-sent
 

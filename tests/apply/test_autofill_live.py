@@ -13,21 +13,22 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tests"))
 
 from apply import form_autofill_live as live  # noqa: E402
 from apply import form_extract_fields as fe    # noqa: E402
 from apply import form_fill_fields as ff       # noqa: E402
+from persona import PERSONA_MASTER, EMAIL, FIRST_NAME, LAST_NAME, PHONE_COMPACT  # noqa: E402
 
 FIX = Path(__file__).parent / "fixtures"
 PATTERNS, OVERRIDES = fe.load_field_patterns(ROOT / "config" / "form_field_map.yaml")
 ADAPTERS = fe.load_site_adapters(ROOT / "config" / "site_adapters.yaml")
 SF = ADAPTERS["successfactors"]
 
-MASTER = {"name": "Man Cheng (Vincent) Tam",
-          "contact": {"email": "vincent@example.com", "phone": "+447922496544"}}
+MASTER = PERSONA_MASTER
 APP_ANSWERS = {
-    "identity": {"first_name": "Man Cheng", "last_name": "Tam"},
-    "contact": {"email": "vincent@example.com", "phone": "+447922496544"},
+    "identity": {"first_name": FIRST_NAME, "last_name": LAST_NAME},
+    "contact": {"email": EMAIL, "phone": PHONE_COMPACT},
     "address": {"country": "United Kingdom"},
 }
 
@@ -51,7 +52,9 @@ def test_detect_ats_successfactors():
 def test_detect_adapter_by_marker_and_host():
     name, ad = fe.detect_adapter("... careersection ...", "https://x/y", ADAPTERS)
     assert name == "successfactors" and "combobox" in ad
-    name2, _ = fe.detect_adapter("nothing", "https://careers.ey.com/apply", ADAPTERS)
+    # Host match with NO markers in the HTML: the platform domain is what carries
+    # the identification when an employer's page gives nothing else away.
+    name2, _ = fe.detect_adapter("nothing", "https://career5.sapsf.com/apply", ADAPTERS)
     assert name2 == "successfactors"
 
 
@@ -76,8 +79,8 @@ def test_build_plan_maps_and_reports_unmatched():
     plan = live.build_plan(descriptors, {}, APP_ANSWERS, MASTER, None, None,
                            PATTERNS, OVERRIDES, "successfactors", SF)
     by_source = {a.get("source"): a for a in plan["actions"]}
-    assert by_source["first_name"]["value"] == "Man Cheng"
-    assert by_source["email"]["value"] == "vincent@example.com"
+    assert by_source["first_name"]["value"] == FIRST_NAME
+    assert by_source["email"]["value"] == EMAIL
     assert by_source["country"]["action"] == "select_option"
     assert by_source["country"]["value"] == "United Kingdom"
     # the free-text question has no canonical key and no answer → unmatched needs_answer
@@ -154,5 +157,5 @@ def test_live_fill_via_fid_into_shadow_root(sf_page):
     email = next(d for d in descs if "email" in (d.get("label") or "").lower())
     frame = frames[email["frame"]]
     loc = frame.locator(f'[data-jobapp-fid="{email["fid"]}"]').first
-    loc.fill("vincent@example.com")
-    assert loc.input_value() == "vincent@example.com"  # fill pierced the shadow root
+    loc.fill("alex.rivera@example.com")
+    assert loc.input_value() == "alex.rivera@example.com"  # fill pierced the shadow root

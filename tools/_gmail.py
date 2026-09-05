@@ -13,8 +13,8 @@ Two things about the auth are worth knowing before you touch it:
 **This is a SECOND Google identity, not the tracker's.** `tools/_sheets.py`
 signs in with a service-account key. A service account has no Gmail mailbox of
 its own, and domain-wide delegation (the usual workaround) is a Workspace
-feature that a consumer @gmail.com account cannot grant. So a draft that must
-appear in Vincent's mailbox has to be authorised BY Vincent: an installed-app
+feature that a consumer Gmail account cannot grant. So a draft that must appear
+in the user's own mailbox has to be authorised BY the user: an installed-app
 OAuth flow, consented once, cached in token.json. The two auth paths coexist and
 neither knows about the other.
 
@@ -74,8 +74,8 @@ def parse_email_md(text: str) -> tuple[dict, str]:
 
     The front matter carries the envelope (to / subject / attach) so that the
     address travels WITH the words. Keeping them in one file is what lets
-    lint_email.py check that the email addressed to Tikari is the one that talks
-    about Tikari; when the address lives in a separate command-line flag, that
+    lint_email.py check that the email addressed to a firm is the one that talks
+    about that firm; when the address lives in a separate command-line flag, that
     check is impossible and the paste-the-wrong-address failure is silent.
     """
     m = _FRONT_MATTER.match(text.lstrip("﻿"))

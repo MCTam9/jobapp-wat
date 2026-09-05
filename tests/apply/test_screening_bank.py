@@ -9,6 +9,8 @@ win, an answer matching no live option must be skipped rather than guessed, and 
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
@@ -77,11 +79,21 @@ def test_absent_bank_changes_nothing():
     assert plan["actions"] == []
 
 
-def test_live_store_entries_are_shaped_and_evidenced():
-    """The real profile/application_answers.json must stay well-formed: every screening
-    entry carries a non-empty answer AND the evidence that justifies it."""
+@pytest.mark.parametrize("name", ["application_answers.json",
+                                  "application_answers.sample.json"])
+def test_store_entries_are_shaped_and_evidenced(name):
+    """Every screening entry carries a non-empty answer AND the evidence that
+    justifies it.
+
+    Runs over the real store when it exists AND over the committed sample, which
+    means the sample can no longer rot: a schema change that breaks a new user's
+    first run now fails here. The real file is gitignored, so it is skipped rather
+    than required — a clean clone must be able to run the suite."""
     import json
-    store = json.loads((ROOT / "profile" / "application_answers.json").read_text())
+    path = ROOT / "profile" / name
+    if not path.exists():
+        pytest.skip(f"{name} not present (gitignored)")
+    store = json.loads(path.read_text())
     block = store.get("screening") or {}
     entries = {k: v for k, v in block.items() if not k.startswith("_")}
     assert entries, "screening block is empty"

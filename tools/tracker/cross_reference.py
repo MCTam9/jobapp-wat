@@ -129,10 +129,10 @@ def _client_in_title(title: str, by_company: dict[str, list[dict]]) -> list[dict
     """Tracker rows whose COMPANY name appears inside the scraped TITLE.
 
     Recruiter postings hide the end client in the company field and name it only
-    in the title: Jack & Jill posted "Applied AI Engineer at Seamflow" with
+    in the title: a recruitment agency posted a role under its own name with
     company="Jack & Jill", so company matching saw a recruiter it had never heard
-    of and bucketed as NEW the exact role Seamflow had ALREADY REJECTED (row 27,
-    31/07). Vincent caught it by memory (2026-08-10), which is the failure mode
+    of and bucketed as NEW the exact role the client had ALREADY REJECTED (row 27,
+    31/07). The user caught it by memory (2026-08-10), which is the failure mode
     the standing cross-reference rule exists to prevent.
 
     Conservative on purpose: whole-name boundary match, and only for tracker

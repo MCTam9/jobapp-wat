@@ -669,8 +669,8 @@ def main() -> int:
         # --fast disables per-character typing. On a portal that SCORES behaviour
         # (Cloudflare Turnstile / reCAPTCHA v3) an instant .fill() is one event with no
         # keystrokes or timing entropy, which reads as a bot. Learned the hard way on
-        # 2026-07-30: a --fast pass on Workable (Zero100) got the session flagged and
-        # Vincent had to redo the application by hand. The safe default now WINS over
+        # 2026-07-30: a --fast pass on Workable got the session flagged and
+        # The user had to redo the application by hand. The safe default now WINS over
         # the flag — humanised typing is forced back on and the override is announced,
         # rather than trusting whoever passed --fast to remember which portals score.
         humanize = not args.fast

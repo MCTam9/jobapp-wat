@@ -23,7 +23,7 @@ def test_headings_become_tags_not_hashes():
 
 
 def test_wrapped_paragraph_is_joined_so_bold_survives():
-    html = N.parse("He is grading **whether the reasoning\nwould still be sound**.\n")
+    html = N.parse("They are grading **whether the reasoning\nwould still be sound**.\n")
     assert "<strong>whether the reasoning would still be sound</strong>" in html
     assert "*" not in html
 

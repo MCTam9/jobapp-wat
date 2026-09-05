@@ -15,8 +15,8 @@ letter + ATS-optimised CV per role, and auto-fill the employer's application for
 **New here? Start at [`SETUP.md`](SETUP.md)**, then run `python tools/doctor.py`
 to verify your setup. See [`CLAUDE.md`](CLAUDE.md) for the full architecture and
 conventions, [`workflows/README.md`](workflows/README.md) for the routing table,
-pipeline chain, and anti-patterns, and [`HANDOFF.md`](HANDOFF.md) for current
-session state before making changes.
+pipeline chain, and anti-patterns, and [`HANDOFF.md`](HANDOFF.md) for the
+system changelog: what broke in the framework and what was changed.
 
 ## Operating principle — prepare, never auto-submit
 
@@ -65,7 +65,7 @@ tests/          # pytest, mirrors tools/ layout
 .tmp/           # Disposable intermediates (scraped HTML/JSON)
 CLAUDE.md       # Agent instructions — read first
 SETUP.md        # New-user onboarding — wire the repo to your own accounts/profile
-HANDOFF.md      # Session-to-session catch-up — read before changes
+HANDOFF.md      # De-identified system changelog — read before changes
 ```
 
 Health check: `python tools/doctor.py` validates the whole setup (deps, secrets,

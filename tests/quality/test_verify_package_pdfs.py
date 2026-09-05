@@ -20,7 +20,7 @@ pytest.importorskip("pypdf")
 import verify_package_pdfs as v  # noqa: E402
 
 
-CV_SOURCE = """# MAN CHENG (VINCENT) TAM
+CV_SOURCE = """# ALEX JORDAN RIVERA
 **Applied AI Engineer**
 London, UK / a@b.com / +44 0000
 
@@ -31,7 +31,7 @@ London, UK / a@b.com / +44 0000
 - Automated deployment with four GitHub Actions workflows and continuous integration.
 """
 
-OTHER_CV = """MAN CHENG (VINCENT) TAM
+OTHER_CV = """ALEX JORDAN RIVERA
 ARCHITECTURAL ASSISTANT
 London, UK / a@b.com / +44 0000
 EXPERIENCE

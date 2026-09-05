@@ -27,7 +27,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _jobio import load_jobs  # noqa: E402  (shared loud loader + title<->position)
-from _cli import die, run, EXIT_REFUSED  # noqa: E402
+from _cli import die, run, EXIT_REFUSED, EXIT_USAGE  # noqa: E402
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_CONFIG = _REPO_ROOT / "config" / "search.yaml"
@@ -161,6 +161,10 @@ def main() -> int:
                          "(title/location/age), so false drops can be audited")
     args = ap.parse_args()
 
+    if not args.config.exists():
+        die(f"--config not found: {args.config}", EXIT_USAGE,
+            fix="cp config/search.sample.yaml config/search.yaml, then edit the "
+                "searches and filters for the roles you want")
     filters = (yaml.safe_load(args.config.read_text(encoding="utf-8")) or {}).get("filters", {})
     config_max_age = filters.get("max_age_days")
     if args.max_age_days is not None:
@@ -180,7 +184,7 @@ def main() -> int:
     # A CLI window TIGHTER than the config's deletes roles the configured policy
     # would have kept, and says only "age: N" about it. On 2026-09-02 a --max-age-days
     # 14 against a config of 30 binned 171 in-policy roles, among them Mace's Applied
-    # AI Developer (which Vincent then found himself), Ashby's Design Engineer and
+    # AI Developer (which the user then found themselves), Ashby's Design Engineer and
     # Luma's Creative Technologist. Nothing in the run was wrong enough to notice.
     # So the tightening now has to be said out loud, priced first.
     if config_max_age is not None and args.max_age_days is not None \

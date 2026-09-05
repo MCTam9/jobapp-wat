@@ -62,7 +62,7 @@ def test_evidence_is_taken_from_skills_not_from_do_not_claim_notes(tmp_path):
     """
     prof = _profile(tmp_path, {
         "skills": {"tools": ["Rhino"]},
-        "_ai_tooling_note": "He does NOT use CrewAI. Never write CrewAI.",
+        "_ai_tooling_note": "They does NOT use CrewAI. Never write CrewAI.",
     })
     doc = _doc(tmp_path, "Acme_AIEngineer", "CV.md",
                "**AI:** agent frameworks (CrewAI), prompt engineering.")
@@ -124,8 +124,8 @@ def test_a_contrast_is_not_a_claim(tmp_path):
     doc = _doc(tmp_path, "Acme_AIEngineer", "CoverLetter.md",
                "Having built the layer that LangGraph abstracts, I know what it does.")
     # Silent, not merely non-failing: a contrast needs no currently_learning entry
-    # either. Asking him to declare an intent to learn LangGraph here would be
-    # asking him to weaken the sentence.
+    # either. Asking them to declare an intent to learn LangGraph here would be
+    # asking them to weaken the sentence.
     assert asd.scan([doc], asd.profile_corpus(prof)) == {}
 
 
@@ -149,23 +149,31 @@ def test_the_audit_and_the_write_time_gate_share_one_watchlist():
     import lint_application
     assert asd.WATCHLIST is lint_application.KNOWN_TECH
     for term in ("ArcGIS", "CrewAI", "LlamaIndex"):
-        assert term in asd.WATCHLIST, f"{term} was ruled out by Vincent; the gate must check it"
+        assert term in asd.WATCHLIST, f"{term} was ruled out by the user; the gate must check it"
 
 
-def test_a_learnable_adjacent_tool_is_hedged_only_never_evidence():
-    """Vincent's standing rule (2026-08-15): "if the tool is easily learnable and
-    similar to my current stack, you can include in the cv and letters".
+LEARNABLE = ("ArcGIS", "CrewAI", "LlamaIndex", "n8n", "Zapier",
+             "Power Automate", "Microsoft Copilot")
 
-    That makes it a FLAT-vs-HEDGED question, not true-vs-false. ArcGIS, CrewAI,
-    LlamaIndex, n8n, Zapier, Power Automate and Microsoft Copilot are declared
-    to-dos, so they may appear behind "Currently building:" — but they must stay
-    out of the EVIDENCE corpus, or declaring an intent to learn n8n would silently
-    license "n8n" as a flat skills-line entry, which is the overreach being caught.
+
+def test_a_learnable_adjacent_tool_is_hedged_only_never_evidence(tmp_path):
+    """The user's standing rule (2026-08-15): a tool that is easily learnable and
+    adjacent to the current stack may appear in a CV or letter.
+
+    That makes it a FLAT-vs-HEDGED question, not true-vs-false. A declared to-do
+    may appear behind "Currently building:" and must stay OUT of the evidence
+    corpus, or declaring an intent to learn a tool would silently license it as a
+    flat skills-line entry, which is the overreach being caught.
+
+    Built on a fixture rather than the live profile: the property is generic, and
+    binding it to a gitignored file made it unrunnable on a fresh clone.
     """
-    prof = ROOT / "profile" / "master_profile.json"
+    prof = _profile(tmp_path, {
+        "skills": {"tools": ["Python", "Rhino"]},
+        "currently_learning": list(LEARNABLE),
+    })
     corpus, declared = asd.profile_corpus(prof), asd.learning_terms(prof)
-    for term in ("ArcGIS", "CrewAI", "LlamaIndex", "n8n", "Zapier",
-                 "Power Automate", "Microsoft Copilot"):
+    for term in LEARNABLE:
         assert any(asd._mentions(e, term) for e in declared), f"{term} must be declared"
         assert not asd._mentions(corpus, term), \
             f"{term} is a to-do but leaked into the evidence corpus"
@@ -206,32 +214,44 @@ def test_a_declared_todo_stated_as_a_todo_is_silent(tmp_path):
     assert asd.scan([doc], asd.profile_corpus(prof), asd.learning_terms(prof)) == {}
 
 
+@pytest.mark.owner
 def test_the_live_profile_and_output_tree_agree_on_the_hedged_terms():
-    """Regression on the real repo: no NEW flat drift may appear.
+    """Regression on the OWNER'S real corpus: no NEW flat drift may appear.
 
     Every known claim is named so this test STATES the debt rather than hiding it,
-    and fails the moment a new one is introduced. ArcGIS/CrewAI/LlamaIndex are
-    ruled-out fabrications left in place because the documents are already sent and
-    are the record of what the employer holds; the rest await Vincent's call.
+    and fails the moment a new one is introduced. Some are ruled-out fabrications
+    left in place because the documents are already sent and are the record of what
+    the employer holds; the rest await the user's call.
+
+    Marked `owner` and deselected by default: its subject is the real profile and
+    the real package tree, both gitignored, so it cannot be fixtured without
+    testing nothing. It also used to pass VACUOUSLY on a clone — rglob returned
+    nothing, so the empty set was trivially a subset of `known` and the suite went
+    green having audited zero documents. The `assert docs` below is what stops that
+    ever reading as a pass again.
+
+        python -m pytest -m owner
     """
     known = {"LlamaIndex", "CrewAI", "ArcGIS", "Zapier", "Copilot", "n8n",
              "Docker", "Azure", "pandas", "Vertex AI", "Terraform"}
     prof = ROOT / "profile" / "master_profile.json"
+    assert prof.exists(), "owner-only test: no real profile present"
     docs = sorted(p for p in (ROOT / "output").rglob("*.md")
                   if p.name.startswith(("CV", "CoverLetter", "FollowUp")))
+    assert docs, "output/ holds no packages — this audit must never green-out empty"
     found = asd.scan(docs, asd.profile_corpus(prof), asd.learning_terms(prof))
     flat = {t for t, r in found.items() if r["flat"]}
     assert flat <= known, f"new unevidenced claim(s): {sorted(flat - known)}"
 
 
 def test_extending_a_skill_is_a_to_do_not_a_claim(tmp_path):
-    """Vincent's ruling, 2026-08-19: "it's okay to state that I'm extending my
-    skills". The QBRE letter said "I am extending that side through
+    """The user's ruling, 2026-08-19: it is okay to state that a skill is being
+    extended. One sent letter said "I am extending that side through
     Rhino.Inside.Revit and Dynamo" and the audit read it as a flat claim.
     """
     prof = _profile(tmp_path, {"skills": {"tools": ["Revit", "AutoCAD"]},
                                "currently_learning": ["Rhino.Inside.Revit", "Dynamo for Revit"]})
-    doc = _doc(tmp_path, "QBRE_ArchitecturalAssistant", "CoverLetter.md",
+    doc = _doc(tmp_path, "Northgate_ArchitecturalAssistant", "CoverLetter.md",
                "I work in Revit and AutoCAD, and I am extending that side "
                "through Rhino.Inside.Revit and Dynamo.")
     assert asd.scan([doc], asd.profile_corpus(prof), asd.learning_terms(prof)) == {}

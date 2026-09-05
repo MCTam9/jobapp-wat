@@ -53,6 +53,44 @@ Enforced deterministically: `.claude/hooks/wat_guard.py` (a `PreToolUse` hook on
 Bash) BLOCKS inline Google Sheets writes and browser automation that bypass
 `tools/`. Hitting it is the signal to route through, or build, a tool.
 
+## Writing about incidents (this repo is published)
+
+The self-improvement loop above asks you to record what you learned in the workflow.
+That is right, and it is also how personal data gets into a published repository:
+recording an incident faithfully and naming the company involved feel like the same
+act. They are not.
+
+**Keep the date, the mechanism, the measurement and the consequence. Drop the
+proper noun.** The lesson survives that trade completely — "a large practice sifts
+on paper" generalises, and the same sentence with a company name does not.
+
+1. **Prose gets a role descriptor**, never an invented company name: "a large
+   architecture practice", "a data consultancy", "the interviewer", "the user". An
+   invented name reads as a real fact, so a future agent will try to reconcile it
+   against the tracker, find nothing, and either delete the lesson or fabricate a
+   row to match it. A role descriptor is self-evidently a category.
+2. **Test data and CLI examples get an invented name from the roster**, because a
+   role descriptor cannot be a directory name, a dedup key or a substring
+   collision: `Acme`, `Northgate`, `Beacon`, `Calder`, `Marchmont`, `Halliwell`,
+   `Fairhaven`; `example.com` and `fixture.co.uk` for domains; Ofcom's reserved
+   `07700 900xxx` range for phone numbers. A person always comes from
+   `tests/persona.py`. A name outside the roster is visibly out of convention.
+3. **Identity that is genuinely operational lives in a gitignored file** that the
+   tracked file cites by path: `HANDOFF.local.md` for live application state,
+   `config/*.yaml` for targets and contacts, `output/` for packages. Use this
+   sparingly — a lesson does not need the name to stay true.
+
+Quoting a third party is a separate matter: an interviewer's words are their
+speech, not just an attributable fact. Paraphrase rather than merely unattribute.
+
+Enforced, not merely documented: `tools/leakcheck.py` scans tracked files against a
+denylist held OUTSIDE the repo, `.githooks/pre-commit` and `commit-msg` run it, and
+a `PreToolUse` hook on `Write|Edit` blocks the write itself. **A hit is fixed by
+removing the identifier, never by adding the term to the denylist.** The gate holds
+the identifiers; it cannot hold the narrative ("rejected after round two for a role
+paying 75-110k" is still personal with every name removed), so this section is read
+as well as run.
+
 ## The Self-Improvement Loop
 
 Every failure is a chance to make the system stronger:
@@ -79,7 +117,7 @@ workflows/      # Markdown SOPs defining what to do and how
 credentials.json, token.json  # Google OAuth (gitignored)
 output/         # masters at the root: CV_Master_*.md/.pdf, CoverLetter_Master.md.
                 #   These are NOT packages, have no application state, never move.
-  pending/<Company>_<Role>/   # Status New or Interested. The ONLY folder Vincent
+  pending/<Company>_<Role>/   # Status New or Interested. The ONLY folder the user
                               #   browses, so its value is its SHORTNESS. Write new
                               #   packages here.
   sent/<Company>_<Role>/      # Applied and beyond. Agent-accessed; you find these

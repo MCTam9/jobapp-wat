@@ -130,7 +130,8 @@ def test_status_filter_is_case_insensitive_and_accepts_a_list():
 
 
 def test_company_filter_is_anchored():
-    """--company SOM must not match "Thomson"; the tracker learned this the hard
-    way when a single wrong hit was written silently."""
-    rows = [row(company="SOM"), row(company="Thomson Partners")]
-    assert [r["company"] for r in Q.filter_rows(rows, company="SOM")] == ["SOM"]
+    """--company ARC must not match "Marchmont", which contains those letters
+    without them being a token; the tracker learned this the hard way when a
+    single wrong hit was written silently."""
+    rows = [row(company="ARC"), row(company="Marchmont Partners")]
+    assert [r["company"] for r in Q.filter_rows(rows, company="ARC")] == ["ARC"]

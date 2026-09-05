@@ -1,0 +1,169 @@
+# What the scraper looks for. COPY THIS FILE to config/search.yaml and edit it:
+#     cp config/search.sample.yaml config/search.yaml
+# The real file is gitignored, because which companies and roles you chase is
+# your data, not the framework's.
+#
+# `searches` is a list of (query, location) pairs run against each board.
+# Keep queries tight — one role family per entry gives cleaner results than a
+# kitchen-sink OR query.
+
+# HOW TO RETUNE THIS LIST, which matters more than the list itself.
+# Measure, do not guess: run every query, then count how many of its results
+# survived filtering AND pre-ranked >= 60. Findings that came out of doing that:
+#   - A whole role family was MISSING and turned out to be the highest-yield
+#     query of the sweep. Look for the family that matches your strongest
+#     shipped artifact, not the family that matches your job title.
+#   - Literal titles beat abstract ones. A board ranks an exact-title match far
+#     above a loose synonym, so "Part 2 Architectural Assistant" finds roles that
+#     "Computational Designer" buries.
+#   - Queries pinned to a WIDER location than your filter allows return zero
+#     usable rows: every hit is deleted by location_allow, and you paid
+#     residential-proxy bandwidth for them.
+#   - A query that stops yielding is a candidate for removal. Re-measure
+#     periodically; the market moves.
+searches:
+  - query: "Full Stack Engineer"
+    location: "London, United Kingdom"
+  - query: "AI Engineer"
+    location: "London, United Kingdom"
+  - query: "Architectural Assistant"
+    location: "London, United Kingdom"
+
+# Boards to scrape (adapters exist for these). Add more later.
+# NOTE: linkedin/indeed are query-driven (run each `searches` entry). Dezeen Jobs
+# is LOCATION-driven, not query-driven — it lists all architecture/design roles
+# for a location, so it ignores `searches` and is run as:
+#   python tools/scraping/dezeen_search.py --location london --since <1st-of-month>
+# Always pass --since to keep it to the current month and skip already-reviewed
+# postings.
+boards:
+  - linkedin
+  - indeed
+  - dezeen
+
+# Instagram handles for instagram_search.py (small studios post hiring on IG and
+# nowhere else). VERIFY each handle on instagram.com before trusting it — a wrong
+# handle just yields 0 posts. Each entry is either "handle" or {handle, company}.
+instagram_accounts:
+  - {handle: archjobs, company: ""}                      # aggregator
+  - {handle: dezeenjobs, company: ""}                    # aggregator
+
+# Filtering applied after scraping (case-insensitive substring match).
+filters:
+  # Drop a listing if its title contains any of these.
+  exclude_title:
+    - "senior"
+    - "principal"
+    - "head of"
+    - "director"
+    - "lead "
+    - "manager"
+  # Rescue list: titles containing any of these are KEPT even if they also hit
+  # exclude_title — for Part II / junior roles where a seniority word is benign
+  # (e.g. "Part 2 project lead", "recently qualified architect"). Keep these
+  # terms unambiguously junior so a genuine "Senior ..." role is never rescued.
+  keep_title_override:
+    - "part 2"
+    - "part ii"
+    - "architectural assistant"
+    - "recently qualified"
+    - "graduate"
+    - "junior"
+  # Keep only listings whose location matches one of these (empty = keep all).
+  # London-only: "london" still matches "Hybrid work in London" and "Remote in
+  # London"; bare "Remote", "United Kingdom", and other cities are dropped.
+  #
+  # BOROUGHS/DISTRICTS (added 2026-07-30 after an audit of what the filter binned):
+  # matching on "london" ALONE silently dropped genuinely-London roles whose
+  # location string never says "London" — e.g. "Camden", "Bromley BR1", "Putney",
+  # "Hybrid work in Colindale", "Shepherd's Bush", "Hammersmith W6". That was 13 of
+  # 45 location drops (~29%) in the 2026-07-30 sweep, invisible because the tool only
+  # reported counts. Audit any run with:
+  #   combine_jobs.py --dropped-output .tmp/dropped_audit.json
+  # Deliberately biased toward INCLUSION: a non-London stray is visible and cheap to
+  # drop by eye, whereas a missed London role is invisible. Ambiguous names that also
+  # exist outside London (Richmond, Sutton, Kingston, Barnet) are kept in anyway —
+  # spot-check those in review rather than lose the London ones.
+  location_allow:
+    - "london"
+    # 32 boroughs + the City
+    - "barking"
+    - "dagenham"
+    - "barnet"
+    - "bexley"
+    - "brent"
+    - "bromley"
+    - "camden"
+    - "croydon"
+    - "ealing"
+    - "enfield"
+    - "greenwich"
+    - "hackney"
+    - "hammersmith"
+    - "fulham"
+    - "haringey"
+    - "harrow"
+    - "havering"
+    - "hillingdon"
+    - "hounslow"
+    - "islington"
+    - "kensington"
+    - "chelsea"
+    - "kingston upon thames"
+    - "lambeth"
+    - "lewisham"
+    - "merton"
+    - "newham"
+    - "redbridge"
+    - "richmond upon thames"
+    - "southwark"
+    - "tower hamlets"
+    - "waltham forest"
+    - "wandsworth"
+    - "westminster"
+    # common district names that appear in listings without "London"
+    - "shoreditch"
+    - "hoxton"
+    - "clerkenwell"
+    - "farringdon"
+    - "holborn"
+    - "canary wharf"
+    - "soho"
+    - "mayfair"
+    - "marylebone"
+    - "fitzrovia"
+    - "paddington"
+    - "victoria"
+    - "waterloo"
+    - "king's cross"
+    - "kings cross"
+    - "whitechapel"
+    - "aldgate"
+    - "moorgate"
+    - "shepherd's bush"
+    - "shepherds bush"
+    - "putney"
+    - "wimbledon"
+    - "battersea"
+    - "vauxhall"
+    - "brixton"
+    - "peckham"
+    - "bermondsey"
+    - "camberwell"
+    - "deptford"
+    - "woolwich"
+    - "stratford"
+    - "colindale"
+    - "wembley"
+    - "chiswick"
+    - "acton"
+    - "hampstead"
+    - "highgate"
+    - "homerton"
+    - "coulsdon"
+    - "ilford"
+  # Posted-within window, in days (best-effort; boards report age coarsely).
+  max_age_days: 30
+
+# How many result pages to pull per search per board (each page ~25 jobs).
+pages_per_search: 2

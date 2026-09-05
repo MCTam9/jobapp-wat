@@ -264,9 +264,11 @@ ROWS = [
 
 
 def test_company_match_is_anchored_not_substring():
-    """--company SOM used to match 'Thomson', and would have written to it."""
-    assert not _sheets.company_matches("SOM", "Thomson Reuters")
-    assert _sheets.company_matches("Foster", "Foster Wheeler")      # a real token match
+    """A three-letter --company used to match any word containing those letters,
+    and would have written to the wrong row silently. Here "ARC" sits inside
+    "mARChmont" without being a token of it."""
+    assert not _sheets.company_matches("ARC", "Marchmont Partners")
+    assert _sheets.company_matches("Beacon", "Beacon Wheeler")      # a real token match
     assert _sheets.company_matches("Smith & Newton", "Smith & Newton Architects")
 
 

@@ -158,7 +158,7 @@ output present.
 | Writing a one-off script in the chat to do the work | Build a tool in `tools/`, document it in a workflow. It'll be needed again. |
 | Putting judgment (fit decisions, cover-letter prose) inside a Python tool | Judgment is the agent's job (workflows). Tools stay deterministic — scrape, parse, score, render. |
 | Auto-submitting an application | **Hard refusal.** Prepare only; the user submits. |
-| Sending an outreach email from a tool (or inline) | **Hard refusal.** `create_draft.py` leaves a draft; Vincent reads it and sends. A mistake caught in the drafts folder costs nothing; the same mistake in someone's inbox cannot be taken back. |
+| Sending an outreach email from a tool (or inline) | **Hard refusal.** `create_draft.py` leaves a draft; the user reads it and sends. A mistake caught in the drafts folder costs nothing; the same mistake in someone's inbox cannot be taken back. |
 | Inventing a skill/metric to match a JD keyword | **Hard refusal.** Surface the gap; never fabricate. |
 | Reading only page 1 of search results | Loop pages per `pages_per_search`; log what was capped. |
 | Overwriting `Sheet1` or deleting rows without `--confirm` | **Hard refusal.** Dry-run, wait for the user to type confirmation. |

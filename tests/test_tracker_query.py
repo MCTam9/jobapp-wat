@@ -17,9 +17,9 @@ ROWS = [
     {"_row": 2, "company": "Plinth", "position": "Full Stack Developer", "status": "New",
      "sector": "Tech", "salary": "£90,000+", "link": "https://x/1", "match_score": "80",
      "cv_version": "", "cover_letter": ""},
-    {"_row": 3, "company": "Woldon Architects", "position": "Part 2 Assistant",
+    {"_row": 3, "company": "Northgate Architects", "position": "Part 2 Assistant",
      "status": "Applied", "sector": "A", "salary": "Competitive", "link": "https://x/2",
-     "match_score": "40", "cv_version": "output/sent/Woldon_PartII/CV.pdf", "cover_letter": ""},
+     "match_score": "40", "cv_version": "output/sent/Northgate_PartII/CV.pdf", "cover_letter": ""},
     {"_row": 4, "company": "Acme", "position": "Engineer", "status": "New", "sector": "",
      "salary": "", "link": "https://x/1", "match_score": "", "cv_version": "", "cover_letter": ""},
 ]
@@ -97,7 +97,7 @@ def test_audit_flags_a_package_with_no_tracker_row():
 
 
 def test_audit_is_quiet_on_a_clean_row(tmp_path, monkeypatch):
-    pkg = tmp_path / "output" / "sent" / "Woldon_PartII"
+    pkg = tmp_path / "output" / "sent" / "Northgate_PartII"
     pkg.mkdir(parents=True)
     (pkg / "CV.pdf").write_bytes(b"%PDF-1.4")
     monkeypatch.setattr(Q, "_REPO", tmp_path)

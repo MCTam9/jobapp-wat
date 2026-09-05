@@ -20,8 +20,8 @@ def _decode(raw: str):
 # ------------------------------------------------------------- front matter
 def test_front_matter_splits_envelope_from_body():
     meta, body = G.parse_email_md(
-        "---\nto: studio@tikari.co.uk\nsubject: A tool\n---\n\nHello there.\n")
-    assert meta == {"to": "studio@tikari.co.uk", "subject": "A tool"}
+        "---\nto: studio@fairhaven.co.uk\nsubject: A tool\n---\n\nHello there.\n")
+    assert meta == {"to": "studio@fairhaven.co.uk", "subject": "A tool"}
     assert body == "Hello there."
 
 
@@ -51,8 +51,8 @@ def test_markdown_bullets_are_not_words():
 
 # --------------------------------------------------------------- build_mime
 def test_headers_and_body_survive_the_round_trip():
-    msg = _decode(G.build_mime("studio@tikari.co.uk", "A tool", "Hello there."))
-    assert msg["To"] == "studio@tikari.co.uk"
+    msg = _decode(G.build_mime("studio@fairhaven.co.uk", "A tool", "Hello there."))
+    assert msg["To"] == "studio@fairhaven.co.uk"
     assert msg["Subject"] == "A tool"
     assert "Hello there." in msg.get_payload(decode=True).decode()
 

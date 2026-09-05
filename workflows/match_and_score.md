@@ -76,7 +76,7 @@ keeps raw 10 ≈ 60, the July anchor. Largest tie: 26 → 14, and the survivors 
 the BOTTOM, where ties are harmless. Re-measure K if the profile keyword list grows
 a lot.
 
-### `fit_score` — density is blind to LEVEL, which is what actually filters him
+### `fit_score` — density is blind to LEVEL, which is what actually filters them
 Keyword density measures TOPIC overlap. On 2026-08-08 a £120–150k "AI Product
 Engineer" matched the stack almost perfectly and was unreachable; ~40% of the
 top-scoring band demanded 4+ years. `score_job` now also emits `min_years`,
@@ -86,10 +86,10 @@ top-scoring band demanded 4+ years. `score_job` now also emits `min_years`,
 
 | Signal | Adjustment | Why |
 |---|---|---|
-| years demanded above 2 | −8/yr, cap −24 | 2 is the bar he clears (Torq, Aug 2024–) |
+| years demanded above 2 | −8/yr, cap −24 | 2 is the bar they clears (Torq, Aug 2024–) |
 | senior/staff/principal/lead in title **or self-declared in body** | −15 | aggregators rewrite titles: LinkedIn listed Geomiq's "**Senior** AI Automation Engineer" as plain "AI Automation Engineer" |
 | senior only loosely in body | −5 | weak; "work alongside senior engineers" is excluded outright |
-| junior/graduate/Part II/entry | +10 | the employer expects to hire at his level |
+| junior/graduate/Part II/entry | +10 | the employer expects to hire at their level |
 | max salary ≥ £70k / ≥ £90k | −12 / −20 | Cuvva's "Full Stack Engineer" names no seniority and pays £72–82.5k |
 
 This is deterministic PARSING, not judgment — which to apply for stays the agent's
@@ -108,9 +108,9 @@ normalised string, so short tokens (`ai`, `sql`, `css`) no longer false-match
 inside "detail"/"email"/"success", and spacing/punctuation variants align
 (`next.js`==`nextjs`==`next js`, `full-stack`==`full stack`). A small,
 high-precision `_SYNONYMS` map lets real JD surface forms count for a keyword the
-candidate genuinely has (bare `ai`/`artificial intelligence` → his `ai agents`;
+candidate genuinely has (bare `ai`/`artificial intelligence` → their `ai agents`;
 `reactjs` → `react`; `commercial real estate` → `real estate investment`). Synonyms
-only add true coverage, never a skill he lacks.
+only add true coverage, never a skill they lacks.
 
 **Two calibration lessons (why the old numbers lied):**
 - TARGET_WITH_JD was 24, so a near-perfect fit behind a generic title (Orbital

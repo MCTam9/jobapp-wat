@@ -7,7 +7,7 @@ normal way to enrich (add an email you found later, correct a website) without
 disturbing the status of a conversation already in flight.
 
     python tools/outreach/upsert_target.py --input .tmp/outreach_enriched.json
-    python tools/outreach/upsert_target.py --company "Tikari Works" --website https://tikari.co.uk --sector A
+    python tools/outreach/upsert_target.py --company "Fairhaven Studio" --website https://fairhaven.example.com --sector A
     python tools/outreach/upsert_target.py --input .tmp/outreach_targets.json --dry-run
 
 Patch semantics: only the fields a target carries are written, and Status is

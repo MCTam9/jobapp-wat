@@ -5,8 +5,9 @@ token.json
 oauth_client.json
 
 # Personal data & generated deliverables
-data/profile/
-data/outreach/
+# The whole data/ tree, not two named children: a new data/<anything>/ used to be
+# trackable by default, which is the wrong way round for a directory of documents.
+data/
 output/
 # Your real synthesised profile (a redacted sample is committed; keep the real one local)
 profile/master_profile.json
@@ -14,6 +15,18 @@ profile/master_profile.json
 profile/application_answers.json
 # Your private session-to-session notes
 HANDOFF.local.md
+
+# Your real operating config (samples are committed; copy and edit — see SETUP.md).
+# These hold the companies you target and, in outreach's case, third parties'
+# contact details, which is data about other people and must never be committed.
+config/search.yaml
+config/ats_boards.yaml
+config/outreach.yaml
+
+# Leak-gate denylist, if kept repo-local instead of in ~/.config/jobapp/.
+# The terms must never be committed — a scanner that ships its own terms
+# publishes them (see tools/leakcheck.py).
+.leakcheck/
 
 # Disposable intermediates
 .tmp/

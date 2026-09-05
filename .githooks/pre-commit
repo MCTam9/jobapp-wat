@@ -1,0 +1,7 @@
+#!/bin/sh
+# Refuse a commit that stages a denylisted personal identifier.
+#
+# --require-denylist on purpose: on this machine a missing denylist means the
+# gate is broken, not that there is nothing to check. A contributor who never
+# runs `git config core.hooksPath .githooks` is unaffected.
+exec python3 "$(git rev-parse --show-toplevel)/tools/leakcheck.py" --staged --require-denylist

@@ -6,7 +6,7 @@ tools/quality/lint_application.py, so the rule that caught "I use Cursor daily"
 in a cover letter catches it in a cold email too, and there is still exactly one
 place to fix when a rule changes. A second copy of those checks would drift
 within a month, and the copy that drifted would be the one guarding the emails
-going to firms he most wants to work for.
+going to firms they most wants to work for.
 
 What this adds is the part specific to cold email, where the failure modes are
 different from a cover letter's:
@@ -16,7 +16,7 @@ different from a cover letter's:
                  a typo here is a mail to nobody.
   LENGTH         180 words, 100 for a follow-up. A cold email is read in a gap
                  between two meetings; past a screenful it is archived unread,
-                 and length is the one variable entirely within his control.
+                 and length is the one variable entirely within their control.
   ONE LINK       exactly one. A mail with three links reads as a newsletter and
                  gets filed as one.
   PERSONAL       the firm's name (or the contact's) must appear in the body. The
@@ -137,8 +137,8 @@ def check_personal(body: str, company: str, contact: str = "") -> list[str]:
     low = body.lower()
     if contact and contact.split()[0].lower() in low:
         return []
-    # Match on the distinctive words of the name, so "Tikari Works" is satisfied
-    # by "Tikari" and a firm is not failed for dropping a legal suffix.
+    # Match on the distinctive words of the name, so "Fairhaven Studio" is satisfied
+    # by "Fairhaven" and a firm is not failed for dropping a legal suffix.
     tokens = [t for t in re.findall(r"[a-z0-9]+", (company or "").lower())
               if len(t) > 3 and t not in {"studio", "studios", "architects",
                                           "architecture", "design", "designs",

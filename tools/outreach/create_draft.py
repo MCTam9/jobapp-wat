@@ -1,7 +1,7 @@
 """Turn a linted email.md into a Gmail DRAFT, and record it on the Outreach tab.
 
 THIS TOOL DOES NOT SEND, AND NO TOOL IN THIS REPO DOES. It leaves a draft in
-Vincent's mailbox; he reads it and presses send. That is the same rule as Phase
+The user's mailbox; they reads it and presses send. That is the same rule as Phase
 6, which fills an application form and stops before submit, and it is here for
 the same reason: the review is where the mistakes get caught, and a system that
 sends is a system whose mistakes are already in someone else's inbox.

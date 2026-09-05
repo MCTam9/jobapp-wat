@@ -122,15 +122,15 @@ the signature of a fetch stuck on a challenge page.
 Fix values with `set_fields.py` (patches only the named cells):
 
 ```bash
-python tools/tracker/set_fields.py --link "<url>" cv_version=output/sent/Woldon_PartII/CV.pdf
-python tools/tracker/set_fields.py --company "Woldon" --position "Part 2" sector=A salary="£32,000"
+python tools/tracker/set_fields.py --link "<url>" cv_version=output/sent/Northgate_PartII/CV.pdf
+python tools/tracker/set_fields.py --company "Northgate" --position "Part 2" sector=A salary="£32,000"
 ```
 
 Deleting is gated, deliberately:
 
 ```bash
 python tools/tracker/delete_row.py --link "<url>" --dry-run     # prints the --confirm value
-python tools/tracker/delete_row.py --link "<url>" --confirm "Woldon Architects"
+python tools/tracker/delete_row.py --link "<url>" --confirm "Northgate Architects"
 ```
 
 `--confirm` takes the row's **Company**, exactly as `--dry-run` prints it (the
@@ -179,8 +179,8 @@ python tools/tracker/set_column_align.py --header "Match Score" --align CENTER
 ```
 
 The row-fill convention: white = not applied, yellow = applied, grey = closed or
-withdrawn, red = rejected, green = interview/offer. Turn a row yellow when Vincent
-says he applied (`sheets_set_status.py --status Applied --applied YYYY-MM-DD`).
+withdrawn, red = rejected, green = interview/offer. Turn a row yellow when the user
+says they applied (`sheets_set_status.py --status Applied --applied YYYY-MM-DD`).
 
 ## Hard rules
 - `Sheet1` is the untouched source of record. Never write to it.

@@ -4,27 +4,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tests"))
 
 from apply import form_extract_fields as fe  # noqa: E402
 from apply import form_fill_fields as ff      # noqa: E402
+from persona import PERSONA_ANSWERS, PERSONA_MASTER, EMAIL, FIRST_NAME  # noqa: E402
 
 FIX = Path(__file__).parent / "fixtures"
 PATTERNS, OVERRIDES = fe.load_field_patterns(ROOT / "config" / "form_field_map.yaml")
 
-MASTER = {"name": "Man Cheng (Vincent) Tam",
-          "contact": {"email": "manchengtam004@gmail.com", "phone": "+447922496544"}}
-
-APP_ANSWERS = {
-    "identity": {"first_name": "Man Cheng", "last_name": "Tam", "full_name": "Man Cheng (Vincent) Tam"},
-    "contact": {"email": "manchengtam004@gmail.com", "phone": "+447922496544"},
-    "address": {"line1": "14 Queensborough Mews", "city": "London", "postcode": "W2 3SG", "country": "United Kingdom"},
-    "links": {"linkedin_url": "https://www.linkedin.com/in/man-cheng-tam-6331ab20b", "portfolio_url": "", "github_url": ""},
-    "work_logistics": {"requires_sponsorship": "No", "work_authorisation_text": "British & Portuguese citizenship",
-                       "notice_period": "2 weeks", "salary_expectation": "£42,000–48,000", "willing_to_relocate": "No"},
-    "referral": {"how_did_you_hear": "Company website"},
-    "eeo_defaults": {"gender": "Prefer not to say", "ethnicity": "Prefer not to say",
-                     "disability_status": "Prefer not to say", "veteran_status": "Prefer not to say"},
-}
+MASTER = PERSONA_MASTER
+APP_ANSWERS = PERSONA_ANSWERS
 
 
 def _greenhouse_map():
@@ -107,8 +97,8 @@ def test_resolve_fills_actions(tmp_path):
                "overrides": {}}
     plan = _plan(tmp_path, answers)
     by_source = {a["source"]: a for a in plan["actions"]}
-    assert by_source["first_name"]["value"] == "Man Cheng"
-    assert by_source["email"]["value"] == "manchengtam004@gmail.com"
+    assert by_source["first_name"]["value"] == FIRST_NAME
+    assert by_source["email"]["value"] == EMAIL
     assert by_source["cv_upload"]["action"] == "set_input_files"
     assert by_source["requires_sponsorship"]["action"] == "select_option"
     assert by_source["requires_sponsorship"]["value"] == "No"

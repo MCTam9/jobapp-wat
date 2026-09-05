@@ -65,6 +65,24 @@ def die(message: str, code: int = EXIT_USAGE, *, fix: str = "") -> NoReturn:
     raise CliError(message, code, fix=fix)
 
 
+def mask_value(value: object) -> str:
+    """Redact a value for display: keep the first char + length, hide the rest.
+
+    Lives here rather than beside its first caller because two very different
+    things need it and one of them must stay dependency-light: the form filler
+    keeps PII out of terminal logs, and `leakcheck.py` must be able to report a
+    hit without reprinting the identifier it just found. A leak report that
+    quotes the leak is not a report, it is a second copy, and it lands in CI
+    logs and agent transcripts.
+    """
+    s = str(value)
+    if not s:
+        return "(empty)"
+    if len(s) <= 2:
+        return "\u2022" * len(s)
+    return f"{s[0]}{'\u2022' * min(len(s) - 1, 8)} [{len(s)} chars]"
+
+
 def read_json(path: Path | str, what: str = "--input") -> Any:
     """Read JSON with errors an agent can act on rather than a stack trace."""
     p = Path(path)

@@ -92,7 +92,7 @@ LEAD_IN_CUES = re.compile(
 
 
 # Stating that a skill is being EXTENDED is honest framing, not a claim of
-# experience, and Vincent ruled on 2026-08-19 that it is allowed: "it's okay to
+# experience, and the user ruled on 2026-08-19 that it is allowed: "it's okay to
 # state that I'm extending my skills, just log it as a to-do for that role."
 # Anchored to first person so "extending the API" stays a flat claim about the API.
 # The verb can sit a few words from the term ("I am extending that side through
@@ -190,7 +190,7 @@ def scan(docs: list[Path], corpus: str,
     `learning` holds the declared to-dos. A term in it is RESOLVED once hedged, so
     only its flat mentions are reported: the cv-jd-learnable-skills rule says a
     learnable, adjacent tool BELONGS on the CV behind a "Currently building:" line.
-    What stays banned is stating it flat, as experience he does not have.
+    What stays banned is stating it flat, as experience they does not have.
     """
     declared = {t for t in WATCHLIST if any(_mentions(e, t) for e in learning)}
     absent = [t for t in WATCHLIST if not _mentions(corpus, t)]

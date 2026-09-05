@@ -11,8 +11,8 @@ Matching (fixed 2026-07-29 — see the scoring notes in match_and_score.md):
     "full stack").
   - A small, high-precision SYNONYMS map lets JD surface forms count as evidence
     for a profile keyword the candidate genuinely has (e.g. bare "ai" / "artificial
-    intelligence" evidence his "ai agents"; "reactjs" evidences "react"). Synonyms
-    only ADD real coverage; they never invent a skill he lacks.
+    intelligence" evidence their "ai agents"; "reactjs" evidences "react"). Synonyms
+    only ADD real coverage; they never invent a skill they lacks.
 
 Two modes, auto-detected per job:
   - pre-rank (title only): stubs → score from profile keywords hit in the TITLE.
@@ -81,7 +81,7 @@ _DENSITY_K = 11.0
 # High-precision synonyms: JD surface forms that legitimately evidence a profile
 # keyword the candidate HAS. Keys are exact profile keywords (lower-case); values
 # are extra surface forms. Deliberately conservative — no "machine learning"/"ml"
-# (he does LLM/agentic AI, not classic ML), nothing that would overclaim.
+# (they does LLM/agentic AI, not classic ML), nothing that would overclaim.
 _SYNONYMS: dict[str, list[str]] = {
     "ai agents": ["ai", "artificial intelligence", "genai", "generative ai", "ai-powered", "ai powered"],
     "llm": ["llms", "large language model", "large language models"],
@@ -98,8 +98,8 @@ _NORM_RE = re.compile(r"[^a-z0-9+#]+")
 
 # --------------------------------------------------------------------------- #
 # Level extraction. Keyword density measures TOPIC overlap and is blind to LEVEL,
-# which is the axis Vincent actually gets filtered on: a £120–150k "AI Product
-# Engineer" matches his stack almost perfectly and is unreachable. Measured on the
+# which is the axis the user actually gets filtered on: a £120–150k "AI Product
+# Engineer" matches their stack almost perfectly and is unreachable. Measured on the
 # 2026-08-08 batch, the top-scoring band was ~40% roles demanding 4+ years.
 #
 # This is deterministic PARSING (regex over the JD), not judgment — which of these
@@ -118,7 +118,7 @@ _YOE_CUE = r"(?=[^.\n]{0,60}?\b(?:experience|experienced|working|worked|commerci
 # The figure is often SPELLED OUT, especially in architecture ads: TEO Architects
 # (2026-08-11) asked for "a minimum of three years' post-Part 2 experience" and the
 # digits-only pattern read no bar at all, so the role kept a +10 junior bonus for
-# saying "Part 2" and scored 57 when its real bar is a year above his.
+# saying "Part 2" and scored 57 when its real bar is a year above their.
 _YOE_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
               "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
               "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15}
@@ -159,8 +159,8 @@ _SENIOR_DECL_RE = re.compile(
 
 # Salary as a LEVEL signal. Some JDs carry no seniority word at all yet advertise a
 # band that says it outright: Cuvva's "Full Stack Engineer" reads junior-neutral and
-# pays £72,000–82,500. Vincent's band tops out around £50k, so a floor far above it
-# means the role is pitched above him whatever it calls itself.
+# pays £72,000–82,500. The user's band tops out around £50k, so a floor far above it
+# means the role is pitched above them whatever it calls itself.
 _SALARY_RE = re.compile(r"£\s?(\d{2,3})(?:,(\d{3})|\s?k\b)", re.I)
 
 
@@ -176,7 +176,7 @@ def _max_salary(text: str) -> int | None:
 
 
 # Explicitly junior framing — the strongest positive signal available, because it
-# says the employer expects to hire at his level.
+# says the employer expects to hire at their level.
 _JUNIOR_RE = re.compile(
     r"\b(junior|graduate|entry[- ]level|trainee|apprentice|intern(?:ship)?|"
     r"part\s*(?:2|ii)|architectural assistant|early[- ]career|no experience required)\b", re.I)
@@ -209,7 +209,7 @@ def extract_level(title: str, desc: str) -> dict:
 
     adj = 0
     if min_years is not None:
-        # Two years is the bar he clears (Torq, Aug 2024–). Every year beyond it is
+        # Two years is the bar they clears (Torq, Aug 2024–). Every year beyond it is
         # a real filter, so charge for it — capped, so a "10+ years" ad is dismissed
         # but cannot drag a score below what the density earned by more than 24.
         adj -= min(24, 8 * max(0, min_years - 2))
@@ -220,7 +220,7 @@ def extract_level(title: str, desc: str) -> dict:
     if junior:
         adj += 10
     if max_salary is not None:
-        # Priced above his band => pitched above his level, whatever it is called.
+        # Priced above their band => pitched above their level, whatever it is called.
         if max_salary >= 90_000:
             adj -= 20
         elif max_salary >= 70_000:

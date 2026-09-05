@@ -2,10 +2,10 @@
 
 ## Objective
 For a chosen job, fill out the employer's online application form: enter all of
-Vincent's personal info, upload the tailored CV + cover-letter PDFs, and write
+The user's personal info, upload the tailored CV + cover-letter PDFs, and write
 cohesive answers to any free-text questions so they complement the CV/letter.
 **Fill and upload only — NEVER submit** (README invariant #1). The form is left
-on screen for Vincent to verify and submit himself. **No fabrication**
+on screen for the user to verify and submit themselves. **No fabrication**
 (invariant #2): a field with no real value is skipped and reported, never invented.
 
 ## When to use
@@ -34,7 +34,7 @@ on screen for Vincent to verify and submit himself. **No fabrication**
 | Scrape the form into a field map | **Tool** `form_extract_fields.py` | Deterministic DOM extraction |
 | Write the free-text answers + pick dropdown-question choices (voice, framing, no fabrication) | **Agent** | Judgment — same as cover-letter prose |
 | Fill fields, select dropdowns, upload files | **Tool** `form_fill_fields.py` | Deterministic; structurally cannot submit |
-| Verify everything + click Submit | **Vincent** | Human gate |
+| Verify everything + click Submit | **The user** | Human gate |
 
 ## Tools
 | Tool | Role | Status |
@@ -103,11 +103,11 @@ answer it fresh in `.tmp/answers.json` rather than bending the stored answer to 
 
 ## Browser for the apply flow — OWN home IP, no proxy (the block fix)
 The apply tools open a **headful, logged-in** window. **Apply runs on the `own`
-driver by default: real Chrome (`channel="chrome"`) on Vincent's OWN home IP, NO
+driver by default: real Chrome (`channel="chrome"`) on the user's OWN home IP, NO
 proxy.** This is the fix for submissions getting flagged: reCAPTCHA v3 / Turnstile
 list *"using a VPN or proxy"* as their #1 spam signal, so filling+submitting through
 the residential proxy gets flagged even with perfect human-typing. Applying is
-authenticated and tied to Vincent's real identity — a genuine applicant uses their
+authenticated and tied to the user's real identity — a genuine applicant uses their
 own network, so the proxy is simply wrong here (it's right for *scraping*, which is
 untouched and stays on the proxy).
 
@@ -119,15 +119,15 @@ at once. Override the apply driver with `JOBAPP_APPLY_DRIVER` (own|proxy|adspowe
   (`.sessions/<slug>`). Log in ONCE first with
   `python tools/scraping/login_session.py --portal <name>` (which now uses the OWN
   home IP for apply portals, matching where you apply). Override the dir with
-  `JOBAPP_APPLY_PROFILE_DIR`. Keep the profile DEDICATED — never Vincent's everyday
-  Chrome profile — so his daily Google/browsing identity stays isolated from automation.
+  `JOBAPP_APPLY_PROFILE_DIR`. Keep the profile DEDICATED — never the user's everyday
+  Chrome profile — so their daily Google/browsing identity stays isolated from automation.
 - **Proxy apply session (legacy fallback):** `apply_session.py start --proxy` (or
   `JOBAPP_APPLY_DRIVER=proxy`) reverts to the residential-proxy driver. Only for the
   rare case the own IP itself is the problem — expect submit-time flagging.
 - **AdsPower (backup):** pass `--profile-id <id>` (or `JOBAPP_APPLY_DRIVER=adspower`
   + `ADSPOWER_JOBAPP_PROFILE_ID`) to use the old CDP path instead.
 If none is configured (driver resolves to `direct`), the fill tool refuses — a
-visible, logged-in window is required so Vincent can verify + submit.
+visible, logged-in window is required so the user can verify + submit.
 
 ## Own/proxy driver: hold the window open (`--hold`)
 AdsPower keeps its own window open after Playwright disconnects; the **own and proxy
@@ -185,14 +185,14 @@ Steps
    question (drawing only on `master_profile.json`, the tailored CV/letter, and any
    `.tmp/*_scored.json` match context) plus any per-role `overrides` (e.g. this
    role's salary). Flag any field where `application_answers.json` is blank and ask
-   Vincent rather than guessing.
+   The user rather than guessing.
 4. **Dry-run, then fill:**
    `python tools/apply/form_fill_fields.py --form-map .tmp/form_map.json --answers .tmp/answers.json --cv output/pending/<..>/CV.pdf --cover-letter output/pending/<..>/CoverLetter.pdf --screenshot .tmp/filled.png --hold 1800 --dry-run`
    `--hold` is NOT optional on the own/proxy drivers (see the driver note above):
-   without it the filled window closes before Vincent can review and submit.
+   without it the filled window closes before the user can review and submit.
    Review the printed plan + the SKIPPED list; then re-run without `--dry-run` to
    fill the live window.
-5. **Hand to Vincent:** the window stays open with everything filled. He checks each
+5. **Hand to the user:** the window stays open with everything filled. They checks each
    field, handles anything skipped (custom dropdowns, consent boxes, captchas), and
    submits. Optionally `track_application` /
    `python tools/tracker/sheets_set_status.py --link "<url>" --status Applied --applied <date>`.
@@ -205,7 +205,7 @@ Steps
   before the click) AND whose text is not submit-like (`_SUBMIT_LIKE_RE`, now on BOTH
   the two-pass and live paths) — never a button or submit control, and **never
   presses Enter** — so it still cannot advance pages or press Apply/Submit.
-  Submission is always Vincent's.
+  Submission is always the user's.
 - **Navigation tripwire (both paths):** every executor action captures `page.url`
   before it runs and asserts it unchanged after; any navigation aborts the fill with
   a loud message and leaves the window for inspection (a fill/select/check must never
@@ -215,7 +215,7 @@ Steps
   answers) to `.tmp/` — treat them as sensitive. The CDP debug port is bound to
   `127.0.0.1` (loopback, but unauthenticated — anything local can drive a live session).
 - Never fabricate: blank source value → skip + report (`skipped_no_value`). Consent
-  checkboxes are always left for Vincent.
+  checkboxes are always left for the user.
 - The only other click is the guarded **add-section** click (`--add-section`): it
   clicks an in-page "Add another …" control to reveal repeated entries (2nd
   Education / Work Experience). HARD SAFETY: the element's visible text must match
@@ -290,7 +290,7 @@ Steps
   resume box is a dropzone; even after mapping its hidden input to `cv_upload` the
   upload did not register in the UI and needed a manual attach. Treat the Workable
   resume field as a manual step.)
-- **Captchas:** never solved; Vincent handles them in the open window.
+- **Captchas:** never solved; the user handles them in the open window.
 - **Anti-spam / bot scoring (BOTH paths — Ashby/Workday reCAPTCHA v3 learned
   2026-07-04; Workable/Cloudflare Turnstile learned 2026-07-10):** these portals
   score the whole session's behaviour. A burst of instant programmatic `.fill()`s
@@ -300,15 +300,15 @@ Steps
   CHARACTER BY CHARACTER with randomised delays BY DEFAULT (`_human_fill`); `--fast`
   reverts to instant fill only for forms with no bot protection. (2026-07-10: the
   two-pass tool was still instant-filling and tripped Cloudflare on a Workable form;
-  Vincent finished it manually in a human session and it passed. Now fixed so the
+  The user finished it manually in a human session and it passed. Now fixed so the
   two-pass path human-types too.) **ROOT-CAUSE FIX (2026-07-20): the apply flow now
-  runs on the `own` driver — real Chrome on Vincent's OWN home IP, NO proxy — by
+  runs on the `own` driver — real Chrome on the user's OWN home IP, NO proxy — by
   default.** reCAPTCHA v3 explicitly flags the residential PROXY itself ("Using a VPN
   or proxy" is the first reason it lists), so the OLD proxy-driver apply flow got the
   SUBMISSION "flagged as possible spam" even with perfect human-typing — the prior
   workaround was for the human to submit from their own network. Now that the whole
   fill+submit happens on the home IP in a real Chrome, that flag reason is gone at the
-  source: Vincent submits directly in the same window. Fill still human-types by
+  source: the user submits directly in the same window. Fill still human-types by
   default (behavioural score) and the human still clicks Submit (invariant #1), which
   further raises the score. Scraping is unchanged (still on the proxy; the two flows
   now use different networks simultaneously). If a portal STILL flags on the own IP
@@ -318,8 +318,8 @@ Steps
   ATS's anti-automation, not our data. The legacy proxy path is still available via
   `apply_session.py --proxy` / `JOBAPP_APPLY_DRIVER=proxy`.
 - **`--fast` is now BLOCKED on bot-scoring portals (learned the hard way 2026-07-30).**
-  `--fast` swaps per-character typing for one instant `.fill()`. On Workable (Zero100)
-  that got the session flagged by Cloudflare Turnstile and Vincent had to redo the
+  `--fast` swaps per-character typing for one instant `.fill()`. On Workable
+  that got the session flagged by Cloudflare Turnstile and the user had to redo the
   application by hand. Adapters that score behaviour now carry `bot_protection: true`
   (workable, ashby, workday, smartrecruiters, teamtailor) and `form_autofill_live.py`
   IGNORES `--fast` for them, printing a loud override notice. Only use `--fast` on a
@@ -327,7 +327,7 @@ Steps
   these portals is that humanised typing costs a minute and protects the submission.
 - **Do NOT re-fill the same form repeatedly.** Every pass re-mutates every field, and
   repeated programmatic rewriting of one form in a single session is itself a bot
-  signal, independent of typing speed. The Zero100 form was filled FOUR times (initial,
+  signal, independent of typing speed. One form was filled FOUR times (initial,
   radio retry, a factual correction, a final paste) before it was flagged. Get the
   answers right in `answers.json` BEFORE the first fill: dry-run, read the plan, read
   the questions off a screenshot if labels are truncated, and only then execute. If a

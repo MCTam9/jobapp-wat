@@ -8,7 +8,7 @@ that fight back, and pointing it at a ten-person studio's website would be both
 overkill and rude.
 
     python tools/outreach/find_contacts.py --input .tmp/outreach_targets.json --output .tmp/outreach_enriched.json
-    python tools/outreach/find_contacts.py --company "Tikari Works" --website https://tikari.co.uk
+    python tools/outreach/find_contacts.py --company "Fairhaven Studio" --website https://fairhaven.example.com
     python tools/outreach/find_contacts.py --company X --website https://x.com --html-file page.html
 
 WHICH ADDRESS WINS, and why it is not the obvious order. A named person beats
@@ -68,7 +68,7 @@ _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 # and a scraper that only reads mailto: links misses most of them.
 #
 # The TLD group is multi-part on purpose: a bare ([A-Za-z]{2,}) captured "co" out
-# of "tikari dot co.uk" and produced studio@tikari.co, a real-looking address at
+# of "fairhaven dot co.uk" and produced studio@fairhaven.co, a real-looking address at
 # a domain that does not exist. Nearly every UK practice on this target list is
 # .co.uk, so the truncated form would have been the COMMON case, and the failure
 # is invisible until the bounce.

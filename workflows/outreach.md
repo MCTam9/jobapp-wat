@@ -8,9 +8,9 @@ conversation per firm. **Never send anything.**
 
 165 applications through the boards produced a ~1.8% interview rate. Every
 interview that went anywhere came from a small or mid-sized firm, and the two
-that went furthest (Crossworks, Divercity) stalled on timing, not on him. The
+that went furthest (Crossworks, Divercity) stalled on timing, not on them. The
 boards are not broken, they are crowded: an advertised role has hundreds of
-applicants and a sift that reads paper, which is the format his profile reads
+applicants and a sift that reads paper, which is the format their profile reads
 worst in. A firm that has not advertised has no queue, and a principal who
 watches a two-minute demo has seen something a CV cannot carry.
 
@@ -24,7 +24,7 @@ and impossible to drop.
 - "Cold email some firms", "reach out to studios directly", "who should I be
   emailing?"
 - "Follow up on the people I emailed" (step 8 — run it weekly)
-- Re-approaching a firm that interviewed him before, now that there is something
+- Re-approaching a firm that interviewed them before, now that there is something
   new to show.
 
 ## Do NOT use for
@@ -57,9 +57,9 @@ step 9, when a conversation becomes a real role.
 
 ## One-time setup
 
-Gmail drafting signs in **as Vincent**, which is a second, separate Google
+Gmail drafting signs in **as the user**, which is a second, separate Google
 identity from the tracker's service account (a service account has no mailbox, so
-it cannot hold a draft). Consent is a browser round-trip: Vincent runs it, the
+it cannot hold a draft). Consent is a browser round-trip: the user runs it, the
 agent cannot.
 
 1. In Google Cloud, same project as the tracker: enable the **Gmail API**, create
@@ -83,7 +83,7 @@ python tools/outreach/build_targets.py --from-tracker --sector A,Tech --output .
 ```
 
 Every candidate is bucketed against Tracker v2 first. Firms mid-process
-(Applied/Interview/Offer) and firms that said no are **excluded**; firms he has
+(Applied/Interview/Offer) and firms that said no are **excluded**; firms they have
 interviewed with are **kept and flagged warm**, because they belong at the top of
 the list, not off it. Read the `.buckets.json` sidecar before a batch: acronyms
 do not normalise (RSHP will not match Rogers Stirk Harbour), so spot-check the
@@ -146,7 +146,7 @@ that works:
 
 1. **Open on something true about them** — from `research.md`, not from their
    About page's adjectives. One sentence.
-2. **What he built, once** — the systems/computational angle, concrete.
+2. **What they built, once** — the systems/computational angle, concrete.
 3. **One link.** The demo. Not the CV, not the portfolio, not all three.
 4. **A small, concrete ask** — twenty minutes, or "worth a conversation?".
 
@@ -177,11 +177,11 @@ with the draft id in one motion. It also checks the `to:` against the address on
 that firm's row, which lint cannot do offline: the right words sent to the wrong
 studio is silent and unrecoverable.
 
-**Then stop.** Tell Vincent the drafts are ready and where. He reads and sends.
+**Then stop.** Tell the user the drafts are ready and where. They reads and sends.
 
 ### 8. Log the send, then work the cadence
 
-After he sends:
+After they sends:
 
 ```bash
 python tools/outreach/set_fields.py --company "Example Studio" --sent
@@ -240,10 +240,10 @@ statuses so the two vocabularies can never be confused for one another.
 
 ## What this workflow does NOT do
 
-- **It does not send email.** It creates drafts. Vincent sends. This is the same
+- **It does not send email.** It creates drafts. The user sends. This is the same
   rule as never auto-submitting an application form, for the same reason.
 - It does not decide who to write to. Bucketing is mechanical; whether a firm is
-  worth the attention is a judgment, and it is Vincent's or the agent's.
+  worth the attention is a judgment, and it is the user's or the agent's.
 - It does not write the email. Research and prose are agent work; the tools carry
   the envelope, the gate, and the record.
 - It does not manage applications. The moment a role is real, Phases 2→5 own it.

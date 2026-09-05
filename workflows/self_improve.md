@@ -49,9 +49,34 @@ that might.
    without the user's OK** (CLAUDE.md) — propose the workflow diff and confirm.
 4. **Verify.** Re-run `tools/doctor.py` (and `pytest -q` if a tool changed). A
    fix that breaks the health check isn't done.
-5. **Record.** Write the HANDOFF `Retro / system-health` line: what broke → what
-   changed (file/tool/workflow) → "verified" or the open follow-up. If nothing
-   broke, write "none" — an honest empty retro is a valid outcome.
+5. **Record — and de-identify while you write, not afterwards.** Write the HANDOFF
+   `Retro / system-health` line: what broke → what changed (file/tool/workflow) →
+   "verified" or the open follow-up. If nothing broke, write "none"; an honest empty
+   retro is a valid outcome.
+
+   This step is where personal data gets into the repo, because recording an
+   incident faithfully and naming the company involved feel like the same act. They
+   are not. **Keep the date, the mechanism, the measurement and the consequence.
+   Drop the proper noun.** See CLAUDE.md "Writing about incidents" for the full
+   convention; the short version:
+
+   - *"a large architecture practice"*, *"the interviewer"*, *"a scale-up"* — a role
+     descriptor, never an invented company name. An invented name reads as a real
+     fact and a future agent will try to reconcile it against the tracker.
+   - Test data and CLI examples are the exception: those need a string with
+     structure (a path, a dedup key), so they use the roster in CLAUDE.md.
+   - Identity that is genuinely operational goes in a gitignored file
+     (`HANDOFF.local.md`, `config/*.yaml`), which the tracked file cites by path.
+
+   The lesson survives this intact. *"A large practice sifts on paper"* generalises;
+   the same sentence with a company name does not.
+6. **Check the gate.** `python tools/leakcheck.py --tree --require-denylist` before
+   you commit. It scans every tracked and about-to-be-tracked file, content and
+   filenames, against a denylist held outside the repository. A hit is fixed by
+   removing the identifier, never by adding the term to the denylist. The
+   `.githooks/pre-commit` hook and the `Write|Edit` hook in `.claude/settings.json`
+   run the same check earlier; this step is the one that catches what the Bash tool
+   wrote around them.
 
 ## Hard rules
 - A fix that lives only in chat (an inline script, a manual sequence you'll repeat)
@@ -59,6 +84,11 @@ that might.
 - Never weaken a `workflows/README.md` invariant to remove friction. Invariants
   are the friction working as intended.
 - No fabrication, no auto-submit — improving the system never overrides these.
+- **No real name of a person or company in a tracked file.** The repo is published;
+  a lesson does not need the name to stay true. `tools/leakcheck.py` enforces the
+  identifiers it can see, but it cannot see the narrative ("rejected after round two
+  for a role paying 75-110k" is still personal with every name removed), so this
+  rule is read as well as run.
 
 ## What this does NOT do
 No scraping, scoring, or submitting. It only critiques and hardens the system.

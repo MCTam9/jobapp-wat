@@ -58,8 +58,8 @@ def test_clean_title_unaffected():
 
 # --- the age-window guard (2026-09-04) ------------------------------------- #
 # A --max-age-days TIGHTER than config silently deleted 171 in-policy roles on
-# 2026-09-02, including Mace's Applied AI Developer, which Vincent then found
-# himself. The run printed only "age:286" and looked healthy. These tests hold
+# 2026-09-02, including Mace's Applied AI Developer, which the user then found
+# themselves. The run printed only "age:286" and looked healthy. These tests hold
 # the guard that makes the tightening cost visible and consented-to.
 
 def _run_cli(tmp_path, monkeypatch, stubs, argv_extra):

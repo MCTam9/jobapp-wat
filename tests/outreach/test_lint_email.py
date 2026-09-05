@@ -26,7 +26,7 @@ def test_a_recipient_that_is_not_an_address_is_caught():
 
 
 def test_a_clean_envelope_passes():
-    assert L.check_envelope({"to": "studio@tikari.co.uk", "subject": "A tool"}) == []
+    assert L.check_envelope({"to": "studio@fairhaven.co.uk", "subject": "A tool"}) == []
 
 
 def test_an_overlong_subject_is_caught():
@@ -75,7 +75,7 @@ def test_an_email_with_no_link_is_caught_but_a_followup_may_omit_it():
     "To whom it may concern,",
     "I am writing to enquire about opportunities.",
     "I came across your website and thought I would reach out.",
-    "My name is Vincent and I am a Part II assistant.",
+    "My name is the user and I am a Part II assistant.",
 ])
 def test_template_openers_are_caught(opener):
     assert "OPENER" in _codes(L.check_shape(opener + " https://x.com/demo"))
@@ -93,13 +93,13 @@ def test_a_good_email_passes_the_shape_checks():
 # --------------------------------------------------------- personalisation
 def test_an_email_that_never_names_the_firm_is_caught():
     """If it would read identically to fifty firms, it is a mailshot."""
-    issues = L.check_personal("A generic note about my work.", "Tikari Works")
+    issues = L.check_personal("A generic note about my work.", "Fairhaven Studio")
     assert "PERSONAL" in _codes(issues)
 
 
 def test_naming_the_firm_or_the_person_satisfies_it():
-    assert L.check_personal("Your Tikari house extension...", "Tikari Works") == []
-    assert L.check_personal("Hi Jane, ...", "Tikari Works", "Jane Smith") == []
+    assert L.check_personal("Your Fairhaven house extension...", "Fairhaven Studio") == []
+    assert L.check_personal("Hi Jane, ...", "Fairhaven Studio", "Jane Smith") == []
 
 
 def test_a_legal_suffix_is_not_required():
@@ -115,7 +115,7 @@ def test_boilerplate_words_alone_do_not_count_as_naming_the_firm():
 # ------------------------------------------------- the imported truth gates
 def test_the_truth_and_tone_gates_are_the_COVER_LETTER_ones_not_copies():
     """A second copy would drift within a month, and the copy that drifted would
-    be the one guarding mail to the firms he most wants to work for."""
+    be the one guarding mail to the firms they most wants to work for."""
     import lint_application as LA
     assert L.check_truth is LA.check_truth
     assert L.check_ai_ness is LA.check_ai_ness

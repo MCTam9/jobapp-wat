@@ -16,11 +16,13 @@ Checks (✅ pass / ❌ required-fail / ⚠️ warn-only):
   6. Profile is yours, not the sample (profile/master_profile.json present, real,
                                         and has the schema's required fields)
   7. data/profile/ populated          (warn — input to build_master_profile)
-  8. config/search.yaml valid         (warn — reminder it ships with example targets)
+  8. config/search.yaml valid         (warn — copied from the sample and edited?)
   9. Browser driver configured        (warn — driver-aware: proxy needs JOBAPP_PROXY,
                                         adspower needs its creds; run preflight --live)
  10. application_answers.json is yours (warn — only the auto-apply form-fill leg
                                         needs it; ships as a redacted sample)
+ 12. Leak gate armed                 (warn — denylist + git hooks, so the repo
+                                      can be published; see tools/leakcheck.py)
  11. Gmail drafting authorised       (warn — Phase 7 outreach only. A SECOND
                                         Google sign-in, as you: the tracker's
                                         service account has no mailbox)
@@ -37,6 +39,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -201,7 +204,8 @@ def check_search_yaml() -> dict:
     p = _REPO_ROOT / "config" / "search.yaml"
     if not p.exists():
         return _check(name, False, False, "config/search.yaml missing",
-                      "restore it; it drives what the scraper looks for")
+                      "cp config/search.sample.yaml config/search.yaml — the real "
+                      "file is gitignored because your targets are your data")
     try:
         import yaml
         cfg = yaml.safe_load(p.read_text()) or {}
@@ -210,10 +214,14 @@ def check_search_yaml() -> dict:
     missing = [k for k in ("searches", "boards", "filters") if k not in cfg]
     if missing:
         return _check(name, False, False, f"missing keys: {', '.join(missing)}",
-                      "see the shipped search.yaml for the expected shape")
+                      "see config/search.sample.yaml for the expected shape")
     n = len(cfg.get("searches") or [])
+    # The sample ships three illustrative queries. Saying "you may still be on the
+    # sample" beats the old wording, which claimed the file held someone else's
+    # targets — it no longer can, because the real one is never committed.
+    hint = " (still the 3 sample queries?)" if n <= 3 else ""
     return _check(name, True, False,
-                  f"{n} searches configured — REVIEW: ships with the original owner's targets",
+                  f"{n} searches configured{hint}",
                   "edit searches/instagram_accounts/filters to your own roles & locations")
 
 
@@ -287,7 +295,7 @@ def check_gmail_outreach() -> dict:
     Worth its own line because the failure is confusing rather than obvious. The
     tracker already authenticates to Google, so "Google works" is true and
     misleading: Sheets uses a service-account key, and a service account has no
-    mailbox, so drafting needs a SECOND sign-in as Vincent himself. Without this
+    mailbox, so drafting needs a SECOND sign-in as the user themselves. Without this
     check the first symptom is create_draft.py failing at the end of a batch of
     written emails, which is the worst possible moment to discover it.
     """
@@ -310,6 +318,33 @@ def check_gmail_outreach() -> dict:
     return _check(name, True, False, "consented; drafts only (no tool can send)")
 
 
+def check_leak_gate() -> dict:
+    """Is the publish gate actually armed? Warn-only: a contributor's clone has no
+    denylist and must still pass, but the OWNER must never be silently unprotected,
+    which is why 'unconfigured' is reported rather than treated as clean."""
+    name = "Leak gate armed (publishing)"
+    fix = ("write terms to ~/.config/jobapp/denylist.txt — outside the repo, one "
+           "per line; then: git config core.hooksPath .githooks")
+    try:
+        sys.path.insert(0, str(_REPO_ROOT / "tools"))
+        from leakcheck import denylist_path
+    except Exception as e:  # pragma: no cover - import guard
+        return _check(name, False, False, f"leakcheck unavailable: {e}", fix)
+    dl = denylist_path()
+    if dl is None:
+        return _check(name, False, False,
+                      "no denylist configured — identifier scan is SKIPPED, not passing",
+                      fix)
+    hooks = subprocess.run(["git", "config", "--get", "core.hooksPath"],
+                           cwd=_REPO_ROOT, capture_output=True, text=True).stdout.strip()
+    if hooks != ".githooks":
+        return _check(name, False, False,
+                      "denylist present, but git hooks are not installed",
+                      "git config core.hooksPath .githooks")
+    return _check(name, True, False, "denylist resolved and git hooks installed",
+                  "verify with: python tools/leakcheck.py --tree --require-denylist")
+
+
 def run_checks(*, no_net: bool) -> list[dict]:
     return [
         check_deps(),
@@ -323,6 +358,7 @@ def run_checks(*, no_net: bool) -> list[dict]:
         check_browser_driver(),
         check_application_answers(),
         check_gmail_outreach(),
+        check_leak_gate(),
     ]
 
 

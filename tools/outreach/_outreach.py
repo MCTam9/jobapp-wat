@@ -62,8 +62,8 @@ COMPANY_COL_INDEX = next(i for i, (_, k) in enumerate(OUTREACH_COLUMNS) if k == 
 
 # The outreach lifecycle, which is a CONVERSATION rather than an application:
 #   Identified  on the list, not yet written to
-#   Drafted     a Gmail draft exists and is waiting for Vincent to read it
-#   Sent        he sent it; the follow-up clock starts here
+#   Drafted     a Gmail draft exists and is waiting for the user to read it
+#   Sent        they sent it; the follow-up clock starts here
 #   Replied     they answered (anything at all)
 #   Meeting     a call or coffee is booked
 #   Converted   became a real role; a Tracker v2 row now owns it
@@ -177,7 +177,7 @@ def plan_outreach_writes(targets: list[dict], existing: list[dict], *,
                 # The Company cell is the identity that was just MATCHED, so
                 # rewriting it can only ever change its spelling. Re-running the
                 # build with a source that says "Cross Works" would otherwise
-                # rename a row that says "Crossworks", and the name Vincent
+                # rename a row that says "Crossworks", and the name the user
                 # recognises would churn with whichever source ran last.
                 # Correcting a name is a deliberate act: set_fields.py.
                 cells.pop(COMPANY_COL_INDEX, None)

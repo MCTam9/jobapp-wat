@@ -91,19 +91,19 @@ def test_unknown_titles_route_to_same_company_new_role_not_closed():
 
 
 def test_recruiter_posting_names_client_only_in_title():
-    """Jack & Jill posted "Applied AI Engineer at Seamflow" with company="Jack &
-    Jill"; company matching saw an unknown recruiter and bucketed as NEW the exact
-    role Seamflow had already rejected (row 27). Caught by Vincent's memory on
-    2026-08-10 — the one backstop the standing rule exists to replace."""
-    tracker = [{"company": "Seamflow", "position": "Applied AI Engineer",
+    """A recruiter posted "Applied AI Engineer at Calder AI" under its OWN name,
+    so company matching saw an unknown agency and bucketed as NEW the exact role
+    the client had already rejected. It was caught by a person remembering the
+    rejection (2026-08-10), which is the backstop this rule exists to replace."""
+    tracker = [{"company": "Calder AI", "position": "Applied AI Engineer",
                 "status": "Rejected", "applied": "31/07/2026",
-                "link": "https://jobs.ashbyhq.com/seamflow/x"}]
-    scraped = [{"company": "Jack & Jill",
-                "position": "Applied AI Engineer at Seamflow",
+                "link": "https://jobs.ashbyhq.com/calder/x"}]
+    scraped = [{"company": "Halliwell Search",
+                "position": "Applied AI Engineer at Calder AI",
                 "link": "https://uk.linkedin.com/jobs/view/abc"}]
     b = cr.cross_reference(scraped, tracker)
     assert not b["new"], "a rejected role remarketed by a recruiter must not be NEW"
-    assert b["closed"] and b["closed"][0]["_tracker"][0]["company"] == "Seamflow"
+    assert b["closed"] and b["closed"][0]["_tracker"][0]["company"] == "Calder AI"
 
 
 def test_short_tracker_names_do_not_false_match_inside_titles():

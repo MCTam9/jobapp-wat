@@ -29,7 +29,9 @@ adapters:
   successfactors:
     match:
       html_markers: ['successfactors', 'careersection', 'sfcareer', 'bizx', 'jobapply', 'sap sf']
-      host_patterns: ['*.sapsf.com', '*.successfactors.com', 'careers.ey.com', '*dentons*']
+      # Add your own known custom hosts here as you meet them; the platform
+      # domains below are the ones that generalise.
+      host_patterns: ['*.sapsf.com', '*.successfactors.com']
     waits: ['.jobApplication', '[data-sf-role]', 'form']
     shadow_hosts: []
     combobox:
@@ -62,7 +64,7 @@ adapters:
   # DELIBERATELY NOT MAPPED: `self_employed_registered`. Its answer is a fact we do not
   # hold, and all three radio groups on this form render label="Yes", so a blanket
   # free_text "Yes" would fire on ALL of them and fabricate this one. It stays
-  # unmatched → Vincent answers it in the window. Do not "fix" this with an override.
+  # unmatched → the user answers it in the window. Do not "fix" this with an override.
   now_remote:
     match:
       html_markers: ['now-remote']
@@ -118,13 +120,14 @@ adapters:
   teamtailor:
     bot_protection: true   # anti-bot scoring assumed; treat as protected
     match:
-      # Teamtailor is often served from a CUSTOM domain (Yoto = careers.yotoplay.com),
-      # where the word "teamtailor" may not appear in the first 20k of HTML that
-      # detect_adapter inspects — that run fell through to `generic` (2026-07-30).
-      # The `candidate[...]` form-field names are Teamtailor's real fingerprint and
-      # survive custom branding, so match on those too, and list known custom hosts.
+      # Teamtailor is often served from the EMPLOYER'S OWN domain, where the word
+      # "teamtailor" may not appear in the first 20k of HTML that detect_adapter
+      # inspects — one such run fell through to `generic` (2026-07-30). The
+      # `candidate[...]` form-field names are Teamtailor's real fingerprint and
+      # survive custom branding, so match on those too. Add custom hosts you meet
+      # to host_patterns.
       html_markers: ['teamtailor', 'candidate[consent_given]', 'candidate[answers_attributes]']
-      host_patterns: ['*.teamtailor.com', 'careers.yotoplay.com']
+      host_patterns: ['*.teamtailor.com']
     # Wait for LATE-rendering anchors, not 'form'/'input' which exist on first paint
     # (that mistake is what under-scanned the now_remote form — see that adapter).
     waits:
@@ -151,7 +154,7 @@ adapters:
       # by hand. Anchored so it cannot swallow "Upload CV" / "Additional files".
       cover_letter_text: ['^cover letter$']
 
-  # workable — apply.workable.com/j/<shortcode>/apply. Added 2026-07-30 (Zero100).
+  # workable — apply.workable.com/j/<shortcode>/apply. Added 2026-07-30.
   # Find the apply URL from the public widget API rather than guessing:
   #   curl 'https://apply.workable.com/api/v1/widget/accounts/<company>?details=true'
   # returns each job's shortcode + canonical apply URL. The jobs.workable.com/view/...
@@ -252,7 +255,7 @@ adapters:
       # Ashby renders ONE combined name box (label "Name", id/name
       # "_systemfield_name"), not first/last. The global map's `full_name` pattern
       # '^name$' would have caught it, but field_overrides acts as an ALLOW-LIST
-      # here, so a key that isn't listed never matches. Seen live on Seamflow
+      # here, so a key that isn't listed never matches. Seen live on an Ashby board
       # 2026-07-31: the applicant's own name came back unmapped.
       full_name: ['^name$', '_systemfield_name']
       # Ashby Yes/No segmented controls are handled by select_yesno.py, not here.

@@ -104,13 +104,13 @@ def test_the_status_taxonomies_agree():
 
 def test_the_artifact_path_shape_is_defined_in_one_place():
     import _sheets as S
-    assert S.CV_ARTIFACT_RE.match("output/sent/Woldon_PartII/CV.pdf")
-    assert S.CV_ARTIFACT_RE.match("output/pending/Woldon_PartII/CV.pdf")
+    assert S.CV_ARTIFACT_RE.match("output/sent/Northgate_PartII/CV.pdf")
+    assert S.CV_ARTIFACT_RE.match("output/pending/Northgate_PartII/CV.pdf")
     # the pre-2026-07-31 flat form must now be REFUSED, not merely unconventional
-    assert not S.CV_ARTIFACT_RE.match("output/Woldon_PartII/CV.pdf")
-    assert not S.CV_ARTIFACT_RE.match("output/archive/Woldon_PartII/CV.pdf")
-    assert not S.CV_ARTIFACT_RE.match("output/sent/Woldon_PartII")
-    assert not S.CV_ARTIFACT_RE.match("Woldon_PartII (Part II)")
+    assert not S.CV_ARTIFACT_RE.match("output/Northgate_PartII/CV.pdf")
+    assert not S.CV_ARTIFACT_RE.match("output/archive/Northgate_PartII/CV.pdf")
+    assert not S.CV_ARTIFACT_RE.match("output/sent/Northgate_PartII")
+    assert not S.CV_ARTIFACT_RE.match("Northgate_PartII (Part II)")
 
 
 def test_row_selecting_tools_offer_the_same_selectors():
@@ -131,7 +131,7 @@ def test_row_selecting_tools_offer_the_same_selectors():
 # `drafts().send` is listed separately from `messages().send` because it is the
 # easy one to add by accident: it sits one method away from the draft creation
 # this repo DOES do, reads as a natural completion of it, and would turn the
-# outreach tools from "prepares mail" into "sends mail on his behalf".
+# outreach tools from "prepares mail" into "sends mail on their behalf".
 _SEND_CALLS = re.compile(
     r"messages\(\)\s*\.\s*send|drafts\(\)\s*\.\s*send|\.send\(\s*userId"
     r"|import\s+smtplib|smtplib\.|SMTP_SSL\(|\.sendmail\(")
@@ -144,7 +144,7 @@ def test_no_tool_ever_sends_email():
     the form, the human submits", and prose is what it was before Phase 6 made it
     a tool boundary. The scope the token carries (gmail.compose) permits sending,
     because Google publishes no drafts-only scope, so the ONLY thing standing
-    between this repo and an agent that mails strangers on Vincent's behalf is
+    between this repo and an agent that mails strangers on the user's behalf is
     that no code does it. That is worth an assertion rather than a convention.
     """
     offenders = []

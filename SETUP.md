@@ -64,10 +64,15 @@ you're done with Part 1.
 The assistant can do almost everything, but three things need **your** accounts and
 so only you can set them up. Do them once and you're finished forever.
 
-First, make your own private settings file:
+First, make your own private settings files. Each one has a committed `.sample`
+you copy and edit; the copy you edit is gitignored, so your keys, your targets and
+anyone's contact details never reach the repository:
 
 ```bash
 cp .env.example .env
+cp config/search.sample.yaml      config/search.yaml       # what to search for
+cp config/ats_boards.sample.yaml  config/ats_boards.yaml   # company boards to watch
+cp config/outreach.sample.yaml    config/outreach.yaml     # cold-outreach targets
 ```
 
 This creates a file called `.env` (it stays private on your computer). Open it in
@@ -243,6 +248,7 @@ These are built in and protect you — don't turn them off:
 | `doctor.py`: **Browser ❌ "JOBAPP_PROXY is empty"** | No proxy set → paste your residential proxy line into `.env` as `JOBAPP_PROXY=host:port:user:pass` |
 | `preflight --live`: **hard-walled / blocked** | The proxy IP is flagged, or the site wants a real window → try again, or add `JOBAPP_HEADFUL=1` in `.env` |
 | `doctor.py`: **profile is the sample ⚠️** | You haven't built your profile yet → put CVs in `data/profile/` and say "build my profile" |
+| `doctor.py`: **config/search.yaml missing** | You skipped a copy step → `cp config/search.sample.yaml config/search.yaml` (same for `ats_boards` and `outreach`). The real files are gitignored on purpose |
 | `doctor.py`: **application_answers is yours ⚠️** | Only needed for form-filling → `cp profile/application_answers.sample.json profile/application_answers.json` and fill in your real values |
 | An application says **"flagged as spam"** | The site blocks assisted fills → fill those few fields by hand and submit; the rest is already done |
 | **Anything else** | Paste the exact message into the chat and ask — the assistant can almost always diagnose and fix it |
@@ -254,5 +260,5 @@ the next thing to do.
 
 *More detail, if you want it: the running order of the pipeline and the safety
 invariants are in [`workflows/README.md`](workflows/README.md); the project's design
-is in [`CLAUDE.md`](CLAUDE.md); day-to-day session notes are in
+is in [`CLAUDE.md`](CLAUDE.md); the system changelog is in
 [`HANDOFF.md`](HANDOFF.md).*

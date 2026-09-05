@@ -57,7 +57,7 @@ _OPEN = {"new", "interested", ""}
 
 
 def company_from_letter(stem: str) -> str | None:
-    """'TAM_Cover Letter_Tikari Works' -> 'Tikari Works'. None if not a letter.
+    """'Cover Letter_Fairhaven Studio' -> 'Fairhaven Studio'. None if not a letter.
 
     Files whose name starts with an underscore are logs and templates
     (_Follow Up.docx), not applications, and must not become targets.
@@ -160,7 +160,7 @@ def bucket(targets: list[dict], tracker_rows: list[dict],
             out["active"].append(t)
         elif "interview" in statuses:
             # Having interviewed is the single best reason to make contact, not a
-            # reason to exclude. They have met him; the workflow writes it warm.
+            # reason to exclude. They have met them; the workflow writes it warm.
             out["warm"].append({**t, "_warm": True})
         elif t.get("_warm"):
             # An explicit `warm: true` in config BEATS a closed tracker row, and
@@ -237,7 +237,7 @@ def main() -> int:
     else:
         print(f"  {len(candidates)} candidate(s) from "
               f"{', '.join(s for s, on in (('config', args.from_config), ('letters', args.from_letters), ('tracker', args.from_tracker)) if on)}")
-        print(f"    warm      {len(buckets['warm']):>4}  (met him already; write these first)")
+        print(f"    warm      {len(buckets['warm']):>4}  (met them already; write these first)")
         print(f"    new       {len(buckets['new']):>4}")
         print(f"    excluded: active {len(buckets['active'])}, "
               f"closed {len(buckets['closed'])}, already targeted {len(buckets['targeted'])}")

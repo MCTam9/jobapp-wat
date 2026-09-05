@@ -9,9 +9,11 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tests"))
 
 from apply.form_fill_fields import NavigationError, _guard_no_nav, _mask  # noqa: E402
 from _browser import _SUBMIT_LIKE_RE  # noqa: E402
+from persona import PII_VALUES  # noqa: E402
 
 
 class _FakePage:
@@ -32,12 +34,26 @@ def test_guard_raises_on_navigation():
         _guard_no_nav(page, before, "select_combobox")
 
 
-def test_mask_redacts_pii():
-    assert _mask("manchengtam004@gmail.com").startswith("m")
-    assert "@gmail.com" not in _mask("manchengtam004@gmail.com")
-    assert "chars]" in _mask("+44 7922 496544")
+@pytest.mark.parametrize("value", PII_VALUES)
+def test_mask_redacts_pii(value):
+    """The property, not one hard-coded string: nothing recognisable survives.
+
+    This used to assert that one free-mail domain was absent from the mask of a
+    real address, which both put that address in a tracked file and checked only
+    that one substring. Asserting
+    that no 3-character run survives is the general form, and it catches a
+    partial leak the domain check would miss."""
+    masked = _mask(value)
+    assert masked.startswith(value[0])
+    assert masked.endswith(f"[{len(value)} chars]")
+    runs = {value[i:i + 3] for i in range(len(value) - 2)}
+    assert not [r for r in runs if r in masked], "a 3-char run of the input survived"
+
+
+def test_mask_edge_cases():
     assert _mask("") == "(empty)"
     assert _mask("Y") == "•"          # short values fully hidden
+    assert _mask("Yo") == "••"
 
 
 @pytest.mark.parametrize("txt", ["Submit", "Continue", "Next", "Apply now", "Save", "Review"])

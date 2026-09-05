@@ -42,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _browser import (_SUBMIT_LIKE_RE, _select_driver, click_add_section,  # noqa: E402
                       dismiss_cookies, open_apply_browser, polite_delay, settle,
                       use_apply_driver)
+from _cli import mask_value  # noqa: E402
 from apply.form_extract_fields import _parse_add_sections  # noqa: E402
 
 
@@ -89,7 +90,7 @@ _ANSWER_PATHS: list[tuple[str, str]] = [
     ("first_name", "app.identity.first_name"),
     ("last_name", "app.identity.last_name"),
     ("full_name", "app.identity.full_name"),
-    # legal_name is deliberately distinct from full_name (legal docs omit "Vincent");
+    # legal_name is deliberately distinct from full_name (legal docs omit "the user");
     # full_name is the fallback, legal_name overrides it when present.
     ("legal_name", "app.identity.full_name"),
     ("legal_name", "app.identity.legal_name"),
@@ -508,15 +509,11 @@ def execute_plan(plan: dict, *, url: str, profile_id: str | None,
 
 
 def _mask(value: str) -> str:
-    """Redact a value for display: keep the first char + length, hide the rest so
-    PII (email/phone/address/salary/EEO answers) doesn't sit in terminal logs. An
-    empty/short value shows as its length only."""
-    s = str(value)
-    if not s:
-        return "(empty)"
-    if len(s) <= 2:
-        return "•" * len(s)
-    return f"{s[0]}{'•' * min(len(s) - 1, 8)} [{len(s)} chars]"
+    """Redact a value for display so PII (email/phone/address/salary/EEO answers)
+    doesn't sit in terminal logs. Kept as a name here because callers and tests
+    import it; the implementation moved to _cli so `leakcheck.py`, which runs in a
+    git hook, can share it without importing Playwright through _browser."""
+    return mask_value(value)
 
 
 def _print_plan(plan: dict, *, show_values: bool = False) -> None:

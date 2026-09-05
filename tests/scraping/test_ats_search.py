@@ -36,8 +36,8 @@ def test_iso_date_extracts_from_timestamps():
 def test_parse_workable_maps_fields_and_embeds_jd():
     payload = {"totalSize": 1, "jobs": [{
         "title": "AI Engineer",
-        "url": "https://jobs.workable.com/view/abc/ai-engineer-at-zero100",
-        "company": {"title": "Zero100"},
+        "url": "https://jobs.workable.com/view/abc/ai-engineer-at-beacon",
+        "company": {"title": "Beacon Systems"},
         "locations": ["London, England, United Kingdom"],
         "location": {"city": "London", "countryName": "United Kingdom"},
         "created": "2026-07-13T09:00:00.000Z",
@@ -47,7 +47,7 @@ def test_parse_workable_maps_fields_and_embeds_jd():
     jobs = a.parse_workable(payload)
     assert len(jobs) == 1
     j = jobs[0]
-    assert j["company"] == "Zero100"
+    assert j["company"] == "Beacon Systems"
     assert j["position"] == "AI Engineer"
     assert j["location"] == "London, England, United Kingdom"
     assert j["posted"] == "2026-07-13"
@@ -57,17 +57,17 @@ def test_parse_workable_maps_fields_and_embeds_jd():
 
 
 def test_parse_ashby_skips_unlisted():
-    payload = {"organizationName": "Seamflow", "jobs": [
+    payload = {"organizationName": "Calder AI", "jobs": [
         {"title": "Applied AI Engineer", "location": "London", "isListed": True,
          "publishedAt": "2026-05-21T15:59:36.563+00:00",
-         "jobUrl": "https://jobs.ashbyhq.com/seamflow/1",
+         "jobUrl": "https://jobs.ashbyhq.com/calder/1",
          "descriptionHtml": "<p>Document intelligence</p>"},
         {"title": "Draft role", "location": "London", "isListed": False,
-         "jobUrl": "https://jobs.ashbyhq.com/seamflow/2"},
+         "jobUrl": "https://jobs.ashbyhq.com/calder/2"},
     ]}
-    jobs = a.parse_ashby(payload, "seamflow")
+    jobs = a.parse_ashby(payload, "calder")
     assert [j["position"] for j in jobs] == ["Applied AI Engineer"]
-    assert jobs[0]["company"] == "Seamflow"
+    assert jobs[0]["company"] == "Calder AI"
     assert jobs[0]["posted"] == "2026-05-21"
     assert "Document intelligence" in jobs[0]["description"]
 

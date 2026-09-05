@@ -21,19 +21,19 @@
         "properties": {
           "title": {"type": "string", "description": "The pathway / role-family name (e.g. 'AEC SaaS Solutions Engineer')."},
           "category": {"type": "string", "description": "Kind of move: 'adjacent industry', 'hybrid role', 'emerging niche', 'function pivot', or similar."},
-          "why_unobvious": {"type": "string", "description": "Why this is NOT one of the tracks Vincent already pursues, and why he likely hasn't considered it."},
-          "fit_rationale": {"type": "string", "description": "Why his actual experience maps onto this pathway — concrete, not generic."},
+          "why_unobvious": {"type": "string", "description": "Why this is NOT one of the tracks the user already pursues, and why they likely hasn't considered it."},
+          "fit_rationale": {"type": "string", "description": "Why their actual experience maps onto this pathway — concrete, not generic."},
           "evidence": {"type": "array", "items": {"type": "string"},
             "description": "Specific profile items (roles, projects, skills, certs) that substantiate the fit. No fabrication."},
           "transferable_strengths": {"type": "array", "items": {"type": "string"},
-            "description": "The capabilities he already has that this pathway prizes."},
+            "description": "The capabilities they already has that this pathway prizes."},
           "skill_gaps": {"type": "array", "items": {"type": "string"},
             "description": "Honest, realistically-learnable gaps (with rough effort), never un-attainable blockers."},
           "example_titles": {"type": "array", "items": {"type": "string"},
             "description": "Real job titles to search for under this pathway."},
           "example_employers": {"type": "array", "items": {"type": "string"},
             "description": "Illustrative employers/sectors hiring for this (UK-relevant where possible)."},
-          "salary_signal": {"type": "string", "description": "Rough UK band and how it compares to his target tiers."},
+          "salary_signal": {"type": "string", "description": "Rough UK band and how it compares to their target tiers."},
           "first_moves": {"type": "array", "items": {"type": "string"},
             "description": "Concrete next actions to test/enter this pathway in the next few weeks."},
           "confidence": {"type": "number", "description": "0-100 — how strong the evidence-to-pathway fit is."}
@@ -41,6 +41,6 @@
       }
     },
     "cross_cutting_note": {"type": "string",
-      "description": "Optional synthesis across pathways — the through-line in Vincent's profile that most pathways exploit."}
+      "description": "Optional synthesis across pathways — the through-line in the user's profile that most pathways exploit."}
   }
 }

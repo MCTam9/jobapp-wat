@@ -298,6 +298,10 @@ def main() -> int:
         return 0
 
     if args.config:
+        if not _DEFAULT_CONFIG.exists():
+            print(f"  error: {_DEFAULT_CONFIG} not found — "
+                  f"cp config/search.sample.yaml config/search.yaml", file=sys.stderr)
+            return 2
         targets = _load_handles(_DEFAULT_CONFIG)[: args.max_handles]
     elif args.handle:
         targets = [{"handle": args.handle.lstrip("@"), "company": args.company}]

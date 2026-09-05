@@ -49,9 +49,10 @@ field_patterns:
   # class as the Rightmove 'referr' collision — keep it NAME-scoped.
   preferred_name: ['^preferred\s+(first\s+|last\s+|full\s+)?name', 'preferred name',
                    'nickname', 'known as', 'goes by']
-  # legal_name is DISTINCT from full_name: legal docs read "Man Cheng Tam" (no
-  # "Vincent"), so a "legal name" field must NOT get the professional full_name.
-  # Checked before full_name so "Full legal name" resolves here.
+  # legal_name is DISTINCT from full_name: a legal document may omit a preferred
+  # or anglicised name that the professional full_name includes, so a "legal name"
+  # field must NOT receive full_name. Checked before full_name so "Full legal
+  # name" resolves here rather than falling through.
   legal_name:    ['legal name', 'full legal name', 'name as it appears', 'name as shown']
   full_name:     ['full.?name', '^name$', '^your name', 'autocomplete:name']
   email:         ['e-?mail', 'autocomplete:email', 'type:email']

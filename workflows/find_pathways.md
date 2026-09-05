@@ -1,9 +1,9 @@
 # Workflow: find_pathways
 
 ## Objective
-Surface career pathways Vincent likely HASN'T considered — lateral moves, hybrid
-roles, adjacent industries, emerging niches — that genuinely fit his demonstrated
-experience. Deliberately ADJACENT to the tracks he already pursues; every pathway
+Surface career pathways the user likely HASN'T considered — lateral moves, hybrid
+roles, adjacent industries, emerging niches — that genuinely fit their demonstrated
+experience. Deliberately ADJACENT to the tracks they already pursues; every pathway
 grounded in profile evidence with skill gaps surfaced honestly.
 
 ## When to use
@@ -21,7 +21,7 @@ grounded in profile evidence with skill gaps surfaced honestly.
 
 The brief is the *grounding*, not the answer. Anti-pattern: free-associating
 pathways from a single skill; every pathway must cite specific profile evidence
-and exploit Vincent's rare COMBINATION, not a lone skill.
+and exploit the user's rare COMBINATION, not a lone skill.
 
 ## Tools
 | Tool | Role | Status |
@@ -49,7 +49,7 @@ Preferred when no `ANTHROPIC_API_KEY` / credits are set, or to keep it free.
 python tools/profile/pathway_finder.py --count 8 --output .tmp/pathways.json
 ```
 One structured call (`claude-opus-4-8`, adaptive thinking, schema-constrained).
-**Paid API call — confirm with Vincent before running** (CLAUDE.md). Prereqs:
+**Paid API call — confirm with the user before running** (CLAUDE.md). Prereqs:
 `pip install anthropic` into `.venv`, and `ANTHROPIC_API_KEY` set in `.env`
 (currently empty). Optional `--focus "theme"` to steer (e.g. "climate tech, remote").
 

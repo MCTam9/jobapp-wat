@@ -23,7 +23,7 @@ def names(bucket):
 
 # ------------------------------------------------------------- letter names
 def test_a_company_is_read_off_a_cover_letter_filename():
-    assert B.company_from_letter("TAM_Cover Letter_Tikari Works") == "Tikari Works"
+    assert B.company_from_letter("TAM_Cover Letter_Fairhaven Studio") == "Fairhaven Studio"
     assert B.company_from_letter("TAM_Cover Letter_ACME") == "ACME"
 
 

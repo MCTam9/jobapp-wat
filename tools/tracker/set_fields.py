@@ -10,9 +10,9 @@ sector, status, source, location, city, salary, applied, last_contact,
 next_followup, posted, deadline, match_score, cv_version, cover_letter, link,
 notes). Only the named cells are written.
 
-    python tools/tracker/set_fields.py --row 12 --expect-company Amazon location="Aldgate Tower, 2 Leman Street, London E1 8FA"
+    python tools/tracker/set_fields.py --row 12 --expect-company Acme location="2 Example Street, London"
     python tools/tracker/set_fields.py --link "<url>" salary="£50,000 - £55,000" sector=A
-    python tools/tracker/set_fields.py --company AECOM --position "AI Solution Engineer" location="..."
+    python tools/tracker/set_fields.py --company Northgate --position "AI Solution Engineer" location="..."
 
 Env: GOOGLE_APPLICATION_CREDENTIALS, JOB_TRACKER_SHEET_ID (or --sheet-id).
 """

@@ -5,7 +5,7 @@ confidence, JD match) were prose discipline, so they got run when there was time
 skipped when there wasn't. Two fabrications ("I use Cursor daily", "Currently extending:
 Cloud platform certification (AWS)") reached SUBMITTED applications that way, and a
 separate pass under-claimed Postgres because nobody re-checked the profile against the
-repos. Vincent: "you should be doing these improvements to the writing automatically."
+repos. The user: "you should be doing these improvements to the writing automatically."
 So the checks are a tool now, and failing one is an exit code rather than an opinion.
 
 Checks, in the order the workflow says to run them:
@@ -53,7 +53,7 @@ sys.path.insert(0, str(_REPO / "tools" / "quality"))  # sibling imports (audit_s
 # not here is never checked at all. On 2026-08-14 a drift audit found ArcGIS,
 # CrewAI and LlamaIndex claimed flat in sent CVs with no profile backing, and the
 # linter had passed all three because none of them were listed. CrewAI/LlamaIndex
-# went out on a LIVE £80-130k application. Vincent confirmed the same day that he
+# went out on a LIVE £80-130k application. The user confirmed the same day that they
 # does not use any of them, so they are here to be REFUSED: none appear in
 # master_profile.json, so any future document naming them now hard-fails.
 # Adding a term costs nothing when it is genuinely evidenced; omitting one costs
@@ -119,12 +119,12 @@ HEDGES = [
 ]
 
 
-# A JD skill Vincent can realistically pick up before an interview belongs on the CV
+# A JD skill the user can realistically pick up before an interview belongs on the CV
 # as a flagged to-do ("Currently building: X"), never as experience — see the
 # cv-jd-learnable-skills rule. This profile key is the ONE place that list is
 # declared, so the gate can tell a real learning plan from an invented one. It is
 # deliberately NOT part of the canonical corpus: a term declared here is evidence
-# that he is learning it, never evidence that he has done it.
+# that they are learning it, never evidence that they have done it.
 LEARNING_KEY = "currently_learning"
 
 
@@ -195,8 +195,8 @@ def claimed_text(text: str) -> str:
     """Strip the parts of a document that DISCLAIM rather than claim.
 
     A screener answer that honestly says "I haven't used LangGraph", or a
-    "CONFIRMED NO" list of everything he lacks, must not read as a fabrication.
-    Widening the gate to every document flagged Zero100's ScreenerAnswers.md
+    "CONFIRMED NO" list of everything they lacks, must not read as a fabrication.
+    Widening the gate to every document flagged one package's ScreenerAnswers.md
     fourteen times for being scrupulously honest, and the only way to make the
     linter pass would have been to DELETE the honest negative. That is the exact
     opposite of what this gate exists for.
@@ -288,7 +288,7 @@ def check_truth(docs: dict[str, str], canon: str,
                     _mentions(entry, term) for entry in learning):
                 issues.append(
                     f"TRUTH: '{term}' is declared as currently-learning in {name} but is "
-                    f"not in master_profile.json's `{LEARNING_KEY}`. Add it there if he "
+                    f"not in master_profile.json's `{LEARNING_KEY}`. Add it there if they "
                     f"is genuinely picking it up before the interview, or cut it.")
     return issues
 
@@ -305,7 +305,7 @@ def check_ai_ness(letter: str) -> list[str]:
                           f"closing line per document; flatten the rest.")
     for pat in MIRROR_OPENERS:
         if re.search(pat, body, re.I):
-            issues.append(f"AI-NESS: mirror-the-JD opener {pat!r}. Open with what he built.")
+            issues.append(f"AI-NESS: mirror-the-JD opener {pat!r}. Open with what they built.")
     hits = [p for p in INTENSIFIERS if re.search(p, body, re.I)]
     if len(hits) >= 3:
         issues.append(f"AI-NESS: {len(hits)} intensifier types ({', '.join(hits)}). "
@@ -403,7 +403,7 @@ def jd_body(text: str) -> str:
 # The A Levels education line has ONE canonical form, carried by the profile
 # (`institution: "Clifton College"`) and both master CVs. A stale instruction in
 # tailor_application.md ("**A Levels** / A*A*A*A") dropped the school name from 66
-# SUBMITTED CVs across June-August 2026 before Vincent caught it on review; the
+# SUBMITTED CVs across June-August 2026 before the user caught it on review; the
 # workflow text is fixed, but a workflow note is exactly the kind of fix that
 # failed the first time. Enforced here instead, as a HARD failure.
 A_LEVELS_CANON = "**Clifton College** / A Levels A*A*A*A"
@@ -445,7 +445,7 @@ def check_jd_match(docs: dict[str, str], jd_text: str) -> tuple[list[str], list[
 
 # Files inside a package that are working notes, never sent to an employer. This
 # is an explicit DENY list, so an unrecognised filename is gated rather than
-# skipped: Zero100's ScreenerAnswers.md went to an employer having never passed
+# skipped: one package's ScreenerAnswers.md went to an employer having never passed
 # the truth gate, purely because the glob only matched CV*/CoverLetter*.
 _INTERNAL = ("notes", "readme", "interviewprep", "talkingpoints", "checklist",
              "jd", "research", "draft", "scratch", "todo")
@@ -516,9 +516,11 @@ def main() -> int:
     issues = check_truth(claims, canon, learning)
     # Staleness cuts the other way from TRUTH: hedging a certification the
     # profile records as completed. Hard on claim documents.
-    import json as _json
-    _prof = _json.loads((_REPO / "profile" / "master_profile.json").read_text())
-    issues += check_stale_certs(claims, _prof.get("certifications", []))
+    # _profile() rather than a bare read_text(): the real profile is gitignored, so
+    # on a fresh clone this line used to raise FileNotFoundError from inside main()
+    # and take the whole lint down. Absent profile means no certifications to be
+    # stale against, which is the correct answer, not an error.
+    issues += check_stale_certs(claims, _profile().get("certifications", []))
     advisories = [i.replace("TRUTH:", "CHECK:", 1) for i in check_truth(
         {n: t for n, t in docs.items() if doc_class(n) == "prose"}, canon, learning)]
 
@@ -534,7 +536,7 @@ def main() -> int:
 
     # AI-ness (em-dashes, aphoristic closers, mirror-the-JD openers) applies to
     # ALL prose. CONFIDENCE does not: "never confess a gap" is a COVER-LETTER
-    # rule, and a screener asked point-blank whether he has used Docker must be
+    # rule, and a screener asked point-blank whether they have used Docker must be
     # able to say no. The file name is appended, never prepended: the hard-fail
     # test keys off the CATEGORY prefix, so a "X.md: " prefix would quietly
     # downgrade a real failure to advisory.

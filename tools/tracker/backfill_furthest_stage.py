@@ -4,7 +4,7 @@
 Status says where a row is NOW. It does not say how far it got, so a role that
 interviewed and was then rejected reads as "Rejected" and the Dashboard scored
 the interview rate at 2/180 while ten roles had in fact reached interview. That
-made the one number Vincent actually wants to steer on ("what gets me through
+made the one number the user actually wants to steer on ("what gets me through
 the sift?") useless.
 
 `Furthest Stage` is the high-water mark, derived here from three sources:

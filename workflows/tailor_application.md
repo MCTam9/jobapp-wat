@@ -56,7 +56,7 @@ gated for truth or AI-ness. Occasional extras (`ApplicationAnswers.md`,
   Cut adjectives/intensifiers ~40%.
 - Pull only real metrics from `profile/master_profile.json`; never invent figures.
 - **ATS / JD-phrase mirroring (added 2026-07-29).** Employers scan CVs (and often
-  letters) for the JD's own terms. Where he genuinely has the skill, use the JD's
+  letters) for the JD's own terms. Where they genuinely has the skill, use the JD's
   EXACT surface form, not a synonym: JD says "modern web applications" → write that,
   not "web builds"; "frontier AI models" not just "LLMs"; "React, TypeScript and
   Next.js" verbatim. The CV is the ATS-critical doc: keep standard headings
@@ -69,7 +69,7 @@ gated for truth or AI-ness. Occasional extras (`ApplicationAnswers.md`,
   quotes the confession straight back as the rejection reason. Do not write "I have
   not done X", "my Y is not yet at production scale", "I am not a chartered Z", or
   otherwise list what the candidate lacks. Fold any gap into a forward-looking
-  strength (what he owns, what he brings, how fast he closes distance) without
+  strength (what they owns, what they brings, how fast they closes distance) without
   claiming the missing skill. Learnable JD skills belong on the CV as flagged
   to-dos (a "Currently building" line) and in the tracker notes, NOT in the letter.
   See memory `no-gap-confessions` + `cv-jd-learnable-skills`. (Added 2026-07-10:
@@ -95,7 +95,7 @@ What it enforces, and why each exists:
 | TRUTH | a tool/tech name not in master_profile / application_answers / master CVs | Cursor, AWS cert, OpenAI |
 | TRUTH (learnable) | a `Currently building: X` line whose X is not in master_profile's `currently_learning` | honest framing used to fail while the flat claim passed |
 | JD | the package has no `JD.md` (`--allow-missing-jd` for speculative) | JD lost by interview time |
-| AI-NESS | em-dashes, aphoristic closers, mirror-the-JD openers, intensifier and tricolon density | Zero100 letter review |
+| AI-NESS | em-dashes, aphoristic closers, mirror-the-JD openers, intensifier and tricolon density | a sent letter's review |
 | CONFIDENCE | gap confessions and hedges in the LETTER | `no-gap-confessions` |
 | FIT | renders to a temp PDF and reads the ACTUAL auto-fit scale; fails under 0.95 | shrunken letters |
 | JD MATCH | (advisory) which JD requirement lines the package evidences; reads `JD.md` unless `--jd` overrides | measured, not assumed |
@@ -106,7 +106,7 @@ Two rules that matter when it fails:
   The one sanctioned edit is adding a genuinely-committed skill to
   `currently_learning` in `profile/master_profile.json`. That list is NOT part of the
   canonical corpus, so a term on it evidences a `Currently building:` line ONLY;
-  stated flat ("I build models in PyTorch") it still fails. Add a term only when he
+  stated flat ("I build models in PyTorch") it still fails. Add a term only when they
   has actually committed to learning it before that interview.
 - **A FIT failure means CUT A BLOCK, not rephrase.** Rephrasing recovers ~5 words and
   leaves the scale where it was (measured: 466 words at 0.875, rephrased to 461 at 0.925,
@@ -116,7 +116,7 @@ The detail behind each check is below; read it when deciding HOW to fix a failur
 
 ## Writing quality gate — the reasoning behind each check
 
-Vincent reviews for four things: **truth, AI-ness, confidence, JD match.** A letter that
+The user reviews for four things: **truth, AI-ness, confidence, JD match.** A letter that
 passes the formatting rules above can still fail all four. Check them explicitly.
 
 ### 1. Truth — every claim evidenced (hard invariant)
@@ -124,7 +124,7 @@ Every factual claim MUST come from `profile/master_profile.json` (including the
 `key_metrics` on each experience entry), `profile/application_answers.json`, or a
 previous application. **If it is not there, ASK — never infer, never pick a
 plausible-sounding option.** On 2026-07-30 "I use Claude and Cursor daily" was written
-into several packages and a live form; Vincent uses **Claude Code and Gemini**, and four
+into several packages and a live form; the user uses **Claude Code and Gemini**, and four
 applications had already been submitted. The trap is plausibility: it was wrong BECAUSE
 it sounded right. Re-read the draft and ask of every concrete noun (tool, number, year,
 employer, certification) "where is this evidenced?" — anything unanswerable is removed
@@ -133,13 +133,13 @@ or queried. A JD naming a tool is NOT permission to claim it.
 ### 2. AI-ness — the tells that actually give it away
 - **Aphoristic paragraph-closers, repeated.** The strongest tell. One crafted closing
   line reads human; landing the same reflective shape on every paragraph or every answer
-  reads machine. Real examples cut from a Zero100 draft: "The broader lesson I took from
+  reads machine. Real examples cut from one draft: "The broader lesson I took from
   it is that shipping is the start of the work, not the end", "The thing I care most
   about is the boundary…", "I document what I build so it outlives my attention."
   **Keep at most ONE per document; flatten the rest into plain statements.**
 - **Mirror-the-JD openers.** "You are looking for someone who… That is exactly the work
   I have been doing" wastes the strongest position in the letter restating their advert.
-  Open with what he has BUILT, then aim it at them.
+  Open with what they have BUILT, then aim it at them.
 - **Antithesis padding:** "…rather than what I assumed", "not just X but Y", "not a
   bolt-on". Cut or make concrete.
 - **Tricolons at density.** "preparation, cleaning, transformation and validation".
@@ -160,7 +160,7 @@ or queried. A JD naming a tool is NOT permission to claim it.
   around me, and I am deepening the cloud and CI/CD side so the deployment layer matches
   the code." Same facts, no admission. See `no-gap-confessions`.
 - Mirroring a JD's own junior framing ("under guidance") still reads as needing
-  supervision. State what he will take off their plate instead.
+  supervision. State what they will take off their plate instead.
 
 ### 4. JD match — evidenced, not asserted
 Walk the JD's requirement list and mark each one covered / partial / absent. Every
@@ -186,7 +186,7 @@ have to be deleted, and the linter is the last gate before a PDF exists (step 3)
   mis-placement happened because the profile once stored A Levels with an empty
   `institution`; a stale version of THIS paragraph then said the entry was
   `**A Levels** / A*A*A*A`, which dropped the school name from ten submitted CVs
-  across the 2026-08-08/10 batches before Vincent caught it. The profile is the
+  across the 2026-08-08/10 batches before the user caught it. The profile is the
   source of truth for the institution; this doc only fixes the LAYOUT.)
 - **Letter** (`render_letter_pdf.py`): contact appears ONCE, in a TOP letterhead
   (`# NAME` / `London, UK / email / phone` / `---`), exactly as `CoverLetter_Master.md`
@@ -307,7 +307,7 @@ The `no-gap-confessions` rule already says to put it in the subagent prompt rath
 than trusting the agent to read this file. That holds for the whole rule set, and
 it is still not sufficient on its own: in this batch a letter reached "the
 principles that shape a **Spring Boot** service are the ones I already design to"
-for a JD whose headline stack he does not have. Truthful, and still a soft gap
+for a JD whose headline stack they does not have. Truthful, and still a soft gap
 confession, because naming their stack in that construction points a sifter at the
 absence. It passed every automated check. **Read the drafts.**
 
@@ -327,7 +327,7 @@ staged package) is an inconsistency to fix, not a normal state. See
   application. No plausible defaults, ever. See the Writing quality gate §1.
 - Run the Writing quality gate (truth → JD match → AI-ness → confidence) before rendering.
 - Never auto-submit. Never invent skills/dates/metrics/employers. Surface gaps to
-  the user in tracker notes, NEVER confess Essential-criteria gaps in the cover
+  The user in tracker notes, NEVER confess Essential-criteria gaps in the cover
   letter (see the cover-letter rule under Writing rules).
 - Never leave a tailored package unlogged, or a logged tailored role without its
   `cv_version` / `cover_letter` paths.

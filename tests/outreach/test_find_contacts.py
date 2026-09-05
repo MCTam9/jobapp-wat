@@ -13,8 +13,8 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def test_mailto_links_are_found():
-    html = '<a href="mailto:studio@tikari.co.uk">email us</a>'
-    assert F.extract_emails(html) == ["studio@tikari.co.uk"]
+    html = '<a href="mailto:studio@fairhaven.co.uk">email us</a>'
+    assert F.extract_emails(html) == ["studio@fairhaven.co.uk"]
 
 
 def test_plain_text_addresses_are_found():
@@ -22,14 +22,14 @@ def test_plain_text_addresses_are_found():
 
 
 @pytest.mark.parametrize("text", [
-    "studio [at] tikari [dot] co.uk",
-    "studio (at) tikari (dot) co.uk",
-    "studio at tikari dot co.uk",
+    "studio [at] fairhaven [dot] co.uk",
+    "studio (at) fairhaven (dot) co.uk",
+    "studio at fairhaven dot co.uk",
 ])
 def test_obfuscated_addresses_are_deobfuscated(text):
     """Small studios obfuscate constantly. A scraper that only reads mailto:
     links misses most of the practices this channel targets."""
-    assert "studio@tikari.co.uk" in F.extract_emails(f"<p>{text}</p>")
+    assert "studio@fairhaven.co.uk" in F.extract_emails(f"<p>{text}</p>")
 
 
 def test_a_documentation_domain_is_never_treated_as_a_real_address():
@@ -61,7 +61,7 @@ def test_ranking_puts_a_person_first_then_the_studio_inbox_then_careers():
 
 
 def test_an_address_on_another_domain_sorts_last():
-    ranked = F.rank_emails(["someone@gmail.com", "studio@firm.co.uk"],
+    ranked = F.rank_emails(["someone@example.com", "studio@firm.co.uk"],
                            "https://firm.co.uk")
     assert ranked[0] == "studio@firm.co.uk"
 

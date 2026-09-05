@@ -1,9 +1,9 @@
 """Authorise Gmail for outreach drafting, once, and check it afterwards.
 
 This is a SEPARATE sign-in from the tracker's. The tracker uses a service-account
-key (a robot with no mailbox); a draft has to land in Vincent's own mailbox, so
-this one signs in as Vincent. Consent is a browser round-trip, so it cannot be
-done by an agent on his behalf: run it, approve it, and it never asks again.
+key (a robot with no mailbox); a draft has to land in the user's own mailbox, so
+this one signs in as the user. Consent is a browser round-trip, so it cannot be
+done by an agent on their behalf: run it, approve it, and it never asks again.
 
     python tools/outreach/gmail_auth.py --consent     # once, opens a browser
     python tools/outreach/gmail_auth.py --check       # is it still good?

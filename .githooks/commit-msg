@@ -1,0 +1,4 @@
+#!/bin/sh
+# The message is as public as the diff. A commit that scrubs a name and then
+# explains which name it scrubbed has not scrubbed anything.
+exec python3 "$(git rev-parse --show-toplevel)/tools/leakcheck.py" --message "$1" --require-denylist

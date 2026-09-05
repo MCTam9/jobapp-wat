@@ -3,7 +3,7 @@
 Reads profile/master_profile.json, distils it into a deterministic *capability
 brief* (the rare cross-domain combinations and an evidence index — done in code,
 not by an LLM), then makes ONE structured Claude call to generate scored,
-evidence-grounded career pathways Vincent likely HASN'T considered. Every
+evidence-grounded career pathways the user likely HASN'T considered. Every
 pathway is constrained by tools/_schemas/pathways.json so output is parseable.
 
 This is the rare tool that legitimately needs an LLM: "suggest unthought-of
@@ -48,9 +48,9 @@ from _cli import load_env  # noqa: E402
 MODEL = "claude-opus-4-8"
 MAX_TOKENS = 16000
 
-# Tracks Vincent already actively pursues — the model must propose pathways
+# Tracks the user already actively pursues — the model must propose pathways
 # ADJACENT to these, not restate them. Kept here (not in the prompt string) so
-# it's easy to update as his search evolves. See memory: vincent-job-search.
+# it's easy to update as their search evolves.
 KNOWN_TRACKS = [
     "computational design / design technology / computational designer",
     "RIBA Part II architectural assistant / architecture practice",
@@ -95,7 +95,7 @@ def build_capability_brief(profile: dict) -> dict:
         for s in proj.get("skills", []) or []:
             evidence_index.setdefault(s.lower(), []).append(label)
 
-    # The rare cross-domain combination is Vincent's real moat — name it explicitly
+    # The rare cross-domain combination is the user's real moat — name it explicitly
     # so the model reasons from the intersection, not from any single skill.
     cross_domain_signals = [
         "architect (RIBA Part II) who SHIPS production Python/LLM-agent systems",
@@ -142,15 +142,15 @@ def build_prompt(brief: dict, *, count: int, focus: str | None) -> tuple[str, st
         "niches — that genuinely fit their demonstrated experience.\n\n"
         "Hard rules:\n"
         "1. GROUND every pathway in the evidence provided. Cite specific roles, "
-        "projects, skills, or certs. Never invent experience he doesn't have.\n"
-        "2. Be ADJACENT, not obvious. Do NOT propose any of the tracks he already "
+        "projects, skills, or certs. Never invent experience they doesn't have.\n"
+        "2. Be ADJACENT, not obvious. Do NOT propose any of the tracks they already "
         "pursues (listed below) — propose things off to the side of them. The whole "
         "point is 'unthought-of'.\n"
         "3. Surface skill gaps HONESTLY, but only realistically-learnable ones (with "
         "rough effort). Never list an un-attainable blocker as if it were a to-do.\n"
-        "4. Favour pathways where his rare COMBINATION of strengths is a moat, not "
-        "ones where he'd be an average applicant competing on a single skill.\n"
-        "5. UK-relevant where possible; respect that he needs full-time roles and no "
+        "4. Favour pathways where their rare COMBINATION of strengths is a moat, not "
+        "ones where they'd be an average applicant competing on a single skill.\n"
+        "5. UK-relevant where possible; respect that they needs full-time roles and no "
         "visa sponsorship.\n"
         "6. Rank strongest-fit first. Be specific and concrete, never generic."
     )

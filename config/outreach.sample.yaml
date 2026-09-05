@@ -1,0 +1,66 @@
+# Cold-outreach targets and rules.
+# COPY THIS FILE:  cp config/outreach.sample.yaml config/outreach.yaml
+# The real file is gitignored, and unlike the other configs that is not a
+# preference: `firms` holds other people's names and inboxes, which is data about
+# third parties and must never be committed.
+#
+# WHY THIS CHANNEL EXISTS. 165 applications through the boards produced a ~1.8%
+# interview rate, and every interview that went anywhere came from a small or
+# mid-sized firm. The boards are not broken, they are crowded: a posted role has
+# hundreds of applicants and a sift that reads paper. A firm that has not posted
+# anything has none. So this file is the list of firms worth reaching BEFORE they
+# advertise, and the rules for how often to bother them.
+#
+# The system never sends. It drafts into Gmail; the user reads and presses send.
+
+# ---------------------------------------------------------------- cadence
+# Two nudges, then stop. A third is what turns "keen" into "ignore this address",
+# and the cost of stopping is nearly zero because the firm is already on the tab
+# and can be re-approached in six months with something new to show.
+cadence:
+  first_followup_days: 7
+  second_followup_days: 14
+  max_followups: 2
+
+# ---------------------------------------------------------------- email rules
+email:
+  # The one link every cold email carries. One, not three: a mail with a menu
+  # gets read as a newsletter. Point it at the demo, not the CV.
+  demo_url: ""            # TODO: the Planning Radar repo/case study URL
+  # Attachments are OFF by default. A cold email with a PDF stapled to it reads
+  # as a mailshot and trips spam filters; the CV goes in the SECOND email, after
+  # they reply. Add a path here only for a target that explicitly asks.
+  attach: []
+  # Advisory, printed by query.py. Sending fifty in an afternoon from a personal
+  # address is how a personal address stops being deliverable.
+  daily_send_cap: 5
+
+# ---------------------------------------------------------------- scraper
+# find_contacts.py fetches these paths off a firm's own domain. No browser, no
+# proxy: this is a polite read of a public contact page, not scraping a board.
+scraper:
+  contact_paths: ["/", "/contact", "/contact-us", "/about", "/studio", "/people",
+                  "/team", "/careers", "/jobs", "/work-with-us"]
+  timeout: 15
+  delay_seconds: 1.0
+  user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
+
+# ---------------------------------------------------------------- targets
+# `name` is the dedup key (normalised the same way cross_reference.py does it).
+# `email:` here ALWAYS wins over anything the scraper finds — use it when you
+# already know the right inbox, or when a site hides the address behind a form.
+#
+# priority: 1 = write this one by hand and take real care; 2 = normal; 3 = filler.
+#
+# SEED THIS FROM WHAT CONVERTED, not from who is famous. The firms worth a hand-
+# written email are the ones matching the profile that has actually interviewed
+# you. A firm that has already spoken to you is a WARM target, not a cold one:
+# mark it `warm: true` so build_targets.py sorts it first and the workflow drafts
+# it differently.
+firms: []
+  # - name: "Northgate Studio"
+  #   website: "https://northgate.example.com"
+  #   email: ""            # leave blank to let find_contacts.py look it up
+  #   priority: 2
+  #   warm: false
+  #   note: "why this firm, in one line — it ends up in the draft"

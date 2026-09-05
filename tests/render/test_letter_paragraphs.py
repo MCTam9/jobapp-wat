@@ -12,11 +12,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tests"))
 
 import render_letter_pdf as R  # noqa: E402
+from persona import DISPLAY_NAME, FULL_NAME  # noqa: E402
 
 
-LETTERHEAD = "# MAN CHENG (VINCENT) TAM\nLondon, UK / a@b.com\n---\n"
+LETTERHEAD = f"# {DISPLAY_NAME}\nLondon, UK / a@b.com\n---\n"
 
 
 def test_wrapped_bold_survives_the_line_break():
@@ -36,6 +38,6 @@ def test_signoff_name_and_contact_stay_separate():
     """The three sign-off lines are adjacent by design; joining them would merge
     the candidate's name into the contact line."""
     html = R.parse(LETTERHEAD + "Dear Hiring Team,\n\nBody.\n\n"
-                   "Yours sincerely,\nMan Cheng Tam\n+44 7000 000000\n")
-    assert '<div class="sig-name">Man Cheng Tam</div>' in html
-    assert '<div class="sig-contact">+44 7000 000000</div>' in html
+                   f"Yours sincerely,\n{FULL_NAME}\n+44 7700 900123\n")
+    assert f'<div class="sig-name">{FULL_NAME}</div>' in html
+    assert '<div class="sig-contact">+44 7700 900123</div>' in html

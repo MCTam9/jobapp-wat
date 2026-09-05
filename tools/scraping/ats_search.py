@@ -1,7 +1,7 @@
 """ATS job-board search adapters -> job stubs (with full JDs where the API gives them).
 
 WHY THIS EXISTS (2026-07-30). The pipeline scraped only LinkedIn + Indeed. An audit of
-seven roles Vincent found elsewhere showed FOUR of them (Seamflow, Zero100, and both
+seven roles the user found elsewhere showed FOUR of them (four of them, including both
 AECOM AI roles) appeared NOWHERE in 2,960 scraped stubs: they live on company ATS
 boards, which the aggregators either never indexed or buried. Those included the two
 best-fitting roles of the batch. This tool closes that gap.
@@ -28,7 +28,7 @@ testable via --json-file.
 
     python tools/scraping/ats_search.py --platform workable \
         --query "AI Engineer" --location London --pages 2 --output .tmp/ats_wk.json
-    python tools/scraping/ats_search.py --platform ashby --company seamflow \
+    python tools/scraping/ats_search.py --platform ashby --company calder \
         --output .tmp/ats_ashby.json
     python tools/scraping/ats_search.py --all-boards --max-age-days 14 \
         --output .tmp/ats_all.json

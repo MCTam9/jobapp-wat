@@ -176,7 +176,7 @@ def test_single_letter_message_is_unchanged(tmp_path, monkeypatch, capsys):
 
 
 # --------------------------------------------------------------------------- #
-# Document classes. Zero100's ScreenerAnswers.md was SENT to an employer and
+# Document classes. Beacon Systems's ScreenerAnswers.md was SENT to an employer and
 # never passed the gate at all, because the glob matched only CV*/CoverLetter*.
 # --------------------------------------------------------------------------- #
 def test_unknown_filenames_are_gated_not_skipped():
@@ -304,7 +304,7 @@ def test_package_jd_is_used_for_the_match_report(tmp_path, monkeypatch, capsys):
 
 def test_jd_content_is_never_gated_for_truth(tmp_path, monkeypatch, capsys):
     """The JD is the EMPLOYER's prose. Gating it would fail every package whose
-    advert names a tool he does not have, and the only way to pass would be to
+    advert names a tool they does not have, and the only way to pass would be to
     edit the employer's words."""
     files = dict(_CLEAN)
     files["JD.md"] = "We use Kubernetes, Terraform and Databricks daily."
