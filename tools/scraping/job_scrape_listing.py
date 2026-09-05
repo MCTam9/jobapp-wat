@@ -200,7 +200,29 @@ def extract_description(html: str) -> dict:
             "description": description}
 
 
-def _grab_html(page, url: str) -> tuple[str, bool]:
+def _scroll_through(page, passes: int) -> None:
+    """Scroll the page in steps so viewport-lazy blocks actually render.
+
+    `settle` scrolls once, 700px, which is enough for an ordinary job advert where
+    the whole JD is in the initial payload. It is not enough for a page that
+    renders a block only when it scrolls into view: a Notion candidate hub fetched
+    on 2026-09-05 returned every one of its embedded databases as the literal text
+    "No results", which reads exactly like an empty page rather than an unrendered
+    one. Best-effort throughout, because a scroll failure must not lose a JD that
+    was already captured."""
+    for _ in range(max(0, passes)):
+        try:
+            page.mouse.wheel(0, 2_000)
+            page.wait_for_timeout(900)
+        except Exception:
+            return
+    try:
+        page.wait_for_load_state("networkidle", timeout=8_000)
+    except Exception:
+        pass
+
+
+def _grab_html(page, url: str, scroll_passes: int = 0) -> tuple[str, bool]:
     """Navigate to a listing and return (html, cleared). `cleared` is False when a
     Cloudflare managed challenge never resolved (headless can't clear one — retry
     the run with JOBAPP_HEADFUL=1, which also persists cf_clearance for next time)."""
@@ -216,16 +238,17 @@ def _grab_html(page, url: str) -> tuple[str, bool]:
             page.wait_for_timeout(800)
     except Exception:
         pass
+    _scroll_through(page, scroll_passes)
     return page.content(), cleared
 
 
-def fetch_html(url: str) -> tuple[str, bool]:
+def fetch_html(url: str, scroll_passes: int = 0) -> tuple[str, bool]:
     """(html, cleared) for one listing. The `cleared` flag USED to be dropped here,
     which made --url the one path with no block detection: a challenged fetch was
     written out as a normal JD and only looked odd if someone read the char count
     (Dezeen, 2026-08-11, 259 chars of "Performing security verification")."""
     with open_browser() as page:
-        return _grab_html(page, url)
+        return _grab_html(page, url, scroll_passes)
 
 
 def _merge_jd(job: dict, html: str) -> dict:
@@ -328,6 +351,11 @@ def main() -> int:
                     help="also write the fetched HTML here (feed it back via --html-file "
                          "to iterate on selectors without re-fetching a gated board)")
     ap.add_argument("--output", type=Path, help="write JSON result here")
+    ap.add_argument("--scroll-passes", type=int, default=0, metavar="N",
+                    help="scroll N times before capturing, for pages that render a "
+                         "block only when it scrolls into view (Notion hubs, some "
+                         "SPA boards). Costs ~1s per pass; 0 (default) keeps an "
+                         "ordinary advert fetch as fast as it was")
     args = ap.parse_args()
 
     # Batch mode: one session, many listings → enriched jobs list.
@@ -347,7 +375,7 @@ def main() -> int:
     if args.html_file:
         result = extract_description(args.html_file.read_text(encoding="utf-8"))
     elif args.url:
-        html, cleared = fetch_html(args.url)
+        html, cleared = fetch_html(args.url, args.scroll_passes)
         if args.save_html:
             args.save_html.parent.mkdir(parents=True, exist_ok=True)
             args.save_html.write_text(html, encoding="utf-8")

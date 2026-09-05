@@ -231,7 +231,10 @@ have to be deleted, and the linter is the last gate before a PDF exists (step 3)
    A Word copy for agencies that ask for one: `python tools/render_cv_docx.py
    output/pending/<Company>_<Role>/CV.md`. To combine CV + letter into a single upload:
    `python tools/merge_pdfs.py output/pending/<Company>_<Role>/CV.pdf
-   output/pending/<Company>_<Role>/CoverLetter.pdf --output output/pending/<Company>_<Role>/Application.pdf`.
+   output/pending/<Company>_<Role>/CoverLetter.pdf -o output/pending/<Company>_<Role>/Application.pdf`.
+   (The flag is `-o/--out`, not `--output`. This line said `--output` until 2026-09-05
+   and the command failed on use: `merge_pdfs.py` is the one tool whose output flag is
+   not `--output`, and `test_workflow_commands.py` did not catch the drift.)
    **Then verify the PDF carries THIS package's content** with `verify_package_pdfs.py` (see "Batch
    tailoring in parallel" below). Every gate in this repo reads the markdown; the
    rendered artifact is the thing that gets sent, and nothing was checking it.
