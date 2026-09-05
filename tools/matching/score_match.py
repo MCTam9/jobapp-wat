@@ -127,6 +127,16 @@ _YOE_RE = re.compile(
     r"(?:at least|minimum(?:\s+of)?|min\.?|over|more than)?\s*"
     rf"({_YOE_NUM})\s*\+?\s*(?:(?:-|–|to)\s*(?:{_YOE_NUM})\s*)?\s*years?[’'s]*\b"
     + _YOE_CUE, re.I)
+# A years figure also turns up in FORWARD- and BACKWARD-looking company copy, where
+# the experience cue is satisfied by an unrelated noun in the same clause: "over the
+# next five years, the industry is set to grow 3x" reads as a five-year bar because
+# "industry" is a cue word. That cost an AI Engineer role at a fund-technology
+# startup 24 points on 2026-09-05 for a bar its JD never states. A figure introduced
+# by next/last/past/coming/first measures a PERIOD, never a candidate, so strip those
+# spans before looking for a bar.
+_YOE_TEMPORAL = re.compile(
+    rf"\b(?:next|last|past|coming|previous|first|recent)\s+(?:few\s+)?"
+    rf"(?:{_YOE_NUM})\s*\+?\s*years?", re.I)
 
 
 def _yoe_int(token: str) -> int | None:
@@ -146,7 +156,11 @@ _SENIOR_BODY_EXCLUDE = re.compile(
     r"(?:alongside|with|from|to|by|our|the|other|more|reporting to|guidance of|"
     r"team of|support(?:ed)? by|mentor(?:ed|ship)? (?:by|from))\s+\w{0,12}\s*"
     r"(senior|staff|principal)|(senior)\s+(?:stakeholder|leadership|management|"
-    r"team|colleague|engineer\w*\s+(?:will|who|to)\b)", re.I)
+    r"team|colleague|executive|engineer\w*\s+(?:will|who|to)\b)|"
+    # A COUNT in front of the word is always other people being tallied, never the
+    # vacancy: "backed by 60+ senior executives from the industry" is an investor
+    # list in an About-us paragraph.
+    r"\d+\s*\+?\s*(senior|staff|principal)", re.I)
 
 # The role DECLARING itself senior in the body. Aggregator titles are truncated or
 # rewritten — LinkedIn listed Geomiq's "Senior AI Automation Engineer" as plain "AI
@@ -196,7 +210,8 @@ def extract_level(title: str, desc: str) -> dict:
     """Deterministic level signals from a JD. Returns min_years (int|None),
     senior_title/senior_body/junior (bool) and the level adjustment applied."""
     t, d = title or "", desc or ""
-    years = [n for n in (_yoe_int(m) for m in _YOE_RE.findall(d)) if n is not None]
+    d_years = _YOE_TEMPORAL.sub(" ", d)              # drop "the next five years" copy
+    years = [n for n in (_yoe_int(m) for m in _YOE_RE.findall(d_years)) if n is not None]
     min_years = min(years) if years else None
 
     body = _SENIOR_BODY_EXCLUDE.sub(" ", d)          # drop the "work with senior…" uses

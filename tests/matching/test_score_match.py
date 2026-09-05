@@ -142,3 +142,29 @@ def test_mentoring_juniors_is_not_a_junior_role():
     assert extract_level("Full Stack Engineer", mid)["junior"] is False
     real = "We're looking for a junior engineer early in their career."
     assert extract_level("Junior Full Stack Engineer", real)["junior"] is True
+
+
+def test_a_years_figure_in_company_copy_is_not_a_hiring_bar():
+    """"Over the next five years, the industry is set to grow 3x" satisfied the
+    experience cue on the word "industry", so an AI Engineer role at a
+    fund-technology startup carried a five-year bar its JD never states and lost 24
+    points (2026-09-05). next/last/past/coming measure a PERIOD, not a candidate."""
+    copy = ("Asset management is one of the most influential forces in the global "
+            "economy. Over the next five years, the industry is set to grow 3x.")
+    assert extract_level("AI Engineer", copy)["min_years"] is None
+    # The same sentence shape with a real bar still reads as one.
+    assert extract_level("AI Engineer", "You have five years of industry experience."
+                         )["min_years"] == 5
+
+
+def test_a_counted_group_of_senior_people_is_not_a_seniority_bar():
+    """"backed by 60+ senior executives from the industry" is an investor list in an
+    About-us paragraph. It demoted the same role a further 5 points. A count in front
+    of the word is always other people being tallied, never the vacancy."""
+    about = ("We have raised $30M so far, with the backing of 60+ senior executives "
+             "from the industry.")
+    lvl = extract_level("AI Engineer", about)
+    assert lvl["senior_body"] is False and lvl["level_adjust"] == 0
+    # A role that declares itself senior in the body is still caught.
+    assert extract_level("AI Engineer", "We are hiring a Senior AI Engineer."
+                         )["senior_title"] is True
