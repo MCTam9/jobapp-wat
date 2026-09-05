@@ -90,10 +90,27 @@ top-scoring band demanded 4+ years. `score_job` now also emits `min_years`,
 | senior/staff/principal/lead in title **or self-declared in body** | −15 | aggregators rewrite titles: LinkedIn listed Geomiq's "**Senior** AI Automation Engineer" as plain "AI Automation Engineer" |
 | senior only loosely in body | −5 | weak; "work alongside senior engineers" is excluded outright |
 | junior/graduate/Part II/entry | +10 | the employer expects to hire at their level |
-| max salary ≥ £70k / ≥ £90k | −12 / −20 | Cuvva's "Full Stack Engineer" names no seniority and pays £72–82.5k |
+| **band FLOOR** ≥ £70k / ≥ £90k | −12 / −20 | Cuvva's "Full Stack Engineer" names no seniority and pays £72–82.5k |
 
 This is deterministic PARSING, not judgment — which to apply for stays the agent's
 call, and every component is emitted separately so a number traces to its cause.
+
+**Judge a salary band by its FLOOR, not its ceiling** (fixed 2026-09-05). The rule
+read the largest figure, which is the wrong end of a band that spans levels: a
+Design Engineer advert covering Junior through Staff paid £56k–£149k and took the
+full −20 for its Staff ceiling, on a posting whose entry rung is comfortably in
+range. A ceiling says what the role could pay somebody else; the floor says whether
+the employer will hire at this level at all. `min_salary` and `max_salary` are both
+emitted; only the floor scores. Figures under £20k are ignored, so a "£1000 setup
+budget" never becomes the floor.
+
+**A level LADDER in the body is not a statement about this posting** (added
+2026-09-05). "We've posted levels from Junior to Staff", "covers both Mid and
+Senior levels", "hiring across all levels", "both Consultant and Senior Consultant
+level". The same advert was charged −5 for "Senior" and credited +10 for "Junior"
+from two lines of one list. Where `level_ladder` is true, body seniority and junior
+framing both score 0, because neither is knowable. A senior **title** still counts:
+a title is unambiguous about its own posting.
 
 **Never parse a bare `\d+ years` as a hiring bar.** Monzo's "grown a lot in the last
 10 years" and "accounts for 16-17 year olds" were read as a 10-year requirement and
@@ -140,10 +157,15 @@ seniority bar. Bare "at scale", "high-volume" and "millions of users" are theref
 excluded; on-call, incident response, SLOs, distributed systems and observability
 are not.
 
-**Known limitation: the taxonomy is tech-role shaped.** Architecture adverts
-match few traits (an architecture practice advert in the same batch matched none),
-so they fall back to pure density. Extend the trait patterns before trusting
-`role_adjust` on the Part II track.
+**AEC phrasing was added on 2026-09-05**, because the taxonomy started tech-role
+shaped and an architecture practice advert in the same batch matched **zero**
+traits, falling back to bare density. The same six traits now also read "concept to
+completion", "ownership of project work", "RIBA stages 4 and 5", "liaise with
+clients", "point of contact", "coordination meetings", "eye for detail", "design
+ability", "working independently" and "guidance to less experienced members". That
+moved the Part II advert from 34 to 54 and a design consultancy from 19 to 36.
+Extend the same way when a new register under-matches: add surface forms to the
+existing traits rather than inventing traits, so the taxonomy stays comparable.
 
 `profile_traits(profile)` derives the evidenced set from the profile TEXT, so a
 profile that stops evidencing a trait stops scoring it. Passing `evidenced=None`

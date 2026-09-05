@@ -183,18 +183,26 @@ _SENIOR_DECL_RE = re.compile(
 # band that says it outright: Cuvva's "Full Stack Engineer" reads junior-neutral and
 # pays £72,000–82,500. The user's band tops out around £50k, so a floor far above it
 # means the role is pitched above them whatever it calls itself.
+#
+# THE FLOOR IS THE SIGNAL, NOT THE CEILING (fixed 2026-09-05). This rule read the
+# LARGEST figure, which is the wrong end of a band that spans levels: a Design
+# Engineer advert covering Junior through Staff paid £56k-£149k and took the full
+# -20 for its Staff ceiling, on a posting whose entry rung is comfortably in range.
+# A ceiling says what the role could pay someone else; the floor says whether the
+# employer is willing to hire at this candidate's level at all.
 _SALARY_RE = re.compile(r"£\s?(\d{2,3})(?:,(\d{3})|\s?k\b)", re.I)
 
 
-def _max_salary(text: str) -> int | None:
-    """Largest plausible annual GBP figure in the JD, or None. Ignores anything
-    under £20k (day rates, per-hour figures, bonuses quoted in hundreds)."""
+def _salary_band(text: str) -> tuple[int | None, int | None]:
+    """(floor, ceiling) of the plausible annual GBP figures in the JD. Ignores
+    anything under £20k (day rates, per-hour figures, equipment budgets quoted in
+    hundreds) and anything over £500k."""
     vals = []
     for whole, thousands in _SALARY_RE.findall(text or ""):
         v = int(whole) * 1000 + int(thousands or 0) if thousands else int(whole) * 1000
         if 20_000 <= v <= 500_000:
             vals.append(v)
-    return max(vals) if vals else None
+    return (min(vals), max(vals)) if vals else (None, None)
 
 
 # Explicitly junior framing — the strongest positive signal available, because it
@@ -214,6 +222,24 @@ _JUNIOR_EXCLUDE = re.compile(
     r"less experienced|early[- ]career)\b", re.I)
 
 
+# An advert that enumerates a LADDER is describing its whole job family, not this
+# vacancy: "We've posted levels from Junior to Staff", "This posting covers both Mid
+# and Senior levels", "hiring across all levels". Reading those seniority words as a
+# statement about the role charged one advert -5 for "Senior" and credited it +10 for
+# "Junior" in the same breath, from two lines of the same list. Where a ladder is
+# declared, BODY seniority and junior framing are both unknowable, so neither scores.
+# A senior TITLE still counts: a title is unambiguous about its own posting.
+_LEVEL_LADDER_RE = re.compile(
+    r"(?:posted|posting|hiring|roles?|levels?)[^.\n]{0,40}\b(?:from\s+)?(?:junior|entry)\b"
+    r"[^.\n]{0,40}\b(?:to|through|and)\b[^.\n]{0,20}\b(?:senior|staff|principal|lead)\b"
+    r"|covers? both [^.\n]{0,30}levels"
+    r"|across all levels"
+    r"|at (?:all|every) levels?"
+    r"|apply to the one that (?:sets|matches)"
+    r"|(?:both|either) (?:the )?\w+ and (?:senior|staff|principal) (?:consultant|engineer|designer|level)",
+    re.I)
+
+
 def extract_level(title: str, desc: str) -> dict:
     """Deterministic level signals from a JD. Returns min_years (int|None),
     senior_title/senior_body/junior (bool) and the level adjustment applied."""
@@ -228,7 +254,12 @@ def extract_level(title: str, desc: str) -> dict:
     senior_body = bool(_SENIOR_BODY_RE.search(body))
     d_junior = _JUNIOR_EXCLUDE.sub(" ", d)   # drop "mentor junior…" uses
     junior = bool(_JUNIOR_RE.search(t)) or bool(_JUNIOR_RE.search(d_junior))
-    max_salary = _max_salary(d)
+    ladder = bool(_LEVEL_LADDER_RE.search(d))
+    if ladder:
+        # The words describe the family, not this vacancy. A senior TITLE survives.
+        senior_body = False
+        junior = bool(_JUNIOR_RE.search(t))
+    min_salary, max_salary = _salary_band(d)
 
     adj = 0
     if min_years is not None:
@@ -242,15 +273,17 @@ def extract_level(title: str, desc: str) -> dict:
         adj -= 5                                      # weaker, body-only hint
     if junior:
         adj += 10
-    if max_salary is not None:
+    if min_salary is not None:
         # Priced above their band => pitched above their level, whatever it is called.
-        if max_salary >= 90_000:
+        # Keyed on the FLOOR: a wide band's ceiling is somebody else's salary.
+        if min_salary >= 90_000:
             adj -= 20
-        elif max_salary >= 70_000:
+        elif min_salary >= 70_000:
             adj -= 12
     return {"min_years": min_years, "senior_title": senior_title,
             "senior_body": senior_body, "junior": junior,
-            "max_salary": max_salary, "level_adjust": adj}
+            "min_salary": min_salary, "max_salary": max_salary,
+            "level_ladder": ladder, "level_adjust": adj}
 
 
 def _norm(s: str) -> str:
@@ -290,17 +323,23 @@ _TRAITS: dict[str, tuple[str, str]] = {
     # trait: (what the JD asks for, what the profile must show to evidence it)
     "ownership": (
         r"end[- ]to[- ]end|single point of ownership|own(?:s|ing)? (?:the )?(?:problem|project|feature|outcome)"
-        r"|from (?:idea|conception|first conversation|problem definition|initial idea) (?:through|to)",
+        r"|from (?:idea|conception|first conversation|problem definition|initial idea) (?:through|to)"
+        # AEC phrasing for the same thing (added 2026-09-05: architecture adverts
+        # matched almost no traits, so they fell back to bare density).
+        r"|concept to completion|ownership of (?:project|design|the work)|all project stages"
+        r"|run(?:ning)? (?:the )?projects?|RIBA (?:work )?stages? \d",
         r"end[- ]to[- ]end|owning .{0,20}end to end",
     ),
     "customer_facing": (
         r"directly with (?:customers|clients|users)|embed with (?:a )?customer|talk to (?:users|customers)"
-        r"|client sites?|customer feedback|engage directly with customers",
+        r"|client sites?|customer feedback|engage directly with customers"
+        r"|liaise with clients?|client relationships?|point of contact|client meetings?",
         r"client liaison|stakeholder management|supplier negotiation|client-facing",
     ),
     "ambiguity": (
         r"ambiguity|no one hands you a spec|without a pre[- ]?defined solution|define the problem yourself"
-        r"|first principles|imperfect information",
+        r"|first principles|imperfect information"
+        r"|work(?:ing)? independently|self[- ]starter|use (?:your|their) (?:own )?initiative|take initiative",
         r"working in ambiguity|problem framing",
     ),
     "ships_own_work": (
@@ -313,19 +352,22 @@ _TRAITS: dict[str, tuple[str, str]] = {
         r"\b(?:co[- ])?founder\b",
     ),
     "design_taste": (
-        r"\btaste\b|visual taste|design system|UI/UX|user experience|\bcraft\b|information hierarchy",
+        r"\btaste\b|visual taste|design system|UI/UX|user experience|\bcraft\b|information hierarchy"
+        r"|eye for detail|design ability|presentation skills|drawing skills|design quality",
         r"product design|design system|computational design|architectural designer|RIBA|UI design",
     ),
     "translation": (
         r"non[- ]technical stakeholder|translat(?:e|ing) (?:complex |business )?(?:user needs|requirements)"
-        r"|partner with product|explain(?:ing)? a technical decision|work as equals with product",
+        r"|partner with product|explain(?:ing)? a technical decision|work as equals with product"
+        r"|coordination meetings|coordinat(?:e|ing) with consultants|design team meetings|multidisciplinary",
         r"visual \+ verbal communication|multidisciplinary coordination|stakeholder management",
     ),
     # --- the three below are the discriminators: this profile evidences none of
     # them, so a role weighted towards them correctly scores lower. ---
     "team_leadership": (
         r"mentor(?:ing)? (?:junior|other|the |our )|line manage|manage a team|lead(?:ing)? a team"
-        r"|people management|level up those around you|grow(?:ing)? the (?:engineering )?team",
+        r"|people management|level up those around you|grow(?:ing)? the (?:engineering )?team"
+        r"|guidance (?:and support )?to less experienced|less experienced (?:members|technicians|colleagues)",
         r"line manage|people management|managed a team of|mentored \d+",
     ),
     # NOTE the exclusions here. Bare "at scale" and "millions of users" are almost
@@ -437,7 +479,8 @@ def score_job(job: dict, matchers: list[tuple[str, re.Pattern]],
     # Level is only knowable from a real JD; a stub has nothing to parse.
     level = extract_level(job.get("position") or "", desc) if has_jd else {
         "min_years": None, "senior_title": False, "senior_body": False,
-        "junior": False, "max_salary": None, "level_adjust": 0}
+        "junior": False, "min_salary": None, "max_salary": None,
+        "level_ladder": False, "level_adjust": 0}
 
     # Role profiling needs both a JD to read and a profile to compare against.
     # `evidenced=None` (the default) opts out entirely, so a caller holding only

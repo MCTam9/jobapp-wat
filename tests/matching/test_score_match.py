@@ -268,3 +268,49 @@ def test_a_stack_heavy_jd_weights_traits_far_less_than_a_behavioural_one():
     rich = role_profile("Engineer", traits + stack, have)
     assert lean["low_signal_jd"] and not rich["low_signal_jd"]
     assert lean["role_adjust"] > rich["role_adjust"] * 2
+
+
+def test_a_wide_band_is_judged_by_its_floor_not_its_ceiling():
+    """A Design Engineer advert covering Junior through Staff paid GBP 56k-149k and
+    took the full -20 for its Staff ceiling, on a posting whose entry rung is in
+    range. A ceiling says what the role could pay someone else."""
+    wide = "Compensation Range: £56K - £149K"
+    lvl = extract_level("Design Engineer", wide)
+    assert lvl["min_salary"] == 56_000 and lvl["max_salary"] == 149_000
+    assert lvl["level_adjust"] == 0, "an in-range floor must not be penalised"
+    # A band that STARTS above the range is still caught, which is the point of it.
+    high = extract_level("Product Engineer", "Compensation Range: £110K - £200K")
+    assert high["min_salary"] == 110_000 and high["level_adjust"] == -20
+    # Small print does not become the floor: budgets under £20k are ignored.
+    perk = extract_level("Engineer", "£1000 setup budget. Salary £72,000 - £82,500.")
+    assert perk["min_salary"] == 72_000 and perk["level_adjust"] == -12
+
+
+def test_a_level_ladder_in_the_body_is_not_a_statement_about_this_posting():
+    """One advert listed its whole family: "We've posted levels from Junior to
+    Staff" and "This posting covers both Mid and Senior levels". That charged it -5
+    for "Senior" and credited it +10 for "Junior", from two lines of the same list."""
+    ladder = ("What Seniority Level To Apply For. We've posted levels from Junior to "
+              "Staff. Junior Design Engineer - no more than 2 years. Design Engineer "
+              "(This Posting) - This posting covers both Mid and Senior levels.")
+    lvl = extract_level("Design Engineer", ladder)
+    assert lvl["level_ladder"] is True
+    assert lvl["senior_body"] is False and lvl["junior"] is False
+    # A senior TITLE is unambiguous about its own posting and still counts.
+    assert extract_level("Staff Design Engineer", ladder)["senior_title"] is True
+    # ...and an ordinary advert is untouched by the rule.
+    plain = extract_level("Engineer", "We are hiring a junior engineer.")
+    assert plain["level_ladder"] is False and plain["junior"] is True
+
+
+def test_architecture_adverts_reach_the_trait_dimension_at_all():
+    """The taxonomy was tech-role shaped: an architecture practice advert in the
+    2026-09-05 batch matched ZERO traits and fell back to bare density."""
+    aec = ("Be involved in all project stages from concept to completion. Liaise "
+           "with clients and be a point of contact. Participate in coordination "
+           "meetings internally and externally. Strong design ability coupled with "
+           "an eye for detail. Comfortable working independently or as part of a "
+           "team. Provide guidance to less experienced technicians.")
+    wanted = set(role_profile("Part 2 Architectural Assistant", aec, frozenset())["traits_wanted"])
+    assert {"ownership", "customer_facing", "design_taste", "ambiguity",
+            "translation", "team_leadership"} <= wanted
