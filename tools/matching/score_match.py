@@ -205,6 +205,25 @@ def _salary_band(text: str) -> tuple[int | None, int | None]:
     return (min(vals), max(vals)) if vals else (None, None)
 
 
+# A band whose ceiling is 2x its floor is not one salary, it is several stacked.
+# Ashby publishes FOUR bands for one advert (L3 London £123-149k, L3 elsewhere
+# £114-138k, L2 London £72-88k, L2 elsewhere £56-69k) and LinkedIn flattens them to
+# "Compensation Range: £56K - £149K". The floor of that flattened range belongs to a
+# DIFFERENT LEVEL IN A DIFFERENT PLACE from the ceiling, so neither end says
+# anything about what this candidate would be offered: the London mid rung is
+# £72-88k, £16k above the advertised "floor". Reading the ceiling over-penalised;
+# reading the floor of a flattened range under-penalises. Refuse to score it instead
+# of guessing, and let the agent read min_salary/max_salary and decide.
+_SALARY_SPAN_RATIO = 2.0
+
+
+def _salary_spans_levels(floor: int | None, ceiling: int | None) -> bool:
+    """True when the advertised range is too wide to be one level's band."""
+    if not floor or not ceiling:
+        return False
+    return ceiling / floor >= _SALARY_SPAN_RATIO
+
+
 # Explicitly junior framing — the strongest positive signal available, because it
 # says the employer expects to hire at their level.
 _JUNIOR_RE = re.compile(
@@ -238,6 +257,11 @@ _LEVEL_LADDER_RE = re.compile(
     r"|apply to the one that (?:sets|matches)"
     r"|(?:both|either) (?:the )?\w+ and (?:senior|staff|principal) (?:consultant|engineer|designer|level)",
     re.I)
+# A compensation table tagged by level is a ladder too, and it does not use any of
+# the sentence forms above: "L3 (Senior): UK - London £123K - £149K / L2 (Mid): UK -
+# London £72K - £88K". TWO OR MORE tags are required, because a single "L3 (Senior)"
+# band is a genuine statement that this posting is senior.
+_LEVEL_TAG_RE = re.compile(r"\bL\d\s*\((?:junior|mid|senior|staff|principal)\)", re.I)
 
 
 def extract_level(title: str, desc: str) -> dict:
@@ -254,12 +278,13 @@ def extract_level(title: str, desc: str) -> dict:
     senior_body = bool(_SENIOR_BODY_RE.search(body))
     d_junior = _JUNIOR_EXCLUDE.sub(" ", d)   # drop "mentor junior…" uses
     junior = bool(_JUNIOR_RE.search(t)) or bool(_JUNIOR_RE.search(d_junior))
-    ladder = bool(_LEVEL_LADDER_RE.search(d))
+    ladder = bool(_LEVEL_LADDER_RE.search(d)) or len(_LEVEL_TAG_RE.findall(d)) >= 2
     if ladder:
         # The words describe the family, not this vacancy. A senior TITLE survives.
         senior_body = False
         junior = bool(_JUNIOR_RE.search(t))
     min_salary, max_salary = _salary_band(d)
+    spans_levels = _salary_spans_levels(min_salary, max_salary)
 
     adj = 0
     if min_years is not None:
@@ -273,7 +298,7 @@ def extract_level(title: str, desc: str) -> dict:
         adj -= 5                                      # weaker, body-only hint
     if junior:
         adj += 10
-    if min_salary is not None:
+    if min_salary is not None and not spans_levels:
         # Priced above their band => pitched above their level, whatever it is called.
         # Keyed on the FLOOR: a wide band's ceiling is somebody else's salary.
         if min_salary >= 90_000:
@@ -283,6 +308,7 @@ def extract_level(title: str, desc: str) -> dict:
     return {"min_years": min_years, "senior_title": senior_title,
             "senior_body": senior_body, "junior": junior,
             "min_salary": min_salary, "max_salary": max_salary,
+            "salary_spans_levels": spans_levels,
             "level_ladder": ladder, "level_adjust": adj}
 
 
@@ -480,7 +506,7 @@ def score_job(job: dict, matchers: list[tuple[str, re.Pattern]],
     level = extract_level(job.get("position") or "", desc) if has_jd else {
         "min_years": None, "senior_title": False, "senior_body": False,
         "junior": False, "min_salary": None, "max_salary": None,
-        "level_ladder": False, "level_adjust": 0}
+        "salary_spans_levels": False, "level_ladder": False, "level_adjust": 0}
 
     # Role profiling needs both a JD to read and a profile to compare against.
     # `evidenced=None` (the default) opts out entirely, so a caller holding only

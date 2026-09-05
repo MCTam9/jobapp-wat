@@ -104,10 +104,28 @@ the employer will hire at this level at all. `min_salary` and `max_salary` are b
 emitted; only the floor scores. Figures under £20k are ignored, so a "£1000 setup
 budget" never becomes the floor.
 
+**...but a range too wide to be one level is not scored AT ALL** (added 2026-09-05,
+the same day, after the employer's real posting was seen). That £56k–£149k was never
+one band: the employer publishes **four** (L3 senior in the capital £123–149k, L3
+elsewhere £114–138k, L2 mid in the capital £72–88k, L2 mid elsewhere £56–69k) and
+the aggregator flattens them into a single range. **The floor of a flattened range
+belongs to a different level in a different place from the ceiling** — the rung this
+candidate would actually be offered starts £16k above the advertised "floor".
+Reading the ceiling over-penalised; reading the floor under-penalises. So when
+`ceiling / floor ≥ 2.0`, `salary_spans_levels` is true and the salary contributes
+nothing: refuse to score rather than guess, and read `min_salary`/`max_salary` by
+hand. A narrow band still scores, which is the point (£110k–£200k → −20;
+£72k–£82.5k → −12).
+
+**Aggregator ranges are a summary, not the posting.** Always open the employer's own
+compensation section before trusting a band, exactly as with `posted` dates.
+
 **A level LADDER in the body is not a statement about this posting** (added
 2026-09-05). "We've posted levels from Junior to Staff", "covers both Mid and
 Senior levels", "hiring across all levels", "both Consultant and Senior Consultant
-level". The same advert was charged −5 for "Senior" and credited +10 for "Junior"
+level", and a compensation table tagged `L3 (Senior)` / `L2 (Mid)` (two or more
+tags required, since a single `L3 (Senior)` band is a real statement that the
+posting is senior). The same advert was charged −5 for "Senior" and credited +10 for "Junior"
 from two lines of one list. Where `level_ladder` is true, body seniority and junior
 framing both score 0, because neither is knowable. A senior **title** still counts:
 a title is unambiguous about its own posting.

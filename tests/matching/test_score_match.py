@@ -277,7 +277,7 @@ def test_a_wide_band_is_judged_by_its_floor_not_its_ceiling():
     wide = "Compensation Range: £56K - £149K"
     lvl = extract_level("Design Engineer", wide)
     assert lvl["min_salary"] == 56_000 and lvl["max_salary"] == 149_000
-    assert lvl["level_adjust"] == 0, "an in-range floor must not be penalised"
+    assert lvl["level_adjust"] == 0, "a level-spanning band must not be penalised"
     # A band that STARTS above the range is still caught, which is the point of it.
     high = extract_level("Product Engineer", "Compensation Range: £110K - £200K")
     assert high["min_salary"] == 110_000 and high["level_adjust"] == -20
@@ -314,3 +314,26 @@ def test_architecture_adverts_reach_the_trait_dimension_at_all():
     wanted = set(role_profile("Part 2 Architectural Assistant", aec, frozenset())["traits_wanted"])
     assert {"ownership", "customer_facing", "design_taste", "ambiguity",
             "translation", "team_leadership"} <= wanted
+
+
+def test_a_range_too_wide_to_be_one_level_is_not_scored_at_all():
+    """The employer published FOUR bands for one advert (senior in the capital
+    £123-149k, senior elsewhere £114-138k, mid in the capital £72-88k, mid elsewhere
+    £56-69k) and the aggregator flattened them to "£56K - £149K". The floor of that
+    flattened range belongs to a different level in a different place from the
+    ceiling: the rung this candidate would actually be offered starts £16k above the
+    advertised "floor". Reading the ceiling over-penalised, reading the floor
+    under-penalises, so refuse to score it and let the agent read the numbers."""
+    flat = extract_level("Design Engineer", "Compensation Range: £56K - £149K")
+    assert flat["salary_spans_levels"] is True and flat["level_adjust"] == 0
+    # A band narrow enough to be one level still scores, which is the point of it.
+    one = extract_level("Product Engineer", "Compensation Range: £110K - £200K")
+    assert one["salary_spans_levels"] is False and one["level_adjust"] == -20
+    tight = extract_level("Engineer", "Salary £72,000 - £82,500.")
+    assert tight["salary_spans_levels"] is False and tight["level_adjust"] == -12
+    # The real four-band block reaches the same verdict as the flattened one.
+    four = extract_level("Design Engineer",
+                         "L3 (Senior): London £123K - £149K. L3 (Senior): Other "
+                         "£114K - £138K. L2 (Mid): London £72K - £88K. L2 (Mid): "
+                         "Other £56K - £69K.")
+    assert four["salary_spans_levels"] is True and four["level_adjust"] == 0
