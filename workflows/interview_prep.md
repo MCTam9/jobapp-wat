@@ -46,18 +46,24 @@ in this repo reads a rendered PDF back.
    will want to re-read it in:
    1. who the interviewer is, and what that means for the answers
    2. what this round is scoring (how it differs from the last one, their values)
-   3. how to build an answer (the shape, and the decision moves)
+   3. **the think-aloud flow (FRAME / STAKES / SHAPE / EDGES / DELIVER), plus three
+      problems from THIS employer's domain worked end to end in spoken sentences.**
+      For any round that is not purely behavioural this is the largest section,
+      because it is the part he loses points on. See the flow below.
    4. the opener
-   5. the story bank, **indexed by the question that triggers each story**
+   5. the story bank, **indexed by the question that triggers each story**, each with
+      its inevitable follow-up answered in the same block
    6. the questions you can predict, including salary and location
    7. what to do when he doesn't know, or stalls
    8. questions to ask
    9. watch-outs
    10. later rounds and other interviewers, clearly labelled not-for-this-call
-5. Distil `CueCard.md` from it: the opener, how to shape an answer, one block per
-   story (trigger line, then the beats, then the line to land on), the predictable
-   answers, and the questions to ask. **Strip every warning and every explanation
-   of why a story works.** Those live in the prep.
+5. Distil `CueCard.md` from it: the opener, **the five step names in one line**, one
+   block per story (trigger line, then the beats, then the line to land on), the
+   predictable answers, and the questions to ask. **Strip every warning and every
+   explanation of why a story works.** Those live in the prep. The five steps go on
+   the card as bare labels, never as a worked example: under pressure he needs the
+   sequence, and a worked example on the card is a script waiting to be read out.
 6. Update the tracker row (status/stage, last_contact, next_followup, prep path).
 
 ## Profile the ROLE they hold now, not the career that got them there
@@ -119,15 +125,104 @@ in nineteen pages. Ask which shape it is, and if unknown, prepare the method for
 | Shape | What it looks like | What to prepare |
 |---|---|---|
 | **Craft walkthrough** | "Tell me about the last thing you built, and how you knew it worked" | ONE project chosen because its follow-ups are survivable, with the how-do-you-know answer ready |
-| **Think-aloud problem** | "5,000 CVs, find the duplicates" | The method, not an answer: define the term, name the cost of each error, cheapest pass first, say the assumption, say what you'd hand over |
+| **Think-aloud problem** | "5,000 CVs, find the duplicates" | The FLOW below, rehearsed on 3 problems from the employer's own domain. Never an answer to memorise |
 | **Behavioural** | "A time you received difficult feedback" | Three stories, each with the rejected option named |
 | **Pair programming** | Live coding with a CTO | Failure modes and inputs before the happy path; say what you'd test |
 
-**For a think-aloud problem, the four moves are always the same** and they are worth more
-than any domain knowledge: (1) ask what the term means before solving, (2) **name what it
-costs to be wrong in each direction, because it is almost never symmetric**, (3) cheapest
-deterministic pass first and the model only on the residue, (4) under a deadline **cut scope
-and say what you didn't do**, never add parallelism.
+## The think-aloud flow — five steps, and they do not change
+The single most transferable thing in this workflow. It is worth more than any domain
+knowledge, because the interviewer usually says outright that the answer is not what is
+being marked. **When they say "I'm not testing if you get the right answer", the reasoning
+IS the artefact, and reasoning is invisible unless spoken.** An answer delivered whole is
+not a high mark with the workings omitted, it is an unmarkable one.
+
+Budget below is for a five to seven minute problem, which is what 51D's was.
+
+| Step | What it does | Time |
+|---|---|---|
+| **1. FRAME** | restate the goal as an OUTCOME, name at most two unknowns, then state an assumption out loud and continue without waiting for permission | 30-45s |
+| **2. STAKES** | *"two ways to be wrong and they are not equal: A costs ___, B costs ___, so I'd rather be wrong in B"* | 20-30s |
+| **3. SHAPE** | cheapest first, **and say why that order**: free deterministic pass, then heuristics into a REVIEW QUEUE never an auto-action, then the model on the residue only | 60-90s |
+| **4. EDGES** | volunteer two cases that break it, and say which you'd handle and which you'd accept | 30-45s |
+| **5. DELIVER** | the artefact, the boundary (what you did NOT do), and the decision rule for anything ambiguous | 20-30s |
+
+Notes that carry the weight:
+
+- **Step 2 is the highest-scoring twenty seconds available and the one candidates skip.**
+  Almost every problem in this family has a silent loss on one side and a visible nuisance
+  on the other. Find the silent one; that is the one to avoid. It also makes every later
+  decision defensible, because they all point back at it.
+- **Step 1 asks about the PROBLEM, never about the question.** "So you want me to design a
+  job application system, is that right?" asks about the question, and made the interviewer
+  restate the brief a third time.
+- **Step 4 is where points are lost invisibly.** Every follow-up 51D asked (same name,
+  changed name, which copy to keep) was an edge case he could have raised himself. The same
+  content scores differently depending on who said it first.
+- **The reflex outside the five: when they change a constraint, the answer is always
+  SUBTRACTION.** Deadline shortens, budget shrinks, scale grows: reply with what you REMOVE
+  and what you HAND OVER. He answered a shortened deadline by adding parallel sub-agents,
+  and the follow-up ("why wouldn't you have done that anyway?") has no escape from inside
+  that answer, because it concedes the first answer was not the best one.
+
+**What this means for the prep doc you write:** the think-aloud section carries the five
+steps once, then **three problems from the employer's own domain worked end to end in
+spoken sentences** (a consultancy gets client-data problems, a fintech gets reconciliation,
+an AEC firm gets drawings or registers). Not a method summary, not an answer bank. A worked
+example is the only form that shows pacing.
+
+### Write them as SENTENCES HE SAYS, never as steps he follows
+51D rejected him on 2026-09-05 and the interviewer named the reason: *"your answer read
+more as a prepared list of steps than working through the problem in the moment."* He had
+in fact spotted the hardest edge case unprompted (two different people sharing a name), so
+the thinking happened. It came out as a delivered list, because that is what a numbered
+prep list trains.
+
+**A step gets recited. A sentence gets spoken.** So every think-aloud move in a prep doc is
+written as a quoted line in his own voice, and the prep says explicitly that the finished
+answer scores nothing:
+
+> *"I'm not testing if you get the right answer"* means the answer is not the artefact. The
+> reasoning is. Reasoning is invisible unless spoken, so an answer delivered whole is not a
+> high mark with the workings omitted, it is an unmarkable one.
+
+Three concrete rules that came out of that transcript, all cheap to check in a draft:
+
+- **Ban "the agent" as the subject of a verb.** Across one answer he said "get the agent to
+  organize", "get the agent to retrieve", "compared by the agent doing the retrieval". In an
+  answer about his reasoning, each one hands the reasoning to a model. Every verb takes "I",
+  or names the specific mechanism and why it was chosen.
+- **Answer the follow-up before it is asked.** "How do you know it worked" is always
+  followed by "how would you know it broke". He answered the literal question and stopped,
+  four times in a row, until the interviewer had summarised his own answer back to him. The
+  prep must pair every question with its inevitable second half.
+- **Say the unsure part out loud, once per answer.** The interviewer asked for this by name:
+  *"including the parts you're less sure about."* Locating the edge of your own knowledge
+  reads as confidence, not doubt.
+
+Full dissection of that call, with the drills, in
+`output/sent/51D_GraduateAIEngineer/ThinkAloud_Practice.md`.
+
+**The prep's own model answers must pass this test too.** The `ModelAnswers` doc written
+after round 2 answered the duplicate-CV question as a numbered three-pass list. Delivered
+verbatim it would have earned exactly the criticism above.
+
+## Rehearsal beats preparation, so offer it
+A prep doc is read once and produces recognition, not fluency. The 51D feedback was about
+delivery under pressure, which reading cannot fix. **After handing over any prep doc for a
+round with a live-reasoning component, offer to run a mock**: give one problem from the
+employer's domain, play the interviewer with the follow-ups they will actually ask
+(mechanism, edge case, tie-break, shortened deadline), then dissect against the five steps
+immediately. It costs nothing and it is the only part of this workflow that changes the
+behaviour rather than the knowledge.
+
+The drills he practises between rounds, and the failure modes each one targets, are in
+`output/sent/51D_GraduateAIEngineer/ThinkAloud_Practice.md`. Reuse it for any employer; it
+is not 51D-specific.
+
+**When a rejection arrives with substantive feedback, that is a workflow input, not an
+ending.** Write the dissection against the transcript while both exist, name the fix
+mechanically (a sentence to say, a word to ban), and fold anything general back into this
+file. That is how the 51D loss produced the flow above.
 
 ## Volume: three, not fourteen
 The 51D prep ran to nineteen pages with fourteen stories. Under pressure a person holds

@@ -155,7 +155,7 @@ for `--live`.)
    dedup by link → `.tmp/jobs_raw.json`.
    ```bash
    python tools/scraping/combine_jobs.py --inputs .tmp/li_ai_engineer.json ... \
-       .tmp/ats_all.json --max-age-days 14 --dropped-output .tmp/dropped_audit.json \
+       .tmp/ats_all.json --dropped-output .tmp/dropped_audit.json \
        --output .tmp/jobs_raw.json
    ```
    **NEVER pass a bare `.tmp/li_*.json` glob.** `.tmp/` accumulates files across
@@ -165,6 +165,23 @@ for `--live`.)
    an unquoted string variable arrives at argparse as one path.
    - `--max-age-days N` overrides `filters.max_age_days` for a one-off window without
      editing the checked-in config. It prints which window it used.
+
+   ⚠️ **Do not tighten the age window without a reason you can state.** This example
+   said `--max-age-days 14` for months, against a config of 30, and the habit stuck.
+   On 2026-09-02 that override deleted **171 roles the configured policy would have
+   kept**, among them Mace's *Applied AI Developer* (which Vincent found himself two
+   days later and which tailored into a real application), Ashby's *Design Engineer*
+   and Luma's *Creative Technologist*. The run printed `age:286` and looked healthy;
+   nothing distinguished a stale posting from an in-policy one. `combine_jobs.py` now
+   **refuses** (exit 3) when the CLI window is tighter than the config's, naming how
+   many in-policy roles the tightening would delete, and needs `--tighten-age` to
+   proceed. Guarded by `tests/scraping/test_combine.py`.
+
+   **Board `posted` dates are not reliable, which is why the window must be generous.**
+   LinkedIn reported the Mace role as posted 2026-08-14; Mace's own careers page says
+   2026-08-25. An eleven-day error means an age filter tuned tightly is throwing away
+   fresh roles on bad data. Treat `max_age_days` as a coarse anti-archive guard, not
+   a freshness signal.
    - `--dropped-output` writes every filtered-out job annotated with `_dropped_by`
      (title/location/age). **Audit it.** Counts alone hide FALSE drops: this is how the
      `location_allow: ["london"]` bug surfaced, which was silently binning genuinely

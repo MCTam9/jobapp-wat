@@ -27,6 +27,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _jobio import load_jobs  # noqa: E402  (shared loud loader + title<->position)
+from _cli import die, run, EXIT_REFUSED  # noqa: E402
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_CONFIG = _REPO_ROOT / "config" / "search.yaml"
@@ -151,12 +152,17 @@ def main() -> int:
     ap.add_argument("--max-age-days", type=int, default=None,
                     help="override config filters.max_age_days for a one-off window "
                          "(e.g. 14 = last 2 weeks); does not touch search.yaml")
+    ap.add_argument("--tighten-age", action="store_true",
+                    help="acknowledge a --max-age-days WINDOW TIGHTER than the config's. "
+                         "Required, because tightening deletes roles the configured "
+                         "policy would have kept, and the deletion is silent otherwise")
     ap.add_argument("--dropped-output", type=Path, default=None,
                     help="write every filtered-out job here, annotated with _dropped_by "
                          "(title/location/age), so false drops can be audited")
     args = ap.parse_args()
 
     filters = (yaml.safe_load(args.config.read_text(encoding="utf-8")) or {}).get("filters", {})
+    config_max_age = filters.get("max_age_days")
     if args.max_age_days is not None:
         filters = {**filters, "max_age_days": args.max_age_days}  # copy: never mutate the loaded config
     today = date.today()
@@ -170,6 +176,24 @@ def main() -> int:
         stubs = _load_stubs(p)
         per_file.append((p.name, len(stubs)))
         raw.extend(stubs)
+
+    # A CLI window TIGHTER than the config's deletes roles the configured policy
+    # would have kept, and says only "age: N" about it. On 2026-09-02 a --max-age-days
+    # 14 against a config of 30 binned 171 in-policy roles, among them Mace's Applied
+    # AI Developer (which Vincent then found himself), Ashby's Design Engineer and
+    # Luma's Creative Technologist. Nothing in the run was wrong enough to notice.
+    # So the tightening now has to be said out loud, priced first.
+    if config_max_age is not None and args.max_age_days is not None \
+            and args.max_age_days < config_max_age and not args.tighten_age:
+        kept_config, _ = filter_jobs(raw, {**filters, "max_age_days": config_max_age}, today)
+        kept_tight, _ = filter_jobs(raw, filters, today)
+        in_policy = len(dedup(kept_config)[0]) - len(dedup(kept_tight)[0])
+        die(f"--max-age-days {args.max_age_days} is tighter than the configured "
+            f"{config_max_age}, and would delete {in_policy} job(s) that the config "
+            f"window keeps.",
+            EXIT_REFUSED,
+            fix=f"run without --max-age-days to use the configured {config_max_age}-day "
+                f"window, or pass --tighten-age to accept losing those {in_policy}.")
 
     dropped_sink: list[dict] | None = [] if args.dropped_output else None
     filtered, drops = filter_jobs(raw, filters, today, dropped_sink)
@@ -187,6 +211,10 @@ def main() -> int:
     win = filters.get("max_age_days")
     print(f"  age window: {win if win is not None else 'none'} day(s)"
           + ("  (CLI override)" if args.max_age_days is not None else "  (from config)"))
+    if args.tighten_age and config_max_age is not None and args.max_age_days is not None \
+            and args.max_age_days < config_max_age:
+        print(f"  ⚠ tightened from the configured {config_max_age}d — in-policy roles "
+              f"are being discarded on purpose")
     for name, n in per_file:
         print(f"  {name}: {n} stub(s)")
     print(f"  merged: {len(raw)}")
@@ -200,4 +228,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run(main)

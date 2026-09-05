@@ -54,3 +54,55 @@ def test_clean_title_unaffected():
     kept, drops = combine_jobs.filter_jobs(jobs, FILTERS, TODAY)
     assert len(kept) == 1
     assert drops == {"title": 0, "location": 0, "age": 0, "rescued": 0}
+
+
+# --- the age-window guard (2026-09-04) ------------------------------------- #
+# A --max-age-days TIGHTER than config silently deleted 171 in-policy roles on
+# 2026-09-02, including Mace's Applied AI Developer, which Vincent then found
+# himself. The run printed only "age:286" and looked healthy. These tests hold
+# the guard that makes the tightening cost visible and consented-to.
+
+def _run_cli(tmp_path, monkeypatch, stubs, argv_extra):
+    import json
+    inp = tmp_path / "stubs.json"
+    inp.write_text(json.dumps({"jobs": stubs}), encoding="utf-8")
+    cfg = tmp_path / "search.yaml"
+    cfg.write_text("filters:\n  max_age_days: 30\n  location_allow: ['london']\n",
+                   encoding="utf-8")
+    argv = ["combine_jobs.py", "--inputs", str(inp), "--config", str(cfg),
+            "--output", str(tmp_path / "out.json")] + argv_extra
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(combine_jobs, "date", _FrozenDate)
+    return combine_jobs.main()
+
+
+class _FrozenDate(date):
+    @classmethod
+    def today(cls):
+        return TODAY
+
+
+def test_tighter_window_than_config_is_refused(tmp_path, monkeypatch):
+    from _cli import CliError, EXIT_REFUSED
+    # 19 days old: inside the configured 30-day window, outside a CLI 14.
+    stubs = [_job("Applied AI Developer", posted="2026-06-06")]
+    try:
+        _run_cli(tmp_path, monkeypatch, stubs, ["--max-age-days", "14"])
+    except CliError as e:
+        assert e.code == EXIT_REFUSED
+        assert "1 job(s)" in str(e)          # the cost is named, not just the rule
+        assert "--tighten-age" in e.fix
+    else:
+        raise AssertionError("tightening past the config window must refuse")
+
+
+def test_tighter_window_runs_once_acknowledged(tmp_path, monkeypatch):
+    stubs = [_job("Applied AI Developer", posted="2026-06-06")]
+    assert _run_cli(tmp_path, monkeypatch, stubs,
+                    ["--max-age-days", "14", "--tighten-age"]) == 0
+
+
+def test_widening_the_window_needs_no_acknowledgement(tmp_path, monkeypatch):
+    # Only TIGHTENING loses roles, so a wider one-off window stays frictionless.
+    stubs = [_job("Applied AI Developer", posted="2026-06-06")]
+    assert _run_cli(tmp_path, monkeypatch, stubs, ["--max-age-days", "60"]) == 0
