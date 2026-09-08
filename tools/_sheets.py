@@ -495,6 +495,16 @@ def ensure_header(service, sheet_id: str, tab: str, header: list[str],
     row1 = current[0] if current else []
     if row1 == header:
         return False
+    # An APPENDED column is the one schema change that is safe to apply: every
+    # existing cell keeps its position, so the sheet's row 1 is a strict prefix
+    # of the code's header. Write only the new tail cells, never relabel a cell
+    # that already exists. Anything else is still a stop.
+    if row1 and header[:len(row1)] == row1 and len(header) > len(row1):
+        start = _col_letter(len(row1))
+        service.spreadsheets().values().update(
+            spreadsheetId=sheet_id, range=f"{tab}!{start}1", valueInputOption="RAW",
+            body={"values": [header[len(row1):]]}).execute()
+        return True
     if row1 and strict:
         diff = [f"    col {_col_letter(i)}: sheet={a!r} code={b!r}"
                 for i, (a, b) in enumerate(zip_longest(row1, header)) if a != b]

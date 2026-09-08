@@ -230,6 +230,29 @@ def test_ensure_header_writes_when_row_one_is_empty():
     assert _sheets.ensure_header(service, "sid", "Tracker v2", _sheets.build_header()) is True
 
 
+def test_ensure_header_extends_a_header_that_is_a_strict_prefix():
+    """A column appended to COLUMNS moves no existing cell, so the sheet's row 1
+    is a prefix of the code's header. That is the one drift that is safe to
+    repair: write the new tail cells only, and leave every existing label alone."""
+    header = _sheets.build_header()
+    service = _svc_with_header(header[:-2])
+    assert _sheets.ensure_header(service, "sid", "Tracker v2", header) is True
+    call = service.spreadsheets().values().update.call_args.kwargs
+    assert call["body"]["values"] == [header[-2:]]
+    assert call["range"] == f"Tracker v2!{_sheets._col_letter(len(header) - 2)}1"
+
+
+def test_ensure_header_still_refuses_a_prefix_with_a_relabelled_cell():
+    header = _sheets.build_header()
+    import _cli
+    drifted = header[:-1]
+    drifted[1] = "WRONG"
+    service = _svc_with_header(drifted)
+    with pytest.raises(_cli.CliError):
+        _sheets.ensure_header(service, "sid", "Tracker v2", header)
+    assert not service.spreadsheets().values().update.called
+
+
 def test_ensure_header_is_a_noop_when_it_already_matches():
     service = _svc_with_header(_sheets.build_header())
     assert _sheets.ensure_header(service, "sid", "Tracker v2", _sheets.build_header()) is False

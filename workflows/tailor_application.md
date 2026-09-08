@@ -418,3 +418,149 @@ staged package) is an inconsistency to fix, not a normal state. See
 ## Status
 Built. First run produced tailored CV + cover-letter packages for the initial
 scored set across the tech/data and architecture tracks.
+
+## The warm path for tier 1 (2026-09-08)
+
+Referrals convert 3-4x, and every interview the user has ever had came from a
+firm small enough for one person to read the CV and decide. Phase 7 (cold
+outreach, `workflows/outreach.md`) already reaches firms with no advert; this is
+the same channel pointed at a firm that already has one, once the application to
+it is in. Nothing before this linked a tracker row to a person.
+
+**Tier 1 means match_score 85 or above** (`calibrate_fit.py`'s top band, "tailor
+this today"). Below that, the warm path is not worth the attention it costs; run
+it only when the fit score earns it.
+
+**Run this AFTER the user has submitted the application, never before.** The
+draft references the application as already sent; a warm note about a role
+nobody applied to yet is a promise, not a follow-up.
+
+1. Find the right inbox on the firm's own site:
+
+   ```bash
+   python tools/outreach/find_contacts.py --company "Acme Architects" --website https://acme.example.com --output .tmp/outreach_enriched.json
+   ```
+
+   A named person beats a generic inbox; `studio@`/`hello@`/`info@` beats
+   `careers@`. See `workflows/outreach.md` step 2 for why the ranking inverts
+   the obvious order.
+
+2. Put the firm on the Outreach tab (or enrich it, if a cold-outreach target
+   already exists there) and join it to this application with `tracker_link`:
+
+   ```bash
+   python tools/outreach/upsert_target.py --company "Acme Architects" --website https://acme.example.com --email studio@acme.example.com --source tracker --tracker-link "https://boards.example.com/jobs/acme-1234" --dry-run
+   python tools/outreach/upsert_target.py --company "Acme Architects" --website https://acme.example.com --email studio@acme.example.com --source tracker --tracker-link "https://boards.example.com/jobs/acme-1234"
+   ```
+
+   `--tracker-link` is the Tracker v2 row's `link` cell, copied verbatim
+   (`tools/tracker/query.py --company "Acme Architects" --columns link --json`
+   if it is not already at hand). This is the only place the two tabs join;
+   nothing else on the Outreach row points back at the tracker.
+
+3. Record the contact on the tracker row itself, so it is visible without a
+   second tab open. `set_fields.py` overwrites the Notes cell it is given, so
+   read the current notes first and append rather than replace them:
+
+   ```bash
+   python tools/tracker/query.py --company "Acme Architects" --columns notes --json
+   python tools/tracker/set_fields.py --company "Acme Architects" notes="<existing notes>; warm path: studio@acme.example.com (find_contacts, 2026-09-08)"
+   ```
+
+4. Write the note (AGENT WORK): `data/outreach/Acme_Architects/email.md`,
+   about 60 words, addressed to the contact from step 1: what the application
+   was for, one true thing about the firm from research (or from the JD, if
+   there was no time to research one), and a small ask ("happy to talk through
+   it"). No new pitch link is required here, since the application already
+   carries one. Calibrate tone the same way as a cold email (`workflows/outreach.md`
+   step 5); the rules are the same (no em-dashes, no gap confessions, the
+   firm's name in the body, every technology traced to `master_profile.json`).
+
+5. Lint and draft it under the follow-up rules (100-word cap, no link
+   required), never send:
+
+   ```bash
+   python tools/outreach/lint_email.py --target data/outreach/Acme_Architects --followup
+   python tools/outreach/create_draft.py --target data/outreach/Acme_Architects --company "Acme Architects" --followup --dry-run
+   python tools/outreach/create_draft.py --target data/outreach/Acme_Architects --company "Acme Architects" --followup
+   ```
+
+   `create_draft.py` stamps the Outreach row `Drafted` with the draft id in the
+   same motion. **Then stop.** Tell the user the draft is ready; they read it
+   and send it, exactly as in Phase 7.
+
+## One priority application a week (2026-09-08)
+
+One application a week gets the full treatment: the warm path above, a live
+case-study link where the role judges design on sight (see "A design role is
+not judged by the ATS CV" above; hold rather than send a placeholder), and a
+follow-up scheduled at +7 and +14 days computed with `date`, never eyeballed
+(see `verify-dates-deterministically`):
+
+```bash
+date -v+7d +%Y-%m-%d    # macOS; GNU date: date -d "+7 days" +%Y-%m-%d
+date -v+14d +%Y-%m-%d   # GNU date: date -d "+14 days" +%Y-%m-%d
+```
+
+Mark the choice in the tracker row's notes with the prefix `PRIORITY`, on its
+own recognisable substring so `tools/tracker/query.py --contains PRIORITY`
+lists every one of them and `tools/tracker/worklist.py` sorts them first
+within each group:
+
+```bash
+python tools/tracker/set_fields.py --company "Acme Architects" notes="<existing notes>; PRIORITY: dream job, warm path run 2026-09-08, follow-up 2026-09-15/2026-09-22"
+```
+
+Picking the one is a judgment call, not a formula: the role the user would take
+over any other open thread this week. When nothing that week clears tier 1, skip
+the week rather than stretching the label onto a role that does not deserve it.
+
+## The specificity gate (2026-09-08)
+
+"Reads like a template, recruiters notice" is the standing complaint against
+every AI letter product on the market, and until today this repo's lint had no
+measure of it. TRUTH asks whether a sentence is honest, FIT asks whether it
+fits, AI-NESS asks whether it sounds machine-written. None of them asks whether
+the paragraph says anything.
+
+`check_specificity` in `tools/quality/lint_application.py` does. Every body
+paragraph of the cover letter, after the opener and before the sign-off, must
+name at least one of:
+
+- **a number**: a count, a duration, a percentage, a size. A bare year does not
+  count. "Since 2023" is a date stamp, not a measurement, and any vague
+  paragraph can acquire one for free.
+- **a project of theirs**, matched on the head tokens of the `projects` names in
+  `profile/master_profile.json` (`arch-ive`, `Cinque`, `urban-grain`), never the
+  gloss after the dash, which is prose and would match anything.
+- **a technology the JD named**, taken from the same keyword extraction the JD
+  MATCH report already runs over `JD.md`, narrowed to actual names. One
+  extraction, so the two checks can never disagree about what the employer asked
+  for.
+
+The salutation, the `**Re:**` line, the sign-off and one-sentence hinge
+paragraphs are exempt: they carry no argument, so demanding a fact of them would
+flag a letter for being well-formed.
+
+**It is ADVISORY, printed with `?` alongside the handoff count, and it is not in
+the hard-fail tuple.** Making it hard on day one would train the author to pad a
+thin paragraph with a number to get past the gate, which is the failure mode the
+check exists to catch, wearing a digit. It graduates to hard after ten packages
+of evidence, the same graduation `check_handoffs` is on: add `"SPECIFICITY"` to
+the `startswith` tuple in `main()` and the advisory test in
+`tests/quality/test_lint_application.py` will fail until it is rewritten
+deliberately.
+
+**First run, on the five packages tailored 2026-09-08: five flags, five false
+positives**, and all five are the same paragraph, the closer ("I would like to
+show you the runtime hook, and talk about ... My CV is attached") or the
+availability line beside it. Both are hinges rather than arguments, and both
+happen to run to two sentences, so the one-sentence exemption misses them. Not
+one real template paragraph was found, which is the honest reading: the letters
+are already concrete, and the check as written measures the wrong last
+paragraph. **The final body paragraph is now exempt** the way the opener is,
+whenever there is a body between them (a two-paragraph letter keeps its second
+paragraph under the gate, because there it is the argument). Re-run over the
+five packages after that change: zero flags. Re-measure across the next ten
+packages before graduating it. Do not tune it by widening what counts as a
+number.

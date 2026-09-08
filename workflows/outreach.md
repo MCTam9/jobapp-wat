@@ -71,6 +71,19 @@ The scope granted is `gmail.compose`, the narrowest one Google offers that can
 create a draft. It technically permits sending; nothing in `tools/` ever does,
 and `tests/meta/test_tool_conventions.py` greps the tool layer to keep it so.
 
+**A second one-time step, only if the Outreach tab already exists** (2026-09-08):
+`OUTREACH_COLUMNS` gained a `Tracker Link` column, appended after `Notes` so no
+existing cell moves. `ensure_header` extends a header that is a strict PREFIX of
+the code's (an appended column is the one drift that moves nothing) and still
+refuses any other mismatch (exit 3, "header mismatch"). Run it once:
+
+```bash
+python tools/outreach/upsert_target.py --migrate-header
+```
+
+That creates the tab if absent, writes only the new tail cell on an existing
+one, and touches no target row. Applied to the live tab 2026-09-08.
+
 ---
 
 ## Steps
@@ -218,6 +231,15 @@ python tools/outreach/set_fields.py --company "Example Studio" status=Converted
 
 From that point the Tracker v2 row owns it: the package, the artifacts, the
 audit. Nothing is tracked twice.
+
+**The reverse direction also exists.** Step 9 is a cold conversation growing a
+tracker row; `workflows/tailor_application.md`'s "The warm path for tier 1"
+runs the same tools the other way round, for a role that already had an
+advert: after a tier-1 application is submitted, it finds a contact with
+`find_contacts.py`, upserts an Outreach row carrying `tracker_link` (that
+row's `link` cell, so the two tabs join on a value instead of a name), and
+drafts a short warm note. Same tab, same statuses, same "never sends" rule;
+only the direction of travel differs.
 
 ---
 

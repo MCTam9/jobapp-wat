@@ -27,12 +27,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _cli import EXIT_OK, EXIT_REFUSED, die, run  # noqa: E402
 from _sheets import (execute_sheet_writes, get_sheets_service,  # noqa: E402
                      resolve_sheet_id)
-from _outreach import (add_outreach_args, ensure_outreach_tab,  # noqa: E402
-                       load_targets, outreach_key, plan_outreach_writes,
-                       read_outreach_rows, validate_field)
+from _outreach import (add_outreach_args, build_header,  # noqa: E402
+                       ensure_outreach_tab, load_targets, outreach_key,
+                       plan_outreach_writes, read_outreach_rows, validate_field)
 
 _FIELDS = ("company", "sector", "website", "email", "contact", "status",
-           "last_contact", "next_followup", "followups", "draft_id", "source", "notes")
+           "last_contact", "next_followup", "followups", "draft_id", "source",
+           "notes", "tracker_link")
 
 
 def main() -> int:
@@ -43,13 +44,31 @@ def main() -> int:
     ap.add_argument("--email")
     ap.add_argument("--contact")
     ap.add_argument("--sector")
+    ap.add_argument("--tracker-link",
+                    help="the Tracker v2 row's job link, once this firm has a real "
+                         "application (the warm path); joins the two tabs")
     ap.add_argument("--source", default="manual",
                     help="where this target came from (config / letters / tracker / manual)")
     ap.add_argument("--notes")
     ap.add_argument("--status", default="Identified")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--migrate-header", action="store_true",
+                    help="create the tab if absent and extend its header to match "
+                         "OUTREACH_COLUMNS; writes no target rows")
     add_outreach_args(ap)
     args = ap.parse_args()
+
+    if args.migrate_header:
+        # The tab and its header only: no target is read or written. This is
+        # how an existing tab picks up a column appended to OUTREACH_COLUMNS
+        # (ensure_header extends a strict-prefix header in place and still
+        # refuses any other drift).
+        args.sheet_id = resolve_sheet_id(args.sheet_id)
+        svc = get_sheets_service()
+        created = ensure_outreach_tab(svc, args.sheet_id, args.tab)
+        print(f"  {'created' if created else 'reconciled'} tab {args.tab!r}: "
+              f"header is {build_header()}")
+        return EXIT_OK
 
     if bool(args.input) == bool(args.company):
         die("pass either --input <file> or --company <name>", EXIT_REFUSED)
@@ -61,7 +80,8 @@ def main() -> int:
             ("company", args.company), ("website", args.website),
             ("email", args.email), ("contact", args.contact),
             ("sector", args.sector), ("source", args.source),
-            ("notes", args.notes), ("status", args.status)) if v}]
+            ("notes", args.notes), ("status", args.status),
+            ("tracker_link", args.tracker_link)) if v}]
 
     # Validate BEFORE touching the network: a bad status in target 40 of 50
     # should not leave 39 rows written and the batch half-applied.

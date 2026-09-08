@@ -193,3 +193,49 @@ says they applied (`sheets_set_status.py --status Applied --applied YYYY-MM-DD`)
 ## What this does NOT do
 No scraping, scoring, tailoring or applying. Upserting scraped jobs is
 `track_application`.
+
+## Follow-up and ghosting worklist
+
+`next_followup` is a tracker column and, until now, nothing read it back. 74
+rows have no `furthest_stage` and 186 sit Applied-and-silent. Huntr's reminder
+loop is the borrowed idea; this is the local, read-only version of it.
+
+```bash
+python tools/tracker/worklist.py
+python tools/tracker/worklist.py --json
+python tools/tracker/worklist.py --today 2026-09-08 --followup-days 14 --close-days 45
+```
+
+Three groups, sorted by urgency, each printed as a table:
+
+| Group | Rule | Suggested action |
+|---|---|---|
+| due | `next_followup` <= today | follow up now |
+| stale-contact | Applied more than `--followup-days` ago (default 14), `last_contact` blank | send a follow-up |
+| suggest-closed | Applied more than `--close-days` ago (default 45), still `Status=Applied`, `last_contact` blank | mark `Closed` |
+
+A row whose Notes contain `PRIORITY` (the "dream job" convention -- see
+`tailor_application.md`) sorts first within its group. A row that has crossed
+both age thresholds appears in both lists; the tool does not collapse them.
+
+**Read-only, always.** `worklist.py` never writes the sheet. For the third
+group it prints the exact `sheets_set_status.py` command as a dry-run plan --
+review it, then run it yourself:
+
+```bash
+python tools/tracker/sheets_set_status.py --link "<url>" --status Closed
+```
+
+Dates are parsed strictly against the tracker's two known formats --
+`next_followup` is ISO (`YYYY-MM-DD`), `Applied`/`Last Contact` are UK
+(`DD/MM/YYYY`), matching the sheet's own date formatting (see memory:
+verify-dates-deterministically). Anything blank or in another format is
+skipped and counted in `skipped_dates` rather than crashing the run.
+
+`--today` overrides the default of today's date, for a reproducible run.
+`--input <rows.json>` reads tracker rows from a file (the same shape
+`query.py`/`_sheets.read_existing_rows` produce) instead of the live sheet, for
+offline testing with no credentials.
+
+Exits 0 even when every group is empty: an empty worklist is a correct answer,
+not a failure.

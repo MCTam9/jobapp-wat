@@ -42,6 +42,13 @@ DEFAULT_OUTREACH_TAB = os.environ.get("JOB_OUTREACH_TAB", "Outreach")
 # The Outreach tab's columns, in order. `company` (normalised) is the dedup key:
 # outreach is addressed to a FIRM, not to a posting, and the same firm reached
 # twice is one relationship, not two rows.
+#
+# `tracker_link` is the exception to "outreach has no link" in the module
+# docstring above: it is not this row's own identity, it is a pointer AT a
+# Tracker v2 row, written once a cold conversation becomes a real application
+# (the warm path, workflows/tailor_application.md). It holds the tracker row's
+# `link` cell verbatim, so the two tabs join on a value neither of them treats
+# as its own key.
 OUTREACH_COLUMNS: list[tuple[str, str]] = [
     ("Company", "company"),
     ("Sector", "sector"),
@@ -55,6 +62,13 @@ OUTREACH_COLUMNS: list[tuple[str, str]] = [
     ("Draft", "draft_id"),
     ("Source", "source"),
     ("Notes", "notes"),
+    # Appended, not inserted: OUTREACH_COLUMNS is read positionally (A2:lastcol
+    # in read_outreach_rows), so a column added in the middle would require
+    # shifting every existing row's cells. Appending it means an existing sheet
+    # needs one new header cell, ever, and no data moves. See workflows/outreach.md
+    # for the one-time step; ensure_header refuses (exit 3, "header mismatch")
+    # rather than relabelling a tab whose header has not been updated yet.
+    ("Tracker Link", "tracker_link"),
 ]
 OUTREACH_KEYS = [k for _, k in OUTREACH_COLUMNS]
 STATUS_COL_INDEX = next(i for i, (_, k) in enumerate(OUTREACH_COLUMNS) if k == "status")
@@ -206,7 +220,7 @@ def validate_field(key: str, value: str) -> str | None:
     if key == "followups":
         if not v.isdigit() or int(v) > 9:
             return "must be a small non-negative integer"
-    if key == "website" and not v.startswith(("http://", "https://")):
+    if key in ("website", "tracker_link") and not v.startswith(("http://", "https://")):
         return "must be a URL (http:// or https://)"
     return None
 

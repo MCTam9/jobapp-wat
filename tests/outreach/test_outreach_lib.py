@@ -144,3 +144,45 @@ def test_load_targets_refuses_shapes_it_does_not_recognise(tmp_path):
     nameless.write_text(json.dumps([{"website": "https://x.com"}]))
     with pytest.raises(CliError):
         O.load_targets(nameless)
+
+
+# ------------------------------------------------------------- tracker_link
+def test_tracker_link_is_a_column_appended_at_the_end():
+    """Appended, not inserted: read_outreach_rows maps cells POSITIONALLY, so a
+    column added in the middle would shift every existing row. Appending it
+    means the one-time fix for an old sheet is one new header cell, not a
+    reshuffle."""
+    assert O.OUTREACH_KEYS[-1] == "tracker_link"
+    assert O.OUTREACH_COLUMNS[-1] == ("Tracker Link", "tracker_link")
+
+
+def test_tracker_link_joins_the_two_tabs_by_value_not_by_row():
+    """The field holds the TRACKER row's link cell verbatim; it is not this
+    row's own identity (that is still `company`), so writing it must not touch
+    Status or any other cell already on the row."""
+    existing = [{"company": "Crossworks", "status": "Sent", "_row": 4}]
+    _, cells = O.plan_outreach_writes(
+        [{"company": "Crossworks",
+          "tracker_link": "https://example.com/jobs/crossworks-1"}],
+        existing)["updates"][0]
+    link_col = O.OUTREACH_KEYS.index("tracker_link")
+    assert set(cells) == {link_col}
+    assert cells[link_col] == "https://example.com/jobs/crossworks-1"
+
+
+@pytest.mark.parametrize("value,ok", [
+    ("https://example.com/jobs/1", True),
+    ("http://fixture.co.uk/jobs/1", True),
+    ("example.com/jobs/1", False),         # needs a scheme, same rule as website
+    ("", True),                            # blanking is always allowed
+])
+def test_tracker_link_validation(value, ok):
+    assert (O.validate_field("tracker_link", value) is None) is ok
+
+
+def test_upsert_target_fields_include_tracker_link():
+    """The CLI's field allowlist has to grow with the schema, or --tracker-link
+    on the command line would parse and then silently never reach the sheet."""
+    from outreach import upsert_target as U
+
+    assert "tracker_link" in U._FIELDS
