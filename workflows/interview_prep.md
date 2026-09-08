@@ -325,6 +325,14 @@ say) → close. Mechanics matter: look at the lens not the preview, cue lines be
 the camera, energy up 10%, two takes maximum, and read the portal's instructions
 before recording because some cap the attempts.
 
+## The live drill (2026-09-08)
+
+After the prep doc is ready, offer a mock interview. The agent plays the interviewer in chat, asking one question at a time and waiting for an answer, then following up with the natural next question unprompted. Each conversation covers three exchanges (the original question, a follow-up, then a tiebreak or edge case). Stop after three exchanges and move to the next story, which means the drill covers all three stories from the prep doc and takes about fifteen to twenty minutes.
+
+What the agent watches for: answers read as recited steps instead of live reasoning, the word "the agent" appears when the user should own the reasoning, or claims in the answer do not match the truth ledger. After the drill, write a two-line debrief into the tracker row via `tools/tracker/set_fields.py`, identified by company and position: one line on what went well, one on what to sharpen. Do not run this drill close to the actual call: it is practice before, not warm-up.
+
+**The system never provides assistance during the live call itself.** Employers treat it as fraud, it is detectable by latency and answer quality on follow-ups, and it risks the application far more than any gain from a perfect answer. The drill is a separate session, and nothing touches the interview itself except the user's own thinking.
+
 ## Tools
 | Tool | Role |
 |---|---|

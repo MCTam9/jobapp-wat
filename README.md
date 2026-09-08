@@ -16,7 +16,9 @@ letter + ATS-optimised CV per role, and auto-fill the employer's application for
 to verify your setup. See [`CLAUDE.md`](CLAUDE.md) for the full architecture and
 conventions, [`workflows/README.md`](workflows/README.md) for the routing table,
 pipeline chain, and anti-patterns, and [`HANDOFF.md`](HANDOFF.md) for the
-system changelog: what broke in the framework and what was changed.
+system changelog: what broke in the framework and what was changed. See
+[`docs/landscape.md`](docs/landscape.md) for how this repo compares to the AI
+job-application products on the market and the design principles that follow.
 
 ## Operating principle — prepare, never auto-submit
 
