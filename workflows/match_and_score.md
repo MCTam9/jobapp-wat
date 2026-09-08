@@ -66,6 +66,51 @@ Title-weighted because the title is the strongest role signal.
 `gaps` = salient JD terms not evidenced by the profile — surfaced, never
 fabricated away.
 
+### The AI dimension (2026-09-08): how the work is done, and what the interview tests
+`fit_score = score + level_adjust + role_adjust + ai_adjust`.
+
+Density says the JD talks about the right subjects. Level says the seniority fits.
+Neither says whether the job is BUILT the way the user builds, or whether the
+interview is a classic CS gauntlet he would not clear. One sweep made the case:
+
+- The **highest-density role in the batch (81)** advertised its own process as
+  *"a whiteboard-style interview with one of our senior team members"* plus a
+  one-hour technical challenge with a staff engineer.
+- A role **fifteen points below it** carried a section headed *"Working with AI"*
+  asking for repository-level instructions, reusable skills and tool use over MCP,
+  which is a description of what the user had already built.
+
+Both JDs use the same vocabulary, so no amount of keyword tuning would have
+separated them. After the dimension: the first fell 81 → 59, the second rose to the
+top of the batch.
+
+**Positive** (`ai_signals`, +5 each, cap +15): `ai_tooling` (AI coding tools, Claude
+Code, Cursor, Copilot), `agentic` (agentic, MCP, tool-calling), `evaluation` (evals,
+evaluation framework), `context_eng` (context/prompt engineering, repository-level
+instructions, reusable skills).
+
+**Negative** (`trad_swe_signals`, WEIGHTED, cap −24): `whiteboard` −12,
+`live_coding` −10, `algorithms` −10, `cs_gate` −8, `systems` −4. Weighted rather
+than counted because **a stated interview FORMAT is decisive and a mention of
+latency in a responsibilities list is a hint**; counting them equally rated an
+advertised whiteboard round the same as a JD that merely says "distributed systems".
+
+**Three guards, each of which was a real false positive caught by hand first:**
+
+| Trap | Rule |
+|---|---|
+| *"you'll go from whiteboard to production"*, *"we meet to whiteboard and plan"* | `whiteboard` requires an interview noun after it (interview/round/session/exercise/test) |
+| *"enjoys solving complex technical challenges"* | `technical challenge` counts only with a duration (`(1 hr)`) or an interviewer (`with one of our`) beside it |
+| *"powered by smart matching algorithms"* | `algorithms` needs a bar phrase in front (understanding/knowledge/solid/strong), or to sit beside "data structures" |
+
+Plus: **`cs_gate` does not fire when the JD says "or equivalent"**. Every
+career-changer clears "or equivalent practical experience" and none clears a bare
+degree requirement, so the two must not score alike. This one alone moved a role
+from a cut to a tier-1 tailor.
+
+A title-only stub gets `ai_adjust = 0`: there is no JD to read and the dimension
+must not invent one.
+
 ### The curve replaced a hard clip (2026-08-08) — third calibration, read all three
 `min(1, raw/TARGET)` was the defect, not TARGET's value. Measured over 137 real JDs
 from one day's scrape: **TARGET=10 clipped 24% of roles to exactly 100**. A "jobs
@@ -222,3 +267,110 @@ No CV/letter writing (that's `tailor_application`), no tracker writes (that's
 ## Status (2026-06-12)
 Built. First run scores the 109-job London scrape: title pre-rank → agent-curated
 28-job shortlist across tracks → batch JD fetch → YAKE keywords → full score.
+
+## Calibrating fit against outcomes (2026-09-08)
+
+The scorer had never read a result. `fit_score` is static regex over a JD, while
+the tracker holds every outcome those scores were supposed to predict. The loop is
+closed by a REPORT, deliberately not by an automatic re-weight.
+
+```bash
+python tools/matching/calibrate_fit.py
+python tools/matching/calibrate_fit.py --dimension fit,source --dated-only --json
+python tools/matching/calibrate_fit.py --input .tmp/rows.json --min-n 10
+```
+
+Reads the tracker through the same row reader as `tools/tracker/query.py`, or a
+JSON list of row dicts via `--input` (offline, no credentials, no network).
+Buckets applied rows by fit band (0-49 / 50-69 / 70-84 / 85+), sector, source,
+status, furthest stage, and whatever parseable signal the notes carry
+(`trad_swe:none`, `trad_swe:flagged`, `firm_size:big`, `ai_signals`, `priority`),
+then prints interview rate, rejection rate and silence with the n beside each.
+
+Definitions, because each one is a way to get the number wrong:
+
+- **Applied** = an `applied` date OR a status of Applied/Rejected/Interview/
+  Closed/Withdrawn/Offer. `New` and `Interested` are pre-application and stay out
+  of the denominator, or every rate halves for no reason.
+- **Two denominators, and they differ by 48 rows.** The wide default also counts
+  Closed and Withdrawn rows carrying no applied date, most of which are adverts
+  that expired or were dropped before anything was sent (322 rows, 4.3%).
+  `--dated-only` counts an applied date and nothing else (274 rows, 4.7%), and
+  that is the baseline figure to track month on month. The header always prints
+  both counts, so a rate cannot be quoted without its definition.
+- **Interview** = `furthest_stage` OR `status` of Interview. Reading status alone
+  finds 3 rows instead of 14, because a row that passed a screen and then lost
+  keeps the stage and reverts to status Rejected.
+- **Interview and rejection overlap**, so `silent` is counted directly (neither
+  happened) rather than subtracted, which would go negative on exactly the rows
+  worth studying.
+- Each dimension is an independent view, so per-dimension totals need not agree.
+  The notes dimension is not a partition at all: a row can carry several signals
+  or none.
+
+**It reports, it never re-weights.** With 14 interviews in the whole corpus every
+bucket is small, and `--min-n` (default 20) flags the ones that cannot support a
+conclusion. Any prior that survives a human reading gets added by hand next to
+`ai_adjust` in `score_job` (candidates: `size_adjust`, `source_adjust`) and written
+down in this file. Nothing in the tool touches the sheet or the scorer.
+
+**First live run, 2026-09-08 (411 rows; 274 dated applications, 13 of them
+reaching interview = 4.7%; 14th interview came through an intro row with no
+applied date):**
+
+- **Fit band does not separate outcomes, and currently cannot.** 171 of 274 dated
+  applications have a BLANK Match Score, and the 85+ band is 0 for 22 while 50-69
+  is 2 for 19. That is not evidence that high scores fail; it is evidence that the
+  scored subset is small, recent, and mostly still silent. Re-scoring old rows with
+  the full JD is a precondition for this bucket ever meaning anything, and until
+  then no `fit` prior should be read off this table.
+- **Source is the one dimension with a visible spread**: the two highest-volume
+  channels (a company-site channel at 81 applications, a sector job board at 80)
+  return 2.5% and 3.8%, while the smaller channels sit higher. Every cell above
+  the mean is still below `--min-n`, so this is a hypothesis to re-run in a month,
+  not a `source_adjust` to ship today.
+- **Sector**: Tech converts at 6.4% against 4.0% for architecture, on 78 and 125
+  applications, and carries a far higher rejection rate (43.6% vs 16.8%). The
+  architecture channel mostly does not reply at all: 103 of 125 silent.
+- **The known 0-of-36 big-firm figure is NOT reproducible from the tracker.** Firm
+  size has no column, and `firm_size:big` fires on 3 rows, only because someone
+  wrote the phrase in prose. The 36 lives in `workflows/outreach.md` and in memory,
+  counted by hand. If that prior is ever to be measured rather than remembered,
+  size has to be recorded per row; a notes token written by the tailoring step is
+  enough and costs no new column. Until then, treat the strongest prior in the
+  whole system as unverifiable by this tool, and say so rather than quoting it as
+  if the report produced it.
+
+## Salary benchmark from the corpus (2026-09-08)
+
+46 `Interested` rows had no salary and every estimate so far was made by hand.
+`tools/matching/salary_bench.py` derives one from what is already in the pipeline:
+
+```bash
+python tools/matching/salary_bench.py --inputs .tmp/*_all_*.json
+python tools/matching/salary_bench.py --inputs .tmp/*_all_*.json --tracker-json .tmp/tracker.json --json
+```
+
+It clusters every scraped job (and any tracker export) by title FAMILY, where the
+families are the `searches[].query` strings in `config/search.yaml` (falls back to
+the sample; `--families` overrides), parses the band with `score_match._salary_band`
+and refuses spanning bands with `_salary_spans_levels`, both imported rather than
+copied, and reports p25/p50/p75 with n per family. The string that fills a blank
+cell is `£X-Yk (bench, n=N)`, tagged `bench` so it can never be confused with a
+hand `(est.)`.
+
+**Three guards, all from the first live run.** It put "AI Engineer" at
+£130-155k, which is not a junior band in London. Every point behind it was a
+senior or founding title, or a recruiter's "(up to £170k)" ceiling read as a band
+of one. So: a title carrying senior / lead / staff / principal / founding / head
+of / director / manager contributes nothing, because the bench fills a JUNIOR
+row and a senior band is a different distribution; a single figure preceded by
+"up to" is a ceiling, not a salary, and is skipped; and below `MIN_N = 3` points
+the percentiles still print but the paste-string is withheld, so a gap stays
+visible instead of being filled with one poster's number.
+
+**What the corpus can and cannot say.** Only about 5% of scraped records carry a
+parseable salary at all, so after the guards most families sit at n=0 to n=3.
+That is the honest reading of UK adverts, not a defect. A `bench` figure at n=3
+is a floor for a sanity check, not a substitute for reading the JD, and it goes
+into a cell only when the agent has looked at the three postings behind it.
