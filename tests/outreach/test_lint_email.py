@@ -106,6 +106,18 @@ def test_a_legal_suffix_is_not_required():
     assert L.check_personal("Crossworks builds...", "Crossworks Ltd") == []
 
 
+def test_a_dedup_key_that_squashes_a_space_still_matches_the_firms_own_spelling():
+    """The target list's `name` is a key, not the firm's letterhead.
+
+    A key routinely drops a space the practice itself writes ("Halliwellsearch"
+    for one that signs itself "Halliwell Search"). If the gate cannot see
+    through that, the only way to pass it is to misspell the recipient in the
+    body, which is worse than the mailshot the check exists to catch.
+    """
+    assert L.check_personal("Halliwell Search builds...", "Halliwellsearch") == []
+    assert L.check_personal("Halliwellsearch builds...", "Halliwell Search") == []
+
+
 def test_boilerplate_words_alone_do_not_count_as_naming_the_firm():
     """"your studio" must not satisfy the check for "Egret West Studio"."""
     assert "PERSONAL" in _codes(

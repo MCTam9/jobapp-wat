@@ -145,6 +145,15 @@ def check_personal(body: str, company: str, contact: str = "") -> list[str]:
                                           "partners", "associates", "limited", "group"}]
     if not tokens or any(t in low for t in tokens):
         return []
+    # The target list's `name` is a dedup key, and a dedup key routinely squashes a
+    # space the firm's own name has ("Halliwellsearch" for a practice that writes
+    # itself "Halliwell Search"). Comparing on the squashed form of BOTH sides
+    # keeps that off the prose: without it the gate fails a correctly written
+    # email and the only way to green it is to misspell the recipient's name in
+    # the body, which is the exact opposite of what this check is for.
+    squash = lambda s: re.sub(r"[^a-z0-9]+", "", s.lower())  # noqa: E731
+    if squash(company) and squash(company) in squash(body):
+        return []
     return [f"PERSONAL: the body never names {company!r} or the contact. If this "
             f"email would read the same sent to any other firm, it is a mailshot."]
 
