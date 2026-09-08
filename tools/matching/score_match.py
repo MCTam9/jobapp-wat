@@ -481,6 +481,76 @@ def _covers(text_norm: str, matchers: list[tuple[str, re.Pattern]]) -> bool:
     return any(rx.search(text_norm) for _, rx in matchers)
 
 
+# ---------------------------------------------------------------- how it is built
+# Added 2026-09-08. Density says the JD talks about the right subjects and level says
+# the seniority fits. Neither says whether the job is BUILT the way this candidate
+# builds, or whether the interview is a classic CS gauntlet he would not clear.
+#
+# One sweep made the case. The highest-density role in it (81) advertised its own
+# process as "a whiteboard-style interview with one of our senior team members" plus
+# a one-hour technical challenge with a staff engineer. A role fifteen points below
+# it carried a section headed "Working with AI" asking for repository-level
+# instructions, reusable skills, and tool use over MCP, which is a description of
+# what the candidate had already built. Ranking on density alone put the wrong one
+# first, and no amount of keyword tuning would have fixed it: both JDs use the same
+# vocabulary. The difference is in how the work is done and how it is assessed.
+_AI_NATIVE = {
+    "ai_tooling": r"\bAI[- ]?(?:coding|assisted|native|augmented)\b|\bcoding agents?\b|"
+                  r"\bclaude code\b|\bcursor\b|\bcopilot\b|AI tooling",
+    "agentic": r"\bagentic\b|\bMCP\b|model context protocol|\btool[- ]calling\b",
+    "evaluation": r"\bevals\b|evaluation (?:framework|harness|suite)|known[- ]answer",
+    "context_eng": r"context engineering|prompt engineering|repository[- ]level instruction"
+                   r"|reusable skills",
+}
+
+# Guarded so a metaphor is not read as a format, which is the mistake a first pass
+# made by hand: "you'll go from whiteboard to production" is ownership language and
+# "we meet to whiteboard and plan" is collaboration, while "a whiteboard-style
+# interview" is a format. Likewise "smart matching algorithms" is product copy and
+# "solid understanding of data structures and algorithms" is a bar on the candidate.
+# Weighted, not counted. A stated interview FORMAT is decisive; "distributed
+# systems" in a responsibilities list is a hint. Counting them equally rated a role
+# that advertises a whiteboard round the same as one that merely mentions latency.
+_TRAD_SWE = {
+    "whiteboard": r"whiteboard[- ]?(?:style )?(?:interview|round|session|exercise|test)",
+    "live_coding": r"live[- ]cod\w+|pair[- ]programming (?:interview|round|exercise)"
+                   r"|coding (?:interview|exercise|challenge|test|assessment)"
+                   # "technical challenge" is marketing copy in a responsibilities
+                   # list ("enjoys solving complex technical challenges") and a stage
+                   # when it names a duration or an interviewer. Only the second is a
+                   # signal, so the pattern requires that context.
+                   r"|technical (?:challenge|interview|screen)[^.\n]{0,40}"
+                   r"(?:\(\s*\d+\s*(?:hr|hour|min)|with (?:one of )?our)",
+    "algorithms": r"(?:understanding|knowledge|grasp|strong|solid|foundation)[^.\n]{0,40}"
+                  r"\b(?:algorithms?|data structures)\b"
+                  r"|\bdata structures\b[^.\n]{0,25}algorithms"
+                  r"|leetcode|big[- ]?o\b|computational complexity",
+    # "computer science degree" only bites when the JD does NOT open the equivalent-
+    # experience door. Every career-changer clears the second kind and none the first.
+    "cs_gate": r"(?:degree|bsc|b\.sc|msc)[^.\n]{0,40}computer science"
+               r"(?![^.\n]{0,90}or equivalent)",
+    "systems": r"distributed systems|low[- ]latency|high[- ]throughput",
+}
+_AI_W, _AI_CAP = 5, 15
+_TRAD_WEIGHTS = {"whiteboard": 12, "live_coding": 10, "algorithms": 10,
+                 "cs_gate": 8, "systems": 4}
+_TRAD_CAP = 24
+
+
+def workflow_profile(desc: str) -> dict:
+    """How the work is done, and what the interview will test.
+
+    Positive and negative are counted separately and both surfaced, because a role
+    can be genuinely both (an AI-native team that still runs a coding round), and
+    collapsing them into one number would hide exactly that case.
+    """
+    ai = sorted(k for k, rx in _AI_NATIVE.items() if re.search(rx, desc, re.I))
+    trad = sorted(k for k, rx in _TRAD_SWE.items() if re.search(rx, desc, re.I))
+    penalty = min(_TRAD_CAP, sum(_TRAD_WEIGHTS[k] for k in trad))
+    adjust = min(_AI_CAP, _AI_W * len(ai)) - penalty
+    return {"ai_signals": ai, "trad_swe_signals": trad, "ai_adjust": adjust}
+
+
 def score_job(job: dict, matchers: list[tuple[str, re.Pattern]],
               evidenced: frozenset[str] | None = None) -> dict:
     title_norm = _norm(job.get("position") or "")
@@ -517,7 +587,11 @@ def score_job(job: dict, matchers: list[tuple[str, re.Pattern]],
         role = {"traits_wanted": [], "traits_covered": [], "role_coverage": None,
                 "jd_tech_named": 0, "low_signal_jd": False, "role_adjust": 0}
 
-    fit_score = (max(0, min(100, score + level["level_adjust"] + role["role_adjust"]))
+    work = workflow_profile(desc) if has_jd else {
+        "ai_signals": [], "trad_swe_signals": [], "ai_adjust": 0}
+
+    fit_score = (max(0, min(100, score + level["level_adjust"] + role["role_adjust"]
+                            + work["ai_adjust"]))
                  if has_jd else score)
 
     # Gaps: the JD's salient asks the profile doesn't evidence (boundary-matched, so
@@ -541,6 +615,7 @@ def score_job(job: dict, matchers: list[tuple[str, re.Pattern]],
         "has_jd": has_jd,
         **level,
         **role,
+        **work,
     }
 
 

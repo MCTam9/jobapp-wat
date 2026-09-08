@@ -9,7 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "matching"))
 from score_match import (build_matchers, score_job, extract_level,  # noqa: E402
-                         profile_traits, role_profile, _norm, _covers)
+                         profile_traits, role_profile, workflow_profile,
+                         _norm, _covers)
 
 PROFILE_KW = [
     "ai agents", "llm", "react", "next.js", "typescript", "full-stack",
@@ -337,3 +338,70 @@ def test_a_range_too_wide_to_be_one_level_is_not_scored_at_all():
                          "£114K - £138K. L2 (Mid): London £72K - £88K. L2 (Mid): "
                          "Other £56K - £69K.")
     assert four["salary_spans_levels"] is True and four["level_adjust"] == 0
+
+
+# ------------------------------------------------ how it is built, and what it tests
+def _wp(text):
+    return workflow_profile(text)
+
+
+def test_ai_native_signals_raise_the_adjustment():
+    w = _wp("You will use AI coding tools daily, build agentic workflows over MCP, "
+            "and own our evaluation framework.")
+    assert set(w["ai_signals"]) >= {"ai_tooling", "agentic", "evaluation"}
+    assert w["ai_adjust"] > 0
+
+
+def test_a_stated_whiteboard_round_is_penalised_heavily():
+    """The format the candidate cannot clear, stated in the advert itself."""
+    w = _wp("Process: a whiteboard-style interview with one of our senior engineers.")
+    assert w["trad_swe_signals"] == ["whiteboard"]
+    assert w["ai_adjust"] <= -12
+
+
+def test_whiteboard_as_a_metaphor_is_not_a_format():
+    """"from whiteboard to production" is ownership language. A first pass by hand
+    read it as an interview format and nearly demoted the best-matched role."""
+    assert _wp("You'll go from whiteboard to production and own the outcome."
+               )["trad_swe_signals"] == []
+    assert _wp("Each team meets fortnightly to whiteboard, plan and socialise."
+               )["trad_swe_signals"] == []
+
+
+def test_technical_challenge_needs_interview_context():
+    """Marketing copy in a responsibilities list is not a stage."""
+    assert _wp("Ideal for someone who enjoys solving complex technical challenges."
+               )["trad_swe_signals"] == []
+    assert "live_coding" in _wp(
+        "Technical challenge with one of our Staff Engineers (1 hr)")["trad_swe_signals"]
+
+
+def test_algorithms_as_a_bar_counts_but_as_product_copy_does_not():
+    assert "algorithms" in _wp(
+        "Solid understanding of data structures, algorithms, and system design."
+    )["trad_swe_signals"]
+    assert _wp("Our marketplace is powered by smart matching algorithms."
+               )["trad_swe_signals"] == []
+
+
+def test_a_cs_degree_gate_only_bites_when_the_equivalent_door_is_shut():
+    """Every career-changer clears "or equivalent practical experience" and none
+    clears a bare degree requirement, so the two must not score alike."""
+    assert _wp("BSc in Computer Science required.")["trad_swe_signals"] == ["cs_gate"]
+    assert _wp("Bachelor's degree in computer science, Software Engineering or "
+               "equivalent practical experience")["trad_swe_signals"] == []
+
+
+def test_a_format_outweighs_a_passing_mention():
+    """Counting signals equally rated an advertised whiteboard round the same as a
+    JD that merely mentions latency. It is not the same risk."""
+    fmt = _wp("We run a whiteboard-style interview round.")["ai_adjust"]
+    hint = _wp("You will work on distributed systems.")["ai_adjust"]
+    assert fmt < hint < 0
+
+
+def test_a_title_only_stub_gets_no_workflow_adjustment():
+    """There is no JD to read, so the dimension must not invent one."""
+    out = score_job({"position": "AI Engineer", "description": ""},
+                    build_matchers(["python"]))
+    assert out["ai_adjust"] == 0 and out["ai_signals"] == []
