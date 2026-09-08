@@ -356,3 +356,59 @@ def test_a_levels_line_must_carry_clifton_college():
     assert L.check_a_levels_line({"CV.md": "## EDUCATION\n\n**RCA** / MA\n"}) == []
     # Only CVs are gated: a letter mentioning A Levels in prose is fine.
     assert L.check_a_levels_line({"CoverLetter.md": "my A Levels were..."}) == []
+
+
+# ------------------------------------------------------- unfinished documents
+def _codes(issues):
+    return {i.split(":", 1)[0] for i in issues}
+
+
+def test_bracketed_placeholder_is_caught():
+    """The failure this check exists for: a links field sent with the links missing."""
+    docs = {"ApplicationAnswers.md": "> **fairhaven.example** (public): [URL]"}
+    assert "PLACEHOLDER" in _codes(L.check_placeholders(docs))
+
+
+def test_a_handoff_marker_is_an_advisory_not_a_hard_failure():
+    """"NEEDS YOUR INPUT" REPLACES an answer rather than sitting inside one: it is
+    addressed to the user and never pasted anywhere. One worksheet was flagged as
+    the same defect as a real placeholder and it was not: it had correctly handed
+    back a holiday date, which is a fact only the user holds. Making this hard
+    would fail every worksheet that does the right thing, which teaches the author
+    to bypass the gate."""
+    docs = {"ApplicationAnswers.md": "**NEEDS YOUR INPUT.** I do not have your calendar."}
+    assert L.check_placeholders(docs) == []
+    assert "HANDOFF" in _codes(L.check_handoffs(docs))
+
+
+def test_a_placeholder_embedded_in_an_answer_is_still_hard():
+    """The real defect: a stand-in sitting INSIDE text meant to be pasted verbatim."""
+    docs = {"ApplicationAnswers.md": "> **fairhaven.example** (public, design): [URL]"}
+    assert "PLACEHOLDER" in _codes(L.check_placeholders(docs))
+
+
+def test_todo_markers_are_caught():
+    for marker in ("TODO", "TBD", "FIXME"):
+        docs = {"CoverLetter.md": f"I led the project. {marker} add the number here."}
+        assert "PLACEHOLDER" in _codes(L.check_placeholders(docs)), marker
+
+
+def test_a_real_markdown_link_is_not_a_placeholder():
+    """"[URL](https://...)" is a finished link, not an unfilled one, and a two-letter
+    bracket like a country code is not a marker either."""
+    docs = {"CV.md": "[URL](https://example.com) and London [UK] and A*A*A*A"}
+    assert L.check_placeholders(docs) == []
+
+
+def test_a_finished_document_passes():
+    docs = {"CoverLetter.md": "I built the pipeline and it cut the work to twenty minutes."}
+    assert L.check_placeholders(docs) == []
+
+
+def test_placeholder_is_a_hard_failure_not_an_advisory():
+    """A soft warning is what the old behaviour effectively was: the marker was
+    visible in the file and the package still shipped."""
+    src = (Path(__file__).resolve().parents[2] / "tools" / "quality"
+           / "lint_application.py").read_text()
+    hard = [ln for ln in src.splitlines() if 'i.startswith(("TRUTH"' in ln]
+    assert hard and "PLACEHOLDER" in hard[0]

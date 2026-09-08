@@ -318,6 +318,86 @@ Subagents must NOT write to the tracker: 13 concurrent upserts race on the sheet
 and `sheets_upsert_job.py` inserts at the top and shifts every row number. Collect
 the packages, then do ONE batched upsert (dry-run first).
 
+## A design role is not judged by the ATS CV (2026-09-08)
+
+**The incident.** A design-engineer role at a hiring-software company rejected the
+application three days after it was sent, and unusually gave its reasons. Four were
+listed, caveated as "may not apply to you". Two of them did.
+
+> *"Missing examples of visual design. This role drives the look and feel of our
+> product, and we want to see your contributions in past work."*
+
+> *"Hard-to-read or unpolished resume. Great design should translate to your resume.
+> It should empathize with the viewer."*
+
+**What actually went out.** The package's `ApplicationAnswers.md` carried `[URL]`
+where two portfolio links belonged, and `NEEDS YOUR INPUT` three times. The CV
+header carried one GitHub repository and no portfolio link at all. The single field
+whose whole job was to prove visual design was submitted empty, on a role whose
+whole brief is visual design.
+
+**This linter passed that package.** Nothing here looked for a fill-in-later marker.
+That hole is now closed by `check_placeholders` (see below), which is the general
+fix. What follows is the specific one.
+
+### Two artifacts, not one
+
+The renderer in `tools/render_cv_pdf.py` produces a clean, parseable, standard-heading
+CV. That is the correct artifact for the overwhelming majority of roles, where the
+first reader is a filter looking for keywords, and it should not change.
+
+**It is the wrong artifact for a role that assesses design on sight.** For those, the
+CV is itself a work sample, and a competent-but-plain document is read as the
+candidate's ceiling. So for any design-engineer, product-designer or
+design-technologist role:
+
+- **The links are not optional and not a nice-to-have.** A design application with no
+  live link is an unevidenced claim. If the links do not exist yet, the role is not
+  ready to apply to; say so rather than sending the package with a gap in it.
+- **Lead the CV header with the live work**, not with a repository. A hiring manager
+  for a visual role will click a domain and will not clone a repo.
+- **Breadth has to be shown twice, not claimed once.** These employers say explicitly
+  that a purely-frontend or purely-visual profile reads as a worse fit than someone
+  who genuinely straddles both. The straddle must appear as artifacts on both sides,
+  in the same project if possible: the Figma frames beside the shipped screens.
+
+### The rule that would have prevented it
+
+**A missing fact is a reason to hold the application, not to send it with a marker
+in the hole.** The package sat staged for hours with "STILL NEEDED: portfolio URL"
+written in the tracker note, and was submitted anyway. Holding costs a day. Sending
+costs the application, and where the employer rate-limits reapplication, it costs
+the next one too.
+
+## PLACEHOLDER: the gate that was missing (2026-09-08)
+
+Two checks, and the split between them is the whole point.
+
+**`check_placeholders` is a HARD failure**: a bracketed all-caps token that is not a
+markdown link, `TODO`/`TBD`/`FIXME`/`XXX`, lorem ipsum, an angle-bracket stub, or an
+insert-here instruction. Each is a stand-in sitting INSIDE text that gets pasted
+verbatim, so it reaches the employer as a hole in the answer. The fix is to fill it or
+**cut the block it sits in**. Never send a field that tells the employer what is
+missing.
+
+**`check_handoffs` is an ADVISORY**: `NEEDS YOUR INPUT`, this repo's convention for a
+field only the user can supply, such as a holiday date or a URL only they hold. That
+marker REPLACES an answer rather than sitting inside one, it is addressed to the user,
+and it is never pasted anywhere.
+
+**The first version of this check conflated the two, and flagged a worksheet that had
+done exactly the right thing** by handing a holiday question back. Making a correct
+hand-off a hard failure teaches the author to bypass the gate, which costs more than
+the check earns. What a hand-off gets instead is a visible count of what is still
+outstanding.
+
+Both run on `ApplicationAnswers.md` and `ScreenerAnswers.md`, not just the CV and
+letter. Those extras get SENT, and they are where a half-finished draft is most likely
+to survive, because they are written last and read least.
+
+**A clean lint is not permission to submit.** The advisory is the reminder: an
+outstanding hand-off is fine to hold and not fine to submit around.
+
 ## Connected to track_application (bidirectional invariant)
 Tailor ⇄ Log are two ends of one action: **log those you have tailored, and tailor
 only what you will log.** A tailored `output/pending/<Company>_<Role>/` folder without a

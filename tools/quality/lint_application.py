@@ -422,6 +422,66 @@ def check_a_levels_line(docs: dict[str, str]) -> list[str]:
     return issues
 
 
+# A document that still carries a fill-in-later marker was never finished, and until
+# 2026-09-08 nothing here looked for one. A design-engineer application at a hiring
+# software company went out with "[URL]" standing where the portfolio links belonged,
+# and the CV header carried no portfolio link either. The rejection arrived three days
+# later naming "missing examples of visual design" among its common reasons, on a role
+# whose whole brief is driving the look and feel of a product. The package had passed
+# this linter clean.
+#
+# The placeholder is the cheapest thing in the world to spot and the most expensive
+# thing in the package to send, so it is a HARD failure. A marker means the author
+# stopped mid-thought and meant to come back.
+#
+# HARD list: a stand-in for content that was never written. None of these is ever a
+# legitimate thing to send, wherever in the document it appears.
+_PLACEHOLDERS = [
+    # A bracketed ALL-CAPS token, 3+ chars so a genuine "[UK]" is left alone, and not
+    # the text half of a markdown link: "[URL](https://...)" is a real link.
+    (r"\[[A-Z][A-Z0-9 _/-]{2,30}\](?!\()", "a bracketed placeholder"),
+    (r"\b(?:TODO|TBD|FIXME|XXX)\b", "a to-do marker"),
+    (r"\blorem ipsum\b", "lorem ipsum"),
+    (r"<(?:your|insert|add|name|company)[^>\n]{0,40}>", "an angle-bracket placeholder"),
+    (r"\binsert (?:your |the )?[\w ]{1,20} here\b", "an insert-here instruction"),
+]
+
+# ADVISORY, and deliberately not hard. "NEEDS YOUR INPUT" is this repo's convention
+# for a field only the user can fill (a holiday date, a URL only they hold): the
+# marker REPLACES the answer rather than sitting inside one, and it is addressed to
+# them, never pasted anywhere. Making it hard would fail every worksheet that
+# correctly hands a question back, which trains the author to bypass the gate. What
+# it earns instead is a visible count of what is still outstanding.
+_HANDOFF = re.compile(r"NEEDS?(?: YOUR)? INPUT", re.I)
+
+
+def check_placeholders(docs: dict[str, str]) -> list[str]:
+    """HARD: a sent document still carrying a stand-in for content never written."""
+    issues = []
+    for name, text in docs.items():
+        for pat, label in _PLACEHOLDERS:
+            flags = re.I if ("lorem" in pat or "insert" in pat or "<" in pat) else 0
+            hits = re.findall(pat, text, flags)
+            if hits:
+                shown = ", ".join(sorted({str(h)[:40] for h in hits})[:3])
+                issues.append(
+                    f"PLACEHOLDER: {name} carries {label} ({shown}). This document was "
+                    f"never finished. Fill it in, or cut the block it sits in; do not "
+                    f"send a field that tells the employer what is missing.")
+    return issues
+
+
+def check_handoffs(docs: dict[str, str]) -> list[str]:
+    """ADVISORY: fields the package has deliberately handed back to the user."""
+    out = []
+    for name, text in docs.items():
+        n = len(_HANDOFF.findall(text))
+        if n:
+            out.append(f"HANDOFF: {name} has {n} field(s) marked as needing the "
+                       f"user's own facts. Fine to hold; NOT fine to submit around.")
+    return out
+
+
 def check_jd_match(docs: dict[str, str], jd_text: str) -> tuple[list[str], list[str]]:
     """Report which JD requirement lines the package evidences. Heuristic and advisory:
     it surfaces what to look at, it does not decide."""
@@ -554,11 +614,15 @@ def main() -> int:
                 issues.append(f"AI-NESS: {em} em-dash(es) in {name}.")
 
     issues += check_a_levels_line(docs)
+    issues += check_placeholders(docs)
+    handoffs = check_handoffs(docs)
 
     for i in issues:
         print(f"  ! {i}")
     for a in advisories:
         print(f"  ? {a} (advisory: sent prose, not a CV/letter claim)")
+    for h in handoffs:
+        print(f"  ? {h}")
     if not issues:
         print("  truth / AI-ness / confidence: clean")
 
@@ -599,7 +663,8 @@ def main() -> int:
         print(f"\n  JD match: SKIPPED (no --jd and no {JD_FILENAME})")
 
     hard = [i for i in issues
-            if i.startswith(("TRUTH", "CONFIDENCE", "JD:", "FORMAT")) or "em-dash" in i]
+            if i.startswith(("TRUTH", "CONFIDENCE", "JD:", "FORMAT", "PLACEHOLDER"))
+            or "em-dash" in i]
     print()
     if hard:
         print(f"  FAIL: {len(hard)} hard issue(s). Fix before rendering.")
