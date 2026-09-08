@@ -412,3 +412,130 @@ def test_placeholder_is_a_hard_failure_not_an_advisory():
            / "lint_application.py").read_text()
     hard = [ln for ln in src.splitlines() if 'i.startswith(("TRUTH"' in ln]
     assert hard and "PLACEHOLDER" in hard[0]
+
+
+# ---------------------------------------------------- SPECIFICITY (advisory)
+# "Reads like a template" is the complaint every letter generator collects, and
+# the gate had no measure of it. These fixtures are the shape of a real letter:
+# header, salutation, subject, opener (exempt, it sets the frame), body, closer.
+def _letter(*paragraphs: str) -> str:
+    head = ("# A CANDIDATE\nLondon, UK\n\n---\n\nAcme\nLondon\n\nDear Acme Team,\n\n"
+            "**Re: Product Engineer**\n\nYou build tools for repairers, which is the "
+            "kind of user I have spent two years designing for.\n\n")
+    return head + "\n\n".join(paragraphs) + "\n\nYours sincerely,\n\nA Candidate\n"
+
+
+_TEMPLATE = ("**What draws me to you:** I am drawn to the way your team combines rigour "
+             "with pace, and to the care you take over the details of the craft. That "
+             "is the environment where I do my best work and where I would grow fastest.")
+
+
+def test_a_template_paragraph_names_nothing_and_is_flagged():
+    issues = L.check_specificity(_letter(_TEMPLATE), projects=set(), jd_tech=set())
+    assert issues and issues[0].startswith("SPECIFICITY:")
+    # Reported by its first eight words, so the author can find it without a line
+    # number. The bold lead-in label counts as words: it is what the eye lands on.
+    assert "What draws me to you: I am drawn" in issues[0]
+
+
+def test_a_paragraph_carrying_a_number_passes():
+    para = ("**What I built:** I am drawn to the way your team works, so I built the "
+            "same way. The design system underneath it carries 117 semantic tokens.")
+    assert L.check_specificity(_letter(para), set(), set()) == []
+
+
+def test_a_named_project_passes():
+    para = ("**What I built:** I am drawn to the way your team works, so I built the "
+            "same way. For arch-ive I built the design system underneath the app.")
+    assert L.check_specificity(_letter(para), {"arch-ive", "cinque"}, set()) == []
+
+
+def test_a_technology_the_jd_named_passes():
+    para = ("**How I work:** I am drawn to the way your team works, so I work the same "
+            "way. Everything I ship goes out through Playwright before it ships.")
+    assert L.check_specificity(_letter(para), set(), {"playwright"}) == []
+    # ... and the same paragraph fails for a JD that never asked for it: the point is
+    # that the EMPLOYER named the tool, not that the sentence contains a proper noun.
+    assert L.check_specificity(_letter(para), set(), {"kubernetes"})
+
+
+def test_a_year_on_its_own_is_not_a_number():
+    """"Since 2023" is a date stamp, not a measurement, and every vague paragraph can
+    acquire one for free. If a bare year counted, the check would be trivially passable."""
+    para = ("**What draws me to you:** I have followed your work since 2023 and I am "
+            "drawn to the way your team combines rigour with pace. That is where I work "
+            "best.")
+    issues = L.check_specificity(_letter(para), set(), set())
+    assert issues and "SPECIFICITY" in issues[0]
+
+
+def test_the_signoff_and_salutation_are_exempt():
+    """A letter whose every body paragraph is concrete must lint clean, however
+    template-shaped its fixtures are: 'Dear Northgate Team,' and 'Yours sincerely,'
+    name nothing by design."""
+    para = ("**What I built:** I built the pipeline end to end. It cut a 3 day process "
+            "to 20 minutes.")
+    letter = _letter(para).replace("Acme", "Northgate")
+    assert L.check_specificity(letter, set(), set()) == []
+    paras = L.letter_paragraphs(letter)
+    joined = " ".join(paras)
+    assert "Dear Northgate" not in joined and "Yours sincerely" not in joined
+    assert "Re: Product Engineer" not in joined
+
+
+def test_the_opening_paragraph_is_exempt():
+    """The opener frames the application; the argument is what follows it."""
+    assert L.check_specificity(_letter() + "", set(), set()) == []
+
+
+_CLOSER = ("I would like to show you the permission model, and talk about what a "
+           "junior engineer on your team would own. My CV is attached.")
+
+
+def test_the_closing_paragraph_is_exempt_once_there_is_a_body():
+    """The first live run flagged the same two-sentence closer on four of five
+    letters and nothing else. A hinge is not an argument; the body between the
+    opener and the closer is what has to name something."""
+    para = "**What I built:** The design system underneath it carries 117 semantic tokens."
+    assert L.check_specificity(_letter(para, _CLOSER), set(), set()) == []
+    # ...and exempting the closer does not let a template body through.
+    issues = L.check_specificity(_letter(_TEMPLATE, _CLOSER), set(), set())
+    assert len(issues) == 1 and "What draws me to you" in issues[0]
+
+
+def test_a_two_paragraph_letter_still_gates_its_second_paragraph():
+    """With no body between them, the second paragraph is the argument, not a hinge."""
+    assert L.check_specificity(_letter(_TEMPLATE), set(), set())
+
+
+def test_specificity_is_advisory_not_a_hard_failure():
+    """It graduates to hard after ten packages, the way check_handoffs is intended to.
+    Until then it must not be in the hard-fail tuple: a check that fails a package on
+    its first day trains the author to pad a paragraph with a number to get past it,
+    which is the failure mode it exists to catch, wearing a digit."""
+    src = (Path(__file__).resolve().parents[2] / "tools" / "quality"
+           / "lint_application.py").read_text()
+    hard = [ln for ln in src.splitlines() if 'i.startswith(("TRUTH"' in ln]
+    assert hard and "SPECIFICITY" not in hard[0]
+
+
+def test_project_tokens_keeps_the_name_and_drops_the_gloss():
+    """A profile project reads '<name>, dash, <gloss>'. The gloss is prose: if it were
+    tokenised, 'agent harness for an applied-AI pipeline' would make any paragraph
+    about agents read as specific."""
+    prof = {"projects": [{"name": "Beacon — agent harness for a pipeline"},
+                         {"name": "arch-ive — a queryable knowledge base"},
+                         {"name": "Casting Calculator (client work)"}]}
+    toks = L.project_tokens(prof)
+    assert "beacon" in toks and "arch-ive" in toks and "casting" in toks
+    assert "harness" not in toks and "queryable" not in toks
+    assert "calculator" not in toks  # generic half of a title
+
+
+def test_jd_technologies_narrows_to_names():
+    jd = ("We are looking for an engineer with strong experience of TypeScript and "
+          "Playwright in production, who can collaborate closely with designers.\n"
+          "Experience of building and shipping a design system is a plus.\n")
+    tech = L.jd_technologies(jd)
+    assert "typescript" in tech and "playwright" in tech
+    assert "collaborate" not in tech and "experience" not in tech

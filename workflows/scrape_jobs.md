@@ -63,8 +63,12 @@ in `.env` (`proxy` | `adspower` | `direct`):
     playwright if patchright isn't installed.
   - `JOBAPP_BLOCK_ASSETS=1` *(default on)* — abort image/media/font requests; cuts
     residential-proxy bandwidth (the metered cost) ~70%. Safe: JDs are HTML.
-  - `JOBAPP_HEADFUL=1` — run headful (rarely needed now; does NOT by itself beat a
-    managed challenge — patchright is what does).
+  - `JOBAPP_HEADFUL=1`: run headful. On 2026-07-03 this did NOT clear Indeed's
+    challenge on its own (patchright was what did, see below). But it isn't
+    universally inert: on 2026-09-08, `JOBAPP_HEADFUL=1` cleared Dezeen's Cloudflare
+    managed challenge on a run where headless + patchright alone could not. Board-
+    and day-dependent, so if patchright alone stalls, try headful before assuming the
+    board is unreachable.
   - `JOBAPP_BROWSER_PROFILE_DIR=<path>` — opt-in persistent profile. OFF by default
     because an unsolved-challenge profile accrues a flagged fingerprint; only point
     it at a dir to reuse a `cf_clearance` you solved manually on this same proxy IP.
@@ -182,6 +186,21 @@ for `--live`.)
    2026-08-25. An eleven-day error means an age filter tuned tightly is throwing away
    fresh roles on bad data. Treat `max_age_days` as a coarse anti-archive guard, not
    a freshness signal.
+   - `--since <previous merged json>` turns on daily-delta mode: after the normal
+     merge, rows whose `link` was absent from that previous file are "new". They're
+     written to `--new-output` (default: `--output` with a `_new` suffix, e.g.
+     `jobs_raw.json` → `jobs_raw_new.json`) and printed as a one-screen digest
+     (title, company, posted date, salary if present, link) with a count, e.g.:
+     ```bash
+     python tools/scraping/combine_jobs.py --inputs .tmp/ats_all.json .tmp/dezeen_london.json \
+         --output .tmp/jobs_raw.json --since .tmp/jobs_raw_prev.json
+     ```
+     Point `--since` at yesterday's `--output` (keep a dated or `_prev` copy around
+     between sweeps; this tool doesn't manage that rotation). Without `--since`
+     nothing changes: same output, same exit code, no digest. `--since` on a link-only
+     diff over the merged, filtered output, not a tracker cross-reference; it does not
+     know about applied/closed history, so step 4 (cross-reference) still runs on
+     whichever file (full merge or the `_new` delta) you hand it next.
    - `--dropped-output` writes every filtered-out job annotated with `_dropped_by`
      (title/location/age). **Audit it.** Counts alone hide FALSE drops: this is how the
      `location_allow: ["london"]` bug surfaced, which was silently binning genuinely
@@ -373,6 +392,66 @@ many results survived filtering AND pre-ranked >= 60. Findings worth preserving:
 - Literal Part II titles ("Part 2 Architectural Assistant", "Junior Architect") each
   yielded fits and were all absent; the AEC side had only abstract titles.
 Re-measure periodically. A query that stops yielding is a candidate for removal.
+
+## Daily sweep (scheduling; 2026-09-08)
+First-day applications convert better, and a role has already been binned once
+between sweeps because it sat unreviewed for two days. The fix is cadence, not a
+faster agent; the agent does not schedule itself. **The user installs the schedule**
+with `launchd` (macOS); the agent's job is limited to naming the exact commands to
+run and reading the resulting digest afterwards.
+
+The scheduled job runs the SAME steps this workflow already names (1b, then 1, then
+2 with `--since`), writing everything under `.tmp/` so the sweep is disposable and
+reviewable, never a silent write to the tracker:
+```bash
+#!/bin/zsh
+# .tmp/daily_sweep.sh: run by the launchd job below. Adjust the query/company
+# lists to match config/search.yaml; this is the cheap, no-proxy step 1b plus
+# a combine against yesterday's merge. Add step 1 (aggregators) only if you also
+# want proxy-bandwidth coverage on the same cadence.
+cd "$(dirname "$0")/.."   # the repo checkout (this script lives in its .tmp/)
+python tools/scraping/ats_search.py --all-boards --max-age-days 14 \
+    --output .tmp/ats_all.json
+python tools/scraping/combine_jobs.py --inputs .tmp/ats_all.json \
+    --output .tmp/jobs_raw.json --since .tmp/jobs_raw_prev.json \
+    > .tmp/daily_sweep_digest.txt 2>&1
+cp .tmp/jobs_raw.json .tmp/jobs_raw_prev.json   # today's merge becomes tomorrow's --since
+```
+`~/Library/LaunchAgents/com.jobapp.dailysweep.plist` (the user loads this, not the
+agent; fill in the absolute repo path, which is local operating detail and does not
+belong checked in):
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jobapp.dailysweep</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>/ABSOLUTE/PATH/TO/JobApp/.tmp/daily_sweep.sh</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key><integer>8</integer>
+    <key>Minute</key><integer>0</integer>
+  </dict>
+  <key>StandardOutPath</key><string>/tmp/jobapp_dailysweep.log</string>
+  <key>StandardErrorPath</key><string>/tmp/jobapp_dailysweep.err</string>
+</dict>
+</plist>
+```
+Install / manage (run by the user, in Terminal, not by the agent):
+```bash
+launchctl load ~/Library/LaunchAgents/com.jobapp.dailysweep.plist
+launchctl unload ~/Library/LaunchAgents/com.jobapp.dailysweep.plist   # to stop it
+launchctl start com.jobapp.dailysweep                                # to test now
+```
+The agent's role after a scheduled run: read `.tmp/daily_sweep_digest.txt` (or ask
+the user to paste it), then continue from step 4 (cross-reference against the
+tracker) as normal; the sweep only merges and diffs, it never scores or writes to
+the tracker itself.
 
 ## Status (2026-06-12)
 **Selectors verified live** against the JobApp-LinkedIn AdsPower profile (MPP UK

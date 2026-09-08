@@ -106,3 +106,123 @@ def test_widening_the_window_needs_no_acknowledgement(tmp_path, monkeypatch):
     # Only TIGHTENING loses roles, so a wider one-off window stays frictionless.
     stubs = [_job("Applied AI Developer", posted="2026-06-06")]
     assert _run_cli(tmp_path, monkeypatch, stubs, ["--max-age-days", "60"]) == 0
+
+
+# --- --since / daily delta sweep (2026-09-08) -------------------------------- #
+# The Daily delta sweep needs "what's new since yesterday's run", not just today's
+# merge. These hold: plain-merge behaviour is untouched with no --since, and the
+# --since path correctly separates new links from ones already seen.
+
+def test_find_new_is_link_only():
+    from scraping.combine_jobs import find_new
+    previous = [_job("Computational Designer")]
+    today = [_job("Computational Designer"), _job("Data Scientist")]
+    new = find_new(today, previous)
+    assert [j["position"] for j in new] == ["Data Scientist"]
+
+
+def test_find_new_empty_previous_is_all_new():
+    from scraping.combine_jobs import find_new
+    today = [_job("Computational Designer"), _job("Data Scientist")]
+    assert find_new(today, []) == today
+
+
+def test_without_since_output_is_byte_for_byte_unchanged(tmp_path, monkeypatch):
+    # Two identical runs, one with --since pointed at an unrelated file and one
+    # without --since at all, must write the SAME --output bytes. --since only
+    # adds a second file and prints an extra digest; it must not perturb the
+    # existing merge in any way.
+    import json
+    stubs = [_job("Computational Designer"), _job("Data Scientist")]
+
+    out_plain = tmp_path / "plain.json"
+    inp = tmp_path / "stubs.json"
+    inp.write_text(json.dumps({"jobs": stubs}), encoding="utf-8")
+    cfg = tmp_path / "search.yaml"
+    cfg.write_text("filters:\n  max_age_days: 30\n  location_allow: ['london']\n",
+                   encoding="utf-8")
+    argv = ["combine_jobs.py", "--inputs", str(inp), "--config", str(cfg),
+            "--output", str(out_plain)]
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(combine_jobs, "date", _FrozenDate)
+    assert combine_jobs.main() == 0
+
+    prev = tmp_path / "prev.json"
+    prev.write_text(json.dumps([]), encoding="utf-8")
+    out_since = tmp_path / "since.json"
+    argv = ["combine_jobs.py", "--inputs", str(inp), "--config", str(cfg),
+            "--output", str(out_since), "--since", str(prev)]
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(combine_jobs, "date", _FrozenDate)
+    assert combine_jobs.main() == 0
+
+    assert out_plain.read_bytes() == out_since.read_bytes()
+
+
+def test_since_writes_new_output_and_digest(tmp_path, monkeypatch, capsys):
+    import json
+    stubs = [_job("Computational Designer"), _job("Data Scientist", posted="2026-06-01")]
+    inp = tmp_path / "stubs.json"
+    inp.write_text(json.dumps({"jobs": stubs}), encoding="utf-8")
+    cfg = tmp_path / "search.yaml"
+    cfg.write_text("filters:\n  max_age_days: 30\n  location_allow: ['london']\n",
+                   encoding="utf-8")
+    prev = tmp_path / "prev.json"
+    prev.write_text(json.dumps([_job("Computational Designer")]), encoding="utf-8")
+    out = tmp_path / "jobs_raw.json"
+
+    argv = ["combine_jobs.py", "--inputs", str(inp), "--config", str(cfg),
+            "--output", str(out), "--since", str(prev)]
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(combine_jobs, "date", _FrozenDate)
+    assert combine_jobs.main() == 0
+
+    new_output = tmp_path / "jobs_raw_new.json"
+    assert new_output.exists()
+    new_jobs = json.loads(new_output.read_text(encoding="utf-8"))
+    assert [j["position"] for j in new_jobs] == ["Data Scientist"]
+
+    printed = capsys.readouterr().out
+    assert "New since last run: 1" in printed
+    assert "Data Scientist" in printed
+    assert "Computational Designer" not in printed.split("New since last run:")[1]
+
+
+def test_since_respects_custom_new_output(tmp_path, monkeypatch):
+    import json
+    stubs = [_job("Data Scientist")]
+    inp = tmp_path / "stubs.json"
+    inp.write_text(json.dumps({"jobs": stubs}), encoding="utf-8")
+    cfg = tmp_path / "search.yaml"
+    cfg.write_text("filters:\n  max_age_days: 30\n  location_allow: ['london']\n",
+                   encoding="utf-8")
+    prev = tmp_path / "prev.json"
+    prev.write_text(json.dumps([]), encoding="utf-8")
+    out = tmp_path / "jobs_raw.json"
+    custom_new = tmp_path / "custom_new.json"
+
+    argv = ["combine_jobs.py", "--inputs", str(inp), "--config", str(cfg),
+            "--output", str(out), "--since", str(prev), "--new-output", str(custom_new)]
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(combine_jobs, "date", _FrozenDate)
+    assert combine_jobs.main() == 0
+    assert custom_new.exists()
+    assert not (tmp_path / "jobs_raw_new.json").exists()
+
+
+def test_since_missing_file_is_usage_error(tmp_path, monkeypatch):
+    import json
+    from _cli import CliError, EXIT_USAGE
+    stubs = [_job("Data Scientist")]
+    inp = tmp_path / "stubs.json"
+    inp.write_text(json.dumps({"jobs": stubs}), encoding="utf-8")
+    cfg = tmp_path / "search.yaml"
+    cfg.write_text("filters:\n  max_age_days: 30\n  location_allow: ['london']\n",
+                   encoding="utf-8")
+    try:
+        _run_cli(tmp_path, monkeypatch, stubs,
+                 ["--since", str(tmp_path / "nope.json")])
+    except CliError as e:
+        assert e.code == EXIT_USAGE
+    else:
+        raise AssertionError("a missing --since file must be a usage error, not a silent skip")

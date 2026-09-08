@@ -25,7 +25,11 @@ Checks, in the order the workflow says to run them:
                 openers, intensifiers, tricolon density.
   5. CONFIDENCE gap confessions and hedges in the LETTER (the CV may carry a factual
                 "currently learning" line; a letter may not confess).
-  6. FIT        renders to a temp PDF and reads the ACTUAL auto-fit scale rather than
+  6. SPECIFIC   ADVISORY: every body paragraph of the LETTER must name something,
+                a number, one of their own projects, or a tool the JD asked for.
+                "Reads like a template" is the standing complaint against generated
+                letters, and nothing here measured it before 2026-09-08.
+  7. FIT        renders to a temp PDF and reads the ACTUAL auto-fit scale rather than
                 guessing from word count. Below 0.95 means the reader gets shrunken type,
                 which is a content problem: cut a block, do not rephrase.
 
@@ -482,6 +486,20 @@ def check_handoffs(docs: dict[str, str]) -> list[str]:
     return out
 
 
+# The JD MATCH keyword extraction, lifted out of check_jd_match so the specificity
+# gate can ask the SAME question of the JD. Two extractions would drift, and the
+# drift would be silent: a term the match report counts as an employer ask but the
+# specificity gate does not recognise would make a concrete paragraph read as vague.
+_JD_STOPWORDS = {"with", "have", "your", "will", "that", "this", "from",
+                 "into", "using", "able", "team", "work", "role", "experience",
+                 "years", "strong", "good", "such", "like", "including"}
+
+
+def jd_line_words(line: str) -> list[str]:
+    return [w for w in re.findall(r"[a-zA-Z][a-zA-Z+.#/-]{3,}", line.lower())
+            if w not in _JD_STOPWORDS]
+
+
 def check_jd_match(docs: dict[str, str], jd_text: str) -> tuple[list[str], list[str]]:
     """Report which JD requirement lines the package evidences. Heuristic and advisory:
     it surfaces what to look at, it does not decide."""
@@ -491,16 +509,153 @@ def check_jd_match(docs: dict[str, str], jd_text: str) -> tuple[list[str], list[
         line = raw.strip(" -*•\t")
         if not (25 <= len(line) <= 160):
             continue
-        words = [w for w in re.findall(r"[a-zA-Z][a-zA-Z+.#/-]{3,}", line.lower())
-                 if w not in {"with", "have", "your", "will", "that", "this", "from",
-                              "into", "using", "able", "team", "work", "role", "experience",
-                              "years", "strong", "good", "such", "like", "including"}]
+        words = jd_line_words(line)
         if len(words) < 3:
             continue
         hit = sum(1 for w in words if w in pkg)
         (covered if hit / len(words) >= 0.5 else missing).append(
             f"{int(100*hit/len(words)):>3}%  {line[:110]}")
     return covered, missing
+
+
+# "Reads like a template, recruiters notice" is the one complaint every letter
+# generator on the market collects, and until 2026-09-08 nothing here measured it: the
+# gate checked whether a sentence was TRUE, never whether it said anything. A paragraph
+# can pass truth, AI-ness, confidence and fit while carrying no fact at all ("I am drawn
+# to the way your team combines rigour with pace"), and that paragraph is exactly the
+# one a reader skims past.
+#
+# The rule is deliberately mechanical: a body paragraph must name something. A number,
+# one of the user's own projects, or a tool the EMPLOYER named. A year on its own does
+# not count, because "since 2023" is a date stamp rather than a measurement, and every
+# vague paragraph can acquire one for free.
+#
+# ADVISORY for now, the same graduation check_handoffs got: it earns a visible count
+# across the first ten packages, and turns hard (added to the startswith tuple in
+# main()) once the false-positive rate is known to be near zero. Making it hard on day
+# one would train the author to pad a paragraph with a number to get past the gate,
+# which is the failure mode this check exists to catch, wearing a digit.
+
+# The closing formulae. Everything from here to the end of the letter is exempt.
+_SIGNOFF = re.compile(r"^\s*(yours (sincerely|faithfully)|kind regards|best regards|"
+                      r"warm regards|sincerely|regards|best)\b[,.]?\s*$", re.I)
+_SALUTATION = re.compile(r"^\s*(dear\b|to whom it may concern)", re.I)
+# A sentence end, used only to spot the ONE-LINE paragraph: the salutation, the
+# availability line, the "my CV is attached" hinge. Those carry no argument, so
+# demanding a fact of them would flag the letter for being well-formed.
+_SENTENCE_END = re.compile(r"[.!?](?:\s|$)")
+# A bare year is not a measurement. Stripped before the digit test.
+_YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
+# Generic halves of a project title. "MA thesis" and "Casting Calculator" must not
+# make every paragraph mentioning a thesis or a calculation read as specific.
+_PROJECT_STOP = {"thesis", "project", "tool", "local", "transcription", "product",
+                 "design", "client", "work", "centre", "mill", "cotton", "adaptive",
+                 "reuse", "internal", "operating", "system", "bottle", "storefront",
+                 "platform", "full", "stack", "headless", "commerce", "desktop",
+                 "calculator", "mental", "health", "rehabilitation", "building"}
+
+
+def project_tokens(profile: dict) -> set[str]:
+    """The distinctive tokens of the user's own project names.
+
+    A project name in the profile reads "<name>, dash, <gloss>" or "<name>
+    (<context>)", so only the head is a name; the gloss is prose and would match anything. Tokens are
+    kept whole (`arch-ive`, `torq-brain`, `unified-data-platform`) because splitting
+    them on the hyphen is what turns a name back into a common word.
+    """
+    out: set[str] = set()
+    for entry in profile.get("projects", []) or []:
+        head = re.split(r"\s[\u2014\u2013\-]\s|\s*\(", str(entry.get("name", "")))[0]
+        for tok in re.findall(r"[A-Za-z][\w.+-]{2,}", head):
+            if tok.lower() not in _PROJECT_STOP:
+                out.add(tok.lower())
+    return out
+
+
+def jd_technologies(jd_text: str) -> set[str]:
+    """The tools the EMPLOYER named, from the same extraction the JD MATCH report uses.
+
+    That extraction alone is too wide to mean "technology": it yields every content
+    word on a requirement line, so "collaborate" would count. It is narrowed to names
+    two ways, both cheap and both wrong-in-the-safe-direction (a missed name costs an
+    advisory line, never a pass):
+      - the term is one this file already knows as a tool (KNOWN_TECH), or
+      - the JD itself capitalises it somewhere that is not the start of a sentence or
+        a bullet, which is how TypeScript, Figma and Kubernetes read and how
+        "Experience" and "Working" do not.
+    """
+    words = set()
+    for raw in jd_text.splitlines():
+        line = raw.strip(" -*•\t")
+        if 25 <= len(line) <= 160:
+            words.update(jd_line_words(line))
+    known = {t.lower() for t in KNOWN_TECH}
+    named = set()
+    for raw in jd_text.splitlines():
+        toks = list(re.finditer(r"[A-Za-z][\w.+#/-]{2,}", raw))
+        for i, m in enumerate(toks):
+            tok = m.group(0)
+            if tok[1:] != tok[1:].lower() or tok.lower() in known:
+                named.add(tok.lower())          # internal capital, or a known tool
+                continue
+            if not tok[0].isupper() or i == 0:
+                continue
+            if raw[:m.start()].rstrip().endswith((".", "!", "?", ":", ";", "•", "-")):
+                continue
+            named.add(tok.lower())
+    return {w for w in words if w in named} | (words & known)
+
+
+def letter_paragraphs(letter: str) -> list[str]:
+    """Body paragraphs of a letter, in order, with the fixtures stripped.
+
+    Dropped: the CV-style header block above the `---` rule, the recipient address,
+    the salutation, the `**Re:**` subject line, and everything from the sign-off down.
+    What is left is the argument, which is the only part that has to say something.
+    """
+    body = letter.split("\n---\n", 1)[-1]
+    paras = [p.strip() for p in re.split(r"\n\s*\n", body) if p.strip()]
+    out: list[str] = []
+    for p in paras:
+        if _SIGNOFF.match(p.splitlines()[0]):
+            break
+        if _SALUTATION.match(p):
+            out = []          # anything above the salutation is letterhead
+            continue
+        if re.match(r"^\*{0,2}re:", p, re.I):
+            continue
+        out.append(p)
+    return out
+
+
+def check_specificity(letter: str, projects: set[str], jd_tech: set[str]) -> list[str]:
+    """ADVISORY: a body paragraph that names nothing. See the note above."""
+    paras = letter_paragraphs(letter)
+    issues = []
+    # The opener is exempt: it sets the frame. So is the closer, once there is a
+    # body between them: "I would like to show you X. My CV is attached" is a
+    # hinge, and the first run over five packages flagged exactly that paragraph
+    # five times and nothing else. A two-paragraph letter keeps its second
+    # paragraph under the gate, because there it IS the argument.
+    body = paras[1:-1] if len(paras) >= 3 else paras[1:]
+    for p in body:
+        flat = " ".join(p.split())
+        if len(_SENTENCE_END.findall(flat)) <= 1:
+            continue                         # a one-line hinge, not an argument
+        low = flat.lower()
+        if re.search(r"\d", _YEAR.sub(" ", flat)):
+            continue
+        if any(re.search(r"(?<![\w])" + re.escape(t) + r"(?![\w])", low)
+               for t in projects):
+            continue
+        if any(re.search(r"(?<![\w])" + re.escape(t) + r"(?![\w])", low)
+               for t in jd_tech):
+            continue
+        opening = " ".join(re.sub(r"\*\*", "", flat).split()[:8])
+        issues.append(
+            f"SPECIFICITY: paragraph '{opening}...' names nothing: no number, no "
+            f"project of theirs, no tool the JD asked for. It reads as a template.")
+    return issues
 
 
 # Files inside a package that are working notes, never sent to an employer. This
@@ -617,12 +772,32 @@ def main() -> int:
     issues += check_placeholders(docs)
     handoffs = check_handoffs(docs)
 
+    # An explicit --jd wins; otherwise the package's own JD.md drives both the match
+    # report and the specificity gate's idea of which tools the employer named. It is
+    # resolved here rather than at the match report because the specificity advisory
+    # is printed with the other findings, above the fit table.
+    jd_path = args.jd if args.jd else (package_jd if package_jd.exists() else None)
+    if jd_path and not jd_path.exists():
+        # A typo'd --jd used to skip the whole check and still print PASS.
+        print(f"  error: --jd not found: {jd_path}", file=sys.stderr)
+        return 2
+    jd_tech = jd_technologies(
+        jd_body(jd_path.read_text(encoding="utf-8"))) if jd_path else set()
+    projects = project_tokens(_profile())
+    specificity = []
+    for name in docs:
+        if doc_class(name) == "letter":
+            specificity += [f"{i}  [{name}]" if len(docs) > 1 else i
+                            for i in check_specificity(docs[name], projects, jd_tech)]
+
     for i in issues:
         print(f"  ! {i}")
     for a in advisories:
         print(f"  ? {a} (advisory: sent prose, not a CV/letter claim)")
     for h in handoffs:
         print(f"  ? {h}")
+    for s in specificity:
+        print(f"  ? {s}")
     if not issues:
         print("  truth / AI-ness / confidence: clean")
 
@@ -644,15 +819,10 @@ def main() -> int:
             flag = f"  <-- shrunken; CUT a block, do not rephrase"; fit_bad = True
         print(f"  fit  {name:<16} pages={pages} scale={scale:.3f}{flag}")
 
-    # An explicit --jd wins; otherwise the package's own JD.md drives the match
-    # report. Before it had a default, the report needed someone to remember an
-    # ad-hoc .tmp path, so the check that measures coverage almost never ran.
-    jd_path = args.jd if args.jd else (package_jd if package_jd.exists() else None)
+    # jd_path was resolved above, with the specificity gate. Before it had a default,
+    # the report needed someone to remember an ad-hoc .tmp path, so the check that
+    # measures coverage almost never ran.
     if jd_path:
-        # A typo'd --jd used to skip the whole check and still print PASS.
-        if not jd_path.exists():
-            print(f"  error: --jd not found: {jd_path}", file=sys.stderr)
-            return 2
         covered, missing = check_jd_match(
             docs, jd_body(jd_path.read_text(encoding="utf-8")))
         print(f"\n  JD match ({jd_path.name}): {len(covered)} covered / "

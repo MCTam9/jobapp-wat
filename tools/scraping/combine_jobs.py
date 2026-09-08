@@ -13,6 +13,11 @@ suit the user is the agent's job in match_and_score, never here.
         --output .tmp/jobs_raw.json
 
 Reports what it dropped and why — no silent truncation.
+
+Optional daily-delta mode: `--since <previous merged json>` marks rows whose link
+wasn't in that previous file as new, writes them to `--new-output`, and prints a
+one-screen digest. Without `--since`, behaviour (including the exit code and the
+summary block above) is unchanged.
 """
 from __future__ import annotations
 
@@ -143,6 +148,36 @@ def dedup(jobs: list[dict]) -> tuple[list[dict], int]:
     return out, dropped
 
 
+def find_new(jobs: list[dict], previous: list[dict]) -> list[dict]:
+    """Rows in `jobs` whose link is absent from `previous`, the daily delta.
+
+    Link-only, deliberately: this is a "what wasn't here yesterday" diff over
+    ALREADY-merged output, not the tracker cross-reference (`cross_reference.py`
+    does company matching and knows about applied/closed history; this doesn't)."""
+    prev_links = {j.get("link", "") for j in previous}
+    return [j for j in jobs if j.get("link", "") and j.get("link", "") not in prev_links]
+
+
+def print_digest(new_jobs: list[dict]) -> None:
+    """One-screen digest of the day's new rows: title, company, posted, salary
+    (if present), link. Printed, never truncated: the count is the count."""
+    print()
+    print(f"New since last run: {len(new_jobs)}")
+    print("=" * 40)
+    for j in new_jobs:
+        title = j.get("position") or j.get("title") or "(untitled)"
+        company = j.get("company", "?")
+        posted = j.get("posted", "")
+        salary = j.get("salary", "")
+        line = f"  {title} @ {company}"
+        if posted:
+            line += f"  ({posted})"
+        if salary:
+            line += f"  {salary}"
+        print(line)
+        print(f"    {j.get('link', '')}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Merge + filter + dedup job stubs.")
     ap.add_argument("--inputs", nargs="+", required=True, type=Path,
@@ -159,12 +194,25 @@ def main() -> int:
     ap.add_argument("--dropped-output", type=Path, default=None,
                     help="write every filtered-out job here, annotated with _dropped_by "
                          "(title/location/age), so false drops can be audited")
+    ap.add_argument("--since", type=Path, default=None,
+                    help="a previously-written merged JSON (an earlier --output). Rows "
+                         "in today's merge whose link was absent from it are 'new': "
+                         "written to --new-output and printed as a one-screen digest. "
+                         "Without --since, behaviour is unchanged from today")
+    ap.add_argument("--new-output", type=Path, default=None,
+                    help="where to write the new-since rows (default: --output with a "
+                         "_new suffix, e.g. jobs_raw.json -> jobs_raw_new.json). Only "
+                         "used with --since")
     args = ap.parse_args()
 
     if not args.config.exists():
         die(f"--config not found: {args.config}", EXIT_USAGE,
             fix="cp config/search.sample.yaml config/search.yaml, then edit the "
                 "searches and filters for the roles you want")
+    if args.since is not None and not args.since.exists():
+        die(f"--since not found: {args.since}", EXIT_USAGE,
+            fix="pass the merged --output JSON from a previous run, or omit --since "
+                "for a plain merge")
     filters = (yaml.safe_load(args.config.read_text(encoding="utf-8")) or {}).get("filters", {})
     config_max_age = filters.get("max_age_days")
     if args.max_age_days is not None:
@@ -210,6 +258,16 @@ def main() -> int:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(deduped, indent=2), encoding="utf-8")
 
+    new_jobs: list[dict] | None = None
+    new_output: Path | None = None
+    if args.since is not None:
+        previous = _load_stubs(args.since)
+        new_jobs = find_new(deduped, previous)
+        new_output = args.new_output or args.output.with_name(
+            f"{args.output.stem}_new{args.output.suffix}")
+        new_output.parent.mkdir(parents=True, exist_ok=True)
+        new_output.write_text(json.dumps(new_jobs, indent=2), encoding="utf-8")
+
     print("combine_jobs — Step 2 summary")
     print("=" * 40)
     win = filters.get("max_age_days")
@@ -228,6 +286,11 @@ def main() -> int:
     if args.dropped_output is not None:
         print(f"  dropped detail → {args.dropped_output} (audit for false drops)")
     print(f"  → {len(deduped)} unique job(s) written to {args.output}")
+
+    if new_jobs is not None:
+        print(f"  new since {args.since.name} → {len(new_jobs)} written to {new_output}")
+        print_digest(new_jobs)
+
     return 0
 
 
