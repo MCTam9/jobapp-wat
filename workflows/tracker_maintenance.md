@@ -176,7 +176,16 @@ python tools/tracker/fix_dashboard_ranges.py
 python tools/tracker/set_status_formatting.py     # row fill by status
 python tools/tracker/set_status_validation.py     # the Status dropdown
 python tools/tracker/set_column_align.py --header "Match Score" --align CENTER
+python tools/tracker/fix_row_heights.py --confirm     # re-run if rows go ragged again
 ```
+
+Row heights: no tool sets a row height or wrap strategy, so it only ever drifts
+two ways — long Notes text auto-expanding a wrapped row, or a freshly-inserted
+job row (`execute_sheet_writes`, `tools/_sheets.py`) landing at a different
+height than hand-resized older rows. `fix_row_heights.py` clips wrap on the
+whole data region and forces one fixed height (21px default); the Notes text is
+unchanged, just no longer wrapped, so open the cell to read a long entry.
+`--dry-run` to preview, `--confirm` to write.
 
 The row-fill convention: white = not applied, yellow = applied, grey = closed or
 withdrawn, red = rejected, green = interview/offer. Turn a row yellow when the user

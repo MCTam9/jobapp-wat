@@ -61,7 +61,7 @@ When pressured on any of these: the answer is no — point at this list.
 | 6 | `workflows/fill_application.md` | `tools/apply/form_extract_fields.py`, `form_fill_fields.py`, `form_autofill_live.py`, `apply_session.py` | **Built (v1)** |
 | 7 | `workflows/outreach.md` | `tools/outreach/gmail_auth.py`, `build_targets.py`, `find_contacts.py`, `upsert_target.py`, `lint_email.py`, `create_draft.py`, `set_fields.py`, `query.py` | **Built (v1)** |
 | — | `workflows/interview_prep.md` | agent research + `tools/render_letter_pdf.py` (+ tracker tools) | **Built** |
-| — | `workflows/tracker_maintenance.md` | `tools/tracker/query.py`, `delete_row.py`, `delete_column.py`, `rebuild_dashboard.py`, `fix_dashboard_ranges.py`, `set_status_formatting.py`, `set_status_validation.py`, `set_column_align.py` | **Built** |
+| — | `workflows/tracker_maintenance.md` | `tools/tracker/query.py`, `delete_row.py`, `delete_column.py`, `rebuild_dashboard.py`, `fix_dashboard_ranges.py`, `set_status_formatting.py`, `set_status_validation.py`, `set_column_align.py`, `fix_row_heights.py` | **Built** |
 
 ## Tool CLI conventions
 
