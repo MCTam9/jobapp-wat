@@ -60,16 +60,26 @@ STRONG_EVIDENCE = [
     r"post[- ]?(technical )?(panel|interview)", r"technical panel",
     r"\bcall w/", r"interview \d{1,2}[/ ]", r"phone screen \d",
 ]
-# Checked next. Two traps live here, and both bit on the first run:
+# Checked next. Four traps live here now:
 #   1. notes that mention an interview only to say one never happened;
 #   2. notes that describe the employer's ADVERTISED process ("Interview process
 #      3-4 rounds", "Process: screening call, then competency interview", "next
 #      step is a call with...") — a future plan, not a stage reached. That one
 #      inflated the count by three before these patterns were added.
+#   3. the scorer's own "Trad-SWE interview risk: none" / "NO trad-SWE interview
+#      signals" phrase (score_match.py), which is on nearly every scored row and
+#      is a scoring dimension label, not an event.
+#   4. a note calibrating THIS row's score against ANOTHER company's outcome
+#      ("Salesforce interview came at 42") — evidence about a different row,
+#      copied in for context, not about this one. Caught 6 false positives
+#      (Validus, Prevail, Partly, AnywhereNow, Mace, Smartstream) on 2026-09-10;
+#      Prevail and Partly were not even submitted yet.
 NOT_INTERVIEW = [
     r"no interview", r"pre-interview rejection", r"without an interview",
     r"cv[- ]sift", r"no screener", r"before interview",
     r"interview process", r"process:", r"next step is", r"stage process",
+    r"interview risk", r"interview signals?", r"interview came at",
+    r"interview availability",
 ]
 ARTIFACT_NAMES = ("interviewprep", "callprep", "interviewpresentation",
                   "interview_prep", "interviewnotes")
