@@ -665,6 +665,26 @@ def check_specificity(letter: str, projects: set[str], jd_tech: set[str]) -> lis
 _INTERNAL = ("notes", "readme", "interviewprep", "talkingpoints", "checklist",
              "jd", "research", "draft", "scratch", "todo")
 
+# Rehearsal and record artifacts: prep docs, cue cards, call transcripts, debriefs.
+# Matched ANYWHERE in the stem rather than as a prefix, because these routinely carry
+# a company or round prefix ("<Firm>_CallPrep", "CueCard_R2_Competency") and a
+# prefix match silently misses every one of them.
+#
+# Widening a DENY list is normally the wrong direction, so the tokens here are ones
+# that can only ever name an internal artifact. What is deliberately NOT here is
+# anything the user actually sends: form and screener answers, follow-up and reply
+# emails, withdrawal notes, an interview presentation. Those stay gated, and a test
+# pins both halves. Getting this wrong in the permissive direction is how a
+# ScreenerAnswers.md reached an employer having never passed the truth gate.
+#
+# The cost of the miss was not theoretical: prep docs were gated as sendable prose,
+# so a package could hard-fail on an em-dash in a document only the user will ever
+# read, and a verbatim transcript would be linted as if the interviewer's own words
+# were the candidate's cover letter.
+_INTERNAL_ANYWHERE = ("callprep", "cuecard", "callsheet", "callreview", "transcript",
+                      "voiceprep", "videoprep", "testprep", "thinkaloud",
+                      "modelanswers", "revisionpack", "debrief")
+
 # The captured job description. Written by tools/generate/save_jd.py, which owns the
 # same constant; tests/quality/test_lint_application.py asserts the two agree, because
 # a silent divergence would make this gate unfailable.
@@ -673,7 +693,8 @@ JD_FILENAME = "JD.md"
 
 def is_internal(name: str) -> bool:
     stem = name.rsplit(".", 1)[0].lower().replace("_", "").replace("-", "").replace(" ", "")
-    return any(stem.startswith(k) for k in _INTERNAL)
+    return (any(stem.startswith(k) for k in _INTERNAL)
+            or any(k in stem for k in _INTERNAL_ANYWHERE))
 
 
 def doc_class(name: str) -> str:

@@ -190,6 +190,33 @@ def test_internal_notes_are_not_gated():
         assert L.is_internal(name), name
 
 
+def test_rehearsal_artifacts_are_internal_even_with_a_company_or_round_prefix():
+    """Prep docs, cue cards and transcripts are never sent, and they routinely carry
+    a prefix, so a startswith match misses every one of them. The consequence was
+    real: a package hard-failed on an em-dash inside a document only the user reads,
+    and a verbatim transcript would have been gated as if the interviewer's words
+    were the candidate's own prose."""
+    for name in ("CallPrep.md", "CueCard.md", "Acme_CallPrep.md",
+                 "CueCard_R2_Competency.md", "CallSheet.md", "VoicePrep.md",
+                 "VoiceCueCard.md", "VideoPrep.md", "TestPrep.md",
+                 "CallTranscript_2026-09-09_screen.md", "Transcript.md",
+                 "CallReview_2026-09-03.md", "ModelAnswers_2026-09-03.md",
+                 "RevisionPack.md", "ThinkAloud_Practice.md", "Debrief.md"):
+        assert L.is_internal(name), name
+
+
+def test_documents_the_user_actually_sends_stay_gated():
+    """The other half of the pair, and the one that matters. Widening the deny list
+    is how a screener answer sheet reaches an employer without passing the truth
+    gate, so every artifact that leaves the machine must still be linted."""
+    for name in ("CV.md", "CoverLetter.md", "ScreenerAnswers.md",
+                 "ApplicationAnswers.md", "FormFill_MyExperience.md",
+                 "FollowUpLetter.md", "FollowUp_2026-08-21_Acme.md",
+                 "Reply_2026-09-05_rejection.md", "Withdrawal_2026-08-28.md",
+                 "InterviewPresentation.md", "Portfolio.md"):
+        assert not L.is_internal(name), name
+
+
 def test_doc_class_splits_cv_letter_prose():
     assert L.doc_class("CV.md") == "cv"
     assert L.doc_class("CoverLetter_POD.md") == "letter"
