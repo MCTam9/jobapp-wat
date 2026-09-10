@@ -50,14 +50,40 @@ in this repo reads a rendered PDF back.
       problems from THIS employer's domain worked end to end in spoken sentences.**
       For any round that is not purely behavioural this is the largest section,
       because it is the part they loses points on. See the flow below.
-   4. the opener
+   4. the opener, carrying **exactly one line marked MUST BE SAID, unprompted,
+      inside the first two minutes**. A screen can run its whole length without
+      ever asking for a project, so the doc names the sentence to VOLUNTEER
+      rather than the sentence to have ready. Put it before the point where the
+      interviewer takes over the agenda, and keep it the same measurement every
+      time, so it is the thing that gets written down.
    5. the story bank, **indexed by the question that triggers each story**, each with
       its inevitable follow-up answered in the same block
-   6. the questions you can predict, including salary and location
+   6. the questions you can predict, including salary and location. **Salary is
+      written as BOTH branches, never one.** A fallback with no counterpart is
+      not a fallback, it is a script: write what to say when they name a band
+      first (name no number) as well as what to say when pushed.
    7. what to do when they doesn't know, or stalls
-   8. questions to ask
+   8. questions to ask, **ordered curiosity first and process last**. What is
+      asked first is what the candidate appears to care about. If the invitation
+      named a subject ("happy to answer any questions about the position and
+      company"), at least half the questions are on that subject and the first
+      one must be. Stages, the hiring bar, and "what will they want more detail
+      on" all CLOSE; they never open.
    9. watch-outs
    10. later rounds and other interviewers, clearly labelled not-for-this-call
+
+   Then **run the gate**, which checks the mechanical half of the above:
+
+   ```bash
+   python tools/quality/lint_prep_doc.py --package output/sent/<Company>_<Role>
+   ```
+
+   Hard: no must-say line, a one-branch salary answer, a first question about
+   process, an em-dash. Advisory: no truth ledger, a cue card missing the
+   must-say line. It is a tool rather than a paragraph because all three of
+   those defects reached a real call AFTER being written into this file as
+   prose, and prose at the bottom of a workflow is read once the doc is already
+   written.
 5. Distil `CueCard.md` from it: the opener, **the five step names in one line**, one
    block per story (trigger line, then the beats, then the line to land on), the
    predictable answers, and the questions to ask. **Strip every warning and every
@@ -333,9 +359,110 @@ What the agent watches for: answers read as recited steps instead of live reason
 
 **The system never provides assistance during the live call itself.** Employers treat it as fraud, it is detectable by latency and answer quality on follow-ups, and it risks the application far more than any gain from a perfect answer. The drill is a separate session, and nothing touches the interview itself except the user's own thinking.
 
+## Why those rules exist: three calls, three defects
+
+Each of these was recorded here as a lesson, and the next prep doc reproduced a
+sibling of it, because a lesson at the bottom of a file is read after the work is
+done. They are now rules in Order of work step 4 and checks in
+`tools/quality/lint_prep_doc.py`. The narratives stay because a rule whose origin
+has been deleted is a rule that gets deleted next.
+
+## Two failures from a recruiter screen (2026-09-09)
+
+A fifteen-minute screen with a non-technical agency-trained recruiter. The prep
+was good and the call went well, and it still lost ground in two specific ways
+that were both prep design faults rather than nerves. Both fixes are cheap.
+
+### A prepped number is a number that gets said
+
+The prep said: ask for their band first, do not volunteer, and **if pushed**,
+say a range. The candidate did the hard part correctly. He deflected the "what
+are you looking for" question straight back and she answered with the band.
+
+Then he named his own number anyway, unprompted, and it sat in the lower-middle
+of the range she had just quoted. He was never pushed. The fallback line was in
+his head, so it came out.
+
+**The prep had scripted the bad outcome and left the good one blank.** That is
+the actual defect. When the deflection WORKS and they answer first, there is
+nothing left to say about money, and the prep must say so in as many words:
+
+> They answered first. You have won the exchange. Name no number. "That range
+> works for me, and I'd want to land where the level lands once the team has
+> seen my work." Then move to your next question.
+
+Rule: **every prepped fallback needs its counterpart for the case where the
+tactic succeeds.** A fallback with no counterpart is not a fallback, it is a
+script.
+
+Recovery, if it has already happened: do not reopen it in the same conversation
+or the next one, which reads as erratic. Nothing is agreed, and "expecting" is
+not "accepting". The revision belongs at offer stage and needs a cause the later
+rounds supply, which is scope: having seen the actual scope, this sits higher in
+your band.
+
+### A logistics-shaped screen may never ask for a project
+
+Twelve minutes, and not one number and not one named project were said out loud.
+The prep carried a truth ledger of nine evidenced claims and an opener built
+around a single headline measurement, and none of it was used.
+
+It was not forgotten. **The opening was never created.** An agency-trained
+recruiter asks background, then money, availability, location and process, and
+never says "tell me about something you built". The prep correctly predicted the
+logistics order and drew the wrong conclusion from it: have those answers ready.
+That is necessary and not sufficient.
+
+The recruiter is writing a summary for the hiring manager. If the summary reads
+"builds agentic systems for clients end to end", that is every other applicant.
+The summary is the deliverable of the call, and it can only contain what was
+said.
+
+Rule: **in a screen with a non-technical recruiter, one number goes in the
+first ninety seconds, unprompted, and it does not wait for a question.** Attach
+it to the background answer rather than holding it for a project question that
+may never come. One sentence is enough, and it should be the same measurement
+every time so it is the thing that gets written down.
+
+Corollary for prep docs: mark exactly one line in the opener as **must be said**,
+and put it before the point where the recruiter takes over the agenda.
+
+## The invitation names the subject. Ask about that subject. (2026-09-10)
+
+A screen invitation that says "we can answer any initial questions you might have
+about the position and company" has told you what the questions should be about.
+
+A first draft of one prep doc answered that with a question set weighted toward
+the recruiter's own background, how the role was scoped, what the stages are, and
+what objection the hiring manager would raise. Every one of those is a good
+question. Together they are the wrong set, because all of them are about getting
+the job and none is about doing it. Asked in that order of a Head of Talent
+Acquisition, whose whole job is judging motivation, the read is someone
+interested in the process rather than the work.
+
+**What you ask FIRST is what you appear to care about.** So:
+
+- **Open on the work.** The best question in the rewritten set turned out to be
+  one about who the software would serve ("how much of this serves the
+  site-based teams versus the office teams, because those needs look quite
+  different"). It is genuine curiosity, it demonstrates domain understanding
+  without claiming any, and it is answerable by a non-technical interviewer.
+- **Then the company**, where the question is really about the job underneath:
+  operating across several countries changes data residency, scheduled jobs and
+  who is on call, so asking about the spread is asking about the work.
+- **Rapport questions about the interviewer come after that**, not first. They
+  are strong, and they are still about them.
+- **Process, stages and the objection question close.** Last is the right place
+  for them, not the only place they could go.
+
+Rule: **when an invitation names what it will answer, at least half the questions
+must be on that subject, and the first one must be.** The process questions do
+not disappear, they move behind the curiosity ones.
+
 ## Tools
 | Tool | Role |
 |---|---|
+| `tools/quality/lint_prep_doc.py` | gate the prep doc before the call: must-say line, both salary branches, question order |
 | `tools/render_notes_pdf.py` | render prep docs and cue cards to PDF |
 | `tools/render_letter_pdf.py` | letters only — it is a LETTER layout, see above |
 | `tools/tracker/query.py` / `set_fields.py` / `sheets_set_status.py` | stage + notes writes around the prep |
