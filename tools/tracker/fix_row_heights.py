@@ -21,7 +21,7 @@ because a clipped cell's row never grows to fit its content.
 
 Usage:
   python tools/tracker/fix_row_heights.py --dry-run
-  python tools/tracker/fix_row_heights.py --confirm
+  python tools/tracker/fix_row_heights.py --confirm          # 30px, the user's setting
   python tools/tracker/fix_row_heights.py --confirm --height 21
 """
 from __future__ import annotations
@@ -36,7 +36,7 @@ from _cli import run  # noqa: E402
 from _sheets import (COLUMNS, DEFAULT_TAB, _sheet_gid,  # noqa: E402
                      get_sheets_service, resolve_sheet_id)
 
-DEFAULT_HEIGHT = 21  # Sheets' own default row pixel height
+DEFAULT_HEIGHT = 30  # the user's chosen fixed height (Sheets' own default is 21)
 
 
 def main() -> int:
