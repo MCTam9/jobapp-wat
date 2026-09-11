@@ -105,6 +105,27 @@ MIRROR_OPENERS = [
     r"You are looking for someone", r"You're looking for someone",
 ]
 INTENSIFIERS = [r"\bgenuinely\b", r"\bprecisely\b", r"\btruly\b", r"\bdeeply\b", r"\bvery\b"]
+
+# Contrast frames: "X rather than Y", "not just X but Y", "it is not X, it is Y".
+# One is fine and often the clearest way to say the thing. Three in a document of
+# this length is a tell, and the give-away is that most of them do no work: the
+# reader never assumed the opposite, so the second half of the contrast is
+# decoration. Measured across 166 sent letters on 2026-09-10: 49 carry none, 58
+# carry one, 36 carry two, and only 23 carry three or more. So the threshold sits
+# where the corpus's own tail begins.
+#
+# The fix is never a synonym. It is to delete the contrast and state the thing:
+# "I own them in production rather than handing them over" is just "I own them in
+# production". Keep the frame only where the reader WOULD assume the opposite
+# ("most of the hard parts are legal, not technical").
+CONTRAST_FRAMES = [
+    r"\brather than\b",
+    r"\bnot just\b(?=[^.\n]{0,60}\b(?:but|it'?s|it is)\b)",
+    r"\bnot only\b(?=[^.\n]{0,60}\bbut\b)",
+    r"\b(?:is|are|was|were)n'?t [^.\n]{1,30}, (?:it'?s|they'?re|it is|they are)\b",
+    r"\b(?:is|are) not [^.\n]{1,30}, (?:it is|they are)\b",
+]
+CONTRAST_MAX = 2
 GAP_CONFESSIONS = [
     r"Currently extending", r"under the guidance of", r"larger scale than I have",
     r"I have not (run|built|used|done)", r"I haven'?t (run|built|used|done)",
@@ -314,6 +335,12 @@ def check_ai_ness(letter: str) -> list[str]:
     if len(hits) >= 3:
         issues.append(f"AI-NESS: {len(hits)} intensifier types ({', '.join(hits)}). "
                       f"Almost always deletable.")
+    contrasts = sum(len(re.findall(pat, body, re.I)) for pat in CONTRAST_FRAMES)
+    if contrasts > CONTRAST_MAX:
+        issues.append(
+            f"AI-NESS: {contrasts} contrast frames (\"X rather than Y\", \"not just X "
+            f"but Y\"). Most do no work: the reader never assumed the opposite. Delete "
+            f"the contrast and state the thing. Keep at most {CONTRAST_MAX}.")
     tri = len(re.findall(r"\b\w+, \w+ and \w+\b", body))
     if tri >= 6:
         issues.append(f"AI-NESS: {tri} tricolons. Break some into shorter, uneven "

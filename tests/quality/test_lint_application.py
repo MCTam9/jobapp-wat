@@ -457,6 +457,32 @@ _TEMPLATE = ("**What draws me to you:** I am drawn to the way your team combines
              "is the environment where I do my best work and where I would grow fastest.")
 
 
+def test_three_contrast_frames_are_flagged_as_ai_ness():
+    """The tic a reader named on 2026-09-10: "X rather than Y" repeated until it is
+    the document's default sentence shape. Threshold set from the corpus, where 143
+    of 166 sent letters carry two or fewer."""
+    txt = ("I own them in production rather than handing them over. The work is "
+           "computational rather than stylistic. I build rather than buy.")
+    assert any("contrast frames" in i for i in L.check_ai_ness(txt))
+
+
+def test_one_contrast_frame_is_not_flagged():
+    """One is often the clearest way to say the thing, and the check must not push
+    the writing into contortions to avoid it."""
+    txt = "Most of the hard parts are legal, not technical. I build rather than buy."
+    assert not any("contrast frames" in i for i in L.check_ai_ness(txt))
+
+
+def test_not_just_only_counts_when_it_is_actually_a_contrast():
+    """"not just" needs its second half. "It was not just luck." on its own is a
+    plain sentence and must not be counted."""
+    framed = ("I wrote it not just to ship but to last. It is not a framework, it "
+              "is a harness. Built rather than bought.")
+    assert any("contrast frames" in i for i in L.check_ai_ness(framed))
+    plain = "It was not just luck. The gate caught it. Nothing else did."
+    assert not any("contrast frames" in i for i in L.check_ai_ness(plain))
+
+
 def test_a_template_paragraph_names_nothing_and_is_flagged():
     issues = L.check_specificity(_letter(_TEMPLATE), projects=set(), jd_tech=set())
     assert issues and issues[0].startswith("SPECIFICITY:")
