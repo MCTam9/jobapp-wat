@@ -352,6 +352,19 @@ def test_ai_native_signals_raise_the_adjustment():
     assert w["ai_adjust"] > 0
 
 
+def test_plural_mcps_still_signals_agentic():
+    """A real advert said "APIs, MCPs and databases" and scored no agentic signal:
+    `\\bMCP\\b` cannot match a trailing "s", because the boundary needs a
+    non-word character and "s" is one. Same trailing-\\b bug as `\\bintroduc\\b`
+    in the prep-doc gate. Costs a real adjustment on exactly the AI-native adverts
+    the dimension exists to find."""
+    assert "agentic" in _wp("Familiarity with web applications, APIs, MCPs "
+                            "and databases.")["ai_signals"]
+    assert "agentic" in _wp("You will build model context protocols for "
+                            "our agents.")["ai_signals"]
+    assert "agentic" in _wp("Experience with MCP is expected.")["ai_signals"]
+
+
 def test_a_stated_whiteboard_round_is_penalised_heavily():
     """The format the candidate cannot clear, stated in the advert itself."""
     w = _wp("Process: a whiteboard-style interview with one of our senior engineers.")

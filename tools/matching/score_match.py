@@ -497,7 +497,7 @@ def _covers(text_norm: str, matchers: list[tuple[str, re.Pattern]]) -> bool:
 _AI_NATIVE = {
     "ai_tooling": r"\bAI[- ]?(?:coding|assisted|native|augmented)\b|\bcoding agents?\b|"
                   r"\bclaude code\b|\bcursor\b|\bcopilot\b|AI tooling",
-    "agentic": r"\bagentic\b|\bMCP\b|model context protocol|\btool[- ]calling\b",
+    "agentic": r"\bagentic\b|\bMCPs?\b|model context protocols?\b|\btool[- ]calling\b",
     "evaluation": r"\bevals\b|evaluation (?:framework|harness|suite)|known[- ]answer",
     "context_eng": r"context engineering|prompt engineering|repository[- ]level instruction"
                    r"|reusable skills",
