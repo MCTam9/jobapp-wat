@@ -531,7 +531,7 @@ name at least one of:
   count. "Since 2023" is a date stamp, not a measurement, and any vague
   paragraph can acquire one for free.
 - **a project of theirs**, matched on the head tokens of the `projects` names in
-  `profile/master_profile.json` (`arch-ive`, `Cinque`, `urban-grain`), never the
+  `profile/master_profile.json` (`arch-ive`, `Cinque`, `site-context-report`), never the
   gloss after the dash, which is prose and would match anything.
 - **a technology the JD named**, taken from the same keyword extraction the JD
   MATCH report already runs over `JD.md`, narrowed to actual names. One
