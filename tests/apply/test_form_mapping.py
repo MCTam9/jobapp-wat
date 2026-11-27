@@ -161,6 +161,22 @@ def test_combobox_input_detected_as_combobox_not_text():
     assert f["canonical_key"] == "work_authorisation"
 
 
+US_SPELLING_HTML = """
+<form>
+  <label for="auth">Are you legally authorized to work in United Kingdom?</label>
+  <input id="auth" role="combobox" aria-haspopup="true" aria-autocomplete="list" type="text" required>
+</form>
+"""
+
+
+def test_us_spelling_authorized_maps_to_work_authorisation():
+    """Greenhouse boards spell it 'authorized'. The pattern only knew 'authorised',
+    so the required right-to-work question went unmapped and had to be done by hand."""
+    fm = fe.extract_form_map(US_SPELLING_HTML, field_patterns=PATTERNS, ats_overrides=OVERRIDES)
+    f = next(f for f in fm["fields"] if f["selector"] == "#auth")
+    assert f["canonical_key"] == "work_authorisation"
+
+
 def _combo_map(options, key="work_authorisation", sel="#rtw"):
     return {"fields": [{"selector": sel, "frame": "main", "type": "combobox",
                         "label": "dropdown", "canonical_key": key,
@@ -257,3 +273,34 @@ def test_parse_add_sections_rejects_non_integer():
     import pytest
     with pytest.raises(SystemExit):
         fe._parse_add_sections(["education=two"])
+
+
+def test_gravity_forms_sublabels_and_wording_map():
+    """A WordPress Gravity Forms careers page (2026-10-24) labels its name inputs
+    with bare sub-labels "First" / "Last", asks "Current Location" and "Where did
+    you hear about this role?", and takes the cover letter as "Supporting
+    documents". All five went unmapped and would have been left blank."""
+    def key(label):
+        return fe.map_canonical_key({"label": label}, PATTERNS)[0]
+    # the real signatures: the label is bare, and name/id/placeholder join the
+    # haystack, so a whole-haystack anchor can never match
+    assert fe.map_canonical_key({"label": "First", "name": "input_1.3", "id": "input_3_1_3",
+                                 "placeholder": "First name*"}, PATTERNS)[0] == "first_name"
+    assert fe.map_canonical_key({"label": "Last", "name": "input_1.6", "id": "input_3_1_6",
+                                 "placeholder": "Last name*"}, PATTERNS)[0] == "last_name"
+    assert key("Current Location (Required)") == "city"
+    assert key("Where did you hear about this role?") == "how_did_you_hear"
+    assert key("Supporting documents") == "cover_letter_upload"
+    # the bare anchors must not swallow longer labels
+    assert key("Last employer") != "last_name"
+    assert key("First language") != "first_name"
+
+
+def test_prefer_not_to_say_matches_each_ats_wording():
+    """The stored EEO default is 'Prefer not to say'. Greenhouse words it two other
+    ways, so gender and veteran status were left blank on a real form."""
+    assert ff.match_option("Prefer not to say",
+                           ["Male", "Female", "Decline To Self Identify"]) == "Decline To Self Identify"
+    assert ff.match_option("Prefer not to say",
+                           ["I am not a protected veteran", "I don't wish to answer"]) == "I don't wish to answer"
+    assert ff.match_option("Prefer not to say", ["Yes", "No"]) is None

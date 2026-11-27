@@ -10,7 +10,7 @@ on screen for the user to verify and submit themselves. **No fabrication**
 
 ## When to use
 - "Fill out the application for <job>", after `tailor_application` has produced
-  `output/pending/<Company>_<Role>/CV.pdf` + `CoverLetter.pdf`.
+  `output/1_pending/<Company>_<Role>/CV.pdf` + `CoverLetter.pdf`.
 
 ## Two paths — pick by portal type
 - **LIVE path (default for SPA portals: SAP SuccessFactors — EY, Dentons — and any
@@ -58,7 +58,7 @@ on screen for the user to verify and submit themselves. **No fabrication**
 | Recurring **screening** answers | `profile/application_answers.json` → `screening` block (see below) |
 | Identity fallback | `profile/master_profile.json` (name, email, phone) |
 | Free-text answers | **agent-authored** per application (`.tmp/answers.json`) |
-| Tailored PDFs | `output/pending/<Company>_<Role>/CV.pdf`, `CoverLetter.pdf` |
+| Tailored PDFs | `output/1_pending/<Company>_<Role>/CV.pdf`, `CoverLetter.pdf` |
 
 ## Data contracts
 - Form map: `tools/_schemas/form_map.json` (Pass-1 output).
@@ -99,7 +99,7 @@ Rules the tool enforces (`tests/apply/test_screening_bank.py`):
 - **Blank answer = undecided** → omitted, so the field is skipped and reported (invariant #2).
 
 When a form asks something close to a banked question but the options differ materially,
-answer it fresh in `.tmp/answers.json` rather than bending the stored answer to fit.
+answer it fresh in `.tmp/answers.json`. Never bend the stored answer to fit.
 
 ## Browser for the apply flow — OWN home IP, no proxy (the block fix)
 The apply tools open a **headful, logged-in** window. **Apply runs on the `own`
@@ -160,7 +160,7 @@ through the SAME proxy IP you apply from. No auto-submit / no auto-navigate.
    (the live handle is ephemeral, so key by the human question, not a selector) plus
    any per-role `overrides` keyed by canonical key. Same no-fabrication rule.
 4. **Dry-run, then fill the current step:**
-   `python tools/apply/form_autofill_live.py --portal sap_ey --answers .tmp/answers.json --cv output/pending/<..>/CV.pdf --cover-letter output/pending/<..>/CoverLetter.pdf --screenshot .tmp/filled.png --dry-run`
+   `python tools/apply/form_autofill_live.py --portal sap_ey --answers .tmp/answers.json --cv output/1_pending/<..>/CV.pdf --cover-letter output/1_pending/<..>/CoverLetter.pdf --screenshot .tmp/filled.png --dry-run`
    Review the plan + `.tmp/autofill_report.json`; re-run without `--dry-run` to fill
    the live window.
 5. **Self-improvement loop (the adaptive bit):** for each entry in the report's
@@ -185,9 +185,9 @@ Steps
    question (drawing only on `master_profile.json`, the tailored CV/letter, and any
    `.tmp/*_scored.json` match context) plus any per-role `overrides` (e.g. this
    role's salary). Flag any field where `application_answers.json` is blank and ask
-   The user rather than guessing.
+   The user. Never guess.
 4. **Dry-run, then fill:**
-   `python tools/apply/form_fill_fields.py --form-map .tmp/form_map.json --answers .tmp/answers.json --cv output/pending/<..>/CV.pdf --cover-letter output/pending/<..>/CoverLetter.pdf --screenshot .tmp/filled.png --hold 1800 --dry-run`
+   `python tools/apply/form_fill_fields.py --form-map .tmp/form_map.json --answers .tmp/answers.json --cv output/1_pending/<..>/CV.pdf --cover-letter output/1_pending/<..>/CoverLetter.pdf --screenshot .tmp/filled.png --hold 1800 --dry-run`
    `--hold` is NOT optional on the own/proxy drivers (see the driver note above):
    without it the filled window closes before the user can review and submit.
    Review the printed plan + the SKIPPED list; then re-run without `--dry-run` to
@@ -198,6 +198,12 @@ Steps
    `python tools/tracker/sheets_set_status.py --link "<url>" --status Applied --applied <date>`.
 
 ## Hard rules
+- **Website / portfolio field: GitHub for tech roles, cinque.studio for design roles
+  only** (the user's rule, 2026-11-06). The stored `portfolio_url` is GitHub, so tech
+  roles need nothing. For a design role (design engineer, creative technologist,
+  architectural or visual design), set `overrides.portfolio_url` in `.tmp/answers.json`
+  to the stored `design_portfolio_url`. cinque.studio is a client's jewellery shop: a
+  software recruiter who clicks it sees no engineering and no explanation.
 - The fill tool's action vocabulary is ONLY {fill, select_option, check,
   set_input_files, select_combobox}. The single click codepath, `select_combobox`,
   opens a custom dropdown, optionally **types the value** to drive a type-to-filter

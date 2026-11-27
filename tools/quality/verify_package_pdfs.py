@@ -33,6 +33,7 @@ warnings.filterwarnings("ignore")
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
+from _sheets import PACKAGE_STATES, PENDING  # noqa: E402
 
 try:
     from pypdf import PdfReader
@@ -103,18 +104,17 @@ def iter_packages(roots: list[Path]):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--package", type=Path,
-                    help="verify ONE package dir (default: every pending + sent package)")
+                    help="verify ONE package dir (default: every package in every state)")
     ap.add_argument("--pending-only", action="store_true",
-                    help="skip output/sent/ (already-submitted packages)")
+                    help="verify only output/1_pending/ (not yet sent)")
     ap.add_argument("--quiet", action="store_true", help="print only problems")
     args = ap.parse_args()
 
     if args.package:
         pkgs = [args.package]
     else:
-        roots = [_REPO / "output" / "pending"]
-        if not args.pending_only:
-            roots.append(_REPO / "output" / "sent")
+        states = (PENDING,) if args.pending_only else PACKAGE_STATES
+        roots = [_REPO / "output" / s for s in states]
         pkgs = list(iter_packages(roots))
 
     problems, checked = [], 0

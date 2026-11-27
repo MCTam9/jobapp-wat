@@ -103,13 +103,39 @@ STATUS_COL_INDEX = next(i for i, (_, k) in enumerate(COLUMNS) if k == "status") 
 # written to the old flat location is un-writable rather than merely
 # unconventional: `output/Foo/CV.pdf` now fails the regex and the tools refuse it.
 CV_ARTIFACT_RE = re.compile(
-    r"^output/(?P<state>pending|sent)/(?P<package>[^/]+)/[^/]+\.(pdf|docx)$")
+    r"^output/(?P<state>1_pending|2_active|3_closed)/(?P<package>[^/]+)/[^/]+\.(pdf|docx)$")
 
-PACKAGE_STATES = ("pending", "sent")
+# The three folders, in the order a person reads them: what to send, what is
+# live, what is finished. 2026-11-25: `sent/` had grown to 174 packages, half of
+# them dead (rejected, withdrawn, closed), so the live applications were buried.
+# It was split into active and closed. The number prefix exists because a file
+# browser sorts alphabetically, which put active/ first and the worklist last.
+PENDING, ACTIVE, CLOSED = "1_pending", "2_active", "3_closed"
+PACKAGE_STATES = (PENDING, ACTIVE, CLOSED)
+
+# The shape every artifact cell must have, for error messages. One string, so
+# the four tools that refuse a bad cell can never name different layouts.
+ARTIFACT_SHAPE = "output/<1_pending|2_active|3_closed>/<Package>/<file>.pdf"
+
+# Retired state folders. Only sync_packages.py reads these, to migrate packages
+# OUT of them; nothing may write a cell that names one (CV_ARTIFACT_RE refuses).
+LEGACY_PACKAGE_STATES = ("sent", "pending", "active", "closed")
+
+
+def looks_like_package(d: Path) -> bool:
+    """Does a directory sitting directly under output/ hold an application?
+
+    output/ root also holds master material that is not a package (the LinkedIn
+    copy folder, for one). Treating every root directory as a stray package made
+    sync_packages refuse the whole migration over a folder of profile text. A
+    package is recognised by what every package carries: a CV, a letter or a JD.
+    """
+    return any(d.glob("CV.*")) or any(d.glob("CoverLetter.*")) or (d / "JD.md").exists()
 
 
 def artifact_package(value: Any) -> tuple[str, str] | None:
-    """('pending'|'sent', package name) from an artifact cell, or None.
+    """(state, package name) from an artifact cell, or None. State is one of
+    PACKAGE_STATES.
 
     THE one parser. query.py used to carry a second, independent regex for this,
     and under the nested layout both it and the directory walk degraded to
@@ -127,15 +153,22 @@ def artifact_package(value: Any) -> tuple[str, str] | None:
 CANONICAL_STATUSES = ["New", "Interested", "Applied", "Interview", "Offer",
                       "Rejected", "Ghosted", "Withdrawn", "Closed"]
 
-# Which output/ state a package belongs in, decided ONLY by its tracker Status.
-# The filesystem is a projection of the tracker, never a second source of truth.
-# pending/ is the human's worklist: roles not yet sent. Everything else is
-# agent-accessed via the tracker, so it goes to sent/ and stays there.
+# Which output/ state a package belongs in, decided by its tracker Status. The
+# filesystem is a projection of the tracker, never a second source of truth.
+#   1_pending/ New, Interested: roles not yet sent. The human's worklist.
+#   2_active/  Applied, Interview, Offer: sent and still live.
+#   3_closed/  every terminal status: finished, whether or not it was ever sent.
 #
-# SENT is DERIVED, not written out, so a tenth status cannot be added without
+# 3_closed/ deliberately does NOT record whether an employer received the package.
+# That question used to be answered by the folder (sent/), which forced the rule
+# that a skipped package stayed in pending/ and cluttered the worklist. The
+# furthest_stage column now answers it, so the folder only has to say live or not.
+#
+# CLOSED is DERIVED, not written out, so a tenth status cannot be added without
 # being placed (asserted in tests/meta/test_tool_conventions.py).
 PENDING_STATUSES = {"New", "Interested"}
-SENT_STATUSES = set(CANONICAL_STATUSES) - PENDING_STATUSES
+ACTIVE_STATUSES = {"Applied", "Interview", "Offer"}
+CLOSED_STATUSES = set(CANONICAL_STATUSES) - PENDING_STATUSES - ACTIVE_STATUSES
 
 
 # ---------------------------------------------------------------- stage reached
@@ -181,9 +214,13 @@ def reached(furthest: Any, stage: str) -> bool:
 
 def state_for_status(status: Any) -> str:
     """The output/ state a row's package belongs in. Unknown/blank -> pending,
-    because an unclassified role is unresolved work, not sent work."""
+    because an unclassified role is unresolved work, not finished work."""
     s = str(status or "").strip()
-    return "sent" if s in SENT_STATUSES else "pending"
+    if s in CLOSED_STATUSES:
+        return CLOSED
+    if s in ACTIVE_STATUSES:
+        return ACTIVE
+    return PENDING
 
 _GREY = {"red": 0.85, "green": 0.85, "blue": 0.85}
 STATUS_FILLS: dict[str, dict] = {

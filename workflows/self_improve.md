@@ -10,7 +10,7 @@ that might.
 ## When to use
 - **End of any working session** (lightweight pass), before writing the HANDOFF
   `Retro / system-health` line.
-- **Immediately after a failure** that you worked around rather than fixed.
+- **Immediately after a failure** that you worked around and did not fix.
 - On request: "critique the system", "what should we improve", "do a retro".
 - Do NOT use mid-task if it would derail the user's actual request — note the snag
   and run this at the end.
@@ -77,6 +77,70 @@ that might.
    `.githooks/pre-commit` hook and the `Write|Edit` hook in `.claude/settings.json`
    run the same check earlier; this step is the one that catches what the Bash tool
    wrote around them.
+
+## Auditing advice that comes from outside the system (2026-09-16)
+Career advice videos and posts are the main route by which "you should change the CV like
+this" claims reach this repo, and they mix three things in one confident voice: real
+experiments, vendor surveys, and the presenter's taste. Pull the text first, judge second.
+
+```
+python tools/scraping/youtube_transcripts.py --playlist "https://www.youtube.com/playlist?list=EXAMPLE" --out-dir .tmp/youtube
+```
+
+Captions only, never the video, and never job data: this is evidence for a critique, not a
+scrape. Transcripts carry a timestamp per paragraph so a claim can be cited back to the
+second it was made, which is the difference between "the video says 87%" and something
+checkable. Output lands in `.tmp/` because it is disposable; what survives is the lesson.
+
+Four questions before any claim earns a change, learned the hard way on a 21-video sweep:
+
+1. **Whose data is it?** A run of "studies show" figures across an entire playlist traced
+   back to one dataset, owned by someone selling a CV tool, over self-selected users of
+   that tool. That is not a study, and sponsored segments in the same videos named the
+   product being recommended.
+2. **Observational or randomised?** "Tailored CVs get 84% more interviews" is people who
+   tailor also being people who apply selectively to jobs they fit. The tailoring is a
+   marker, not shown to be the cause.
+3. **Does the effect size survive the base rate?** A lift quoted in percentage POINTS from
+   a forced-choice study of hypothetical candidates cannot be added to a real funnel whose
+   interview rate is a few percent. Two numbers from two populations do not compose.
+4. **Can it be checked here instead?** This repo holds 400+ applications with outcomes.
+   `python tools/matching/calibrate_fit.py --dimension sector` answers a conversion
+   question from first-party data, which beats any figure from a blog. Outside advice is a
+   source of HYPOTHESES; the tracker is what decides.
+
+A claim that survives all four becomes a tool change or a gate. A claim that does not is
+recorded as checked-and-rejected, with the reason, so the next sweep does not re-litigate it.
+
+
+## A lesson written twice is a missing check (2026-09-20)
+
+The classification above sends a **workflow drift** to "update that workflow".
+That is right once. It is wrong the second time, and the second time is the
+signal.
+
+Worked example, and it cost a real prep doc. "Prep goes too technical, they test
+thought process" was written into `interview_prep.md` on 09-02, again on 09-04,
+again on 09-05 and again on 09-08. A gate was then built on 09-10 that enforced a
+different set of defects and explicitly excused this one as "a judgement this
+tool cannot make". On 09-20 the user read a doc that passed every check and said
+the same thing a fifth time.
+
+Measured at that point: **11 of 13 prep docs had no think-aloud section**, which
+the workflow has called the largest section of any non-behavioural doc since
+09-05. The rule had never once been followed.
+
+**So: before appending a lesson, grep the workflow for it.** If a sibling of it
+is already there, the fix is not another paragraph. Ask what about it is
+mechanical, and build that. "Whether the story is good" is a judgement. "Whether
+the section exists", "whether a spoken block is a paragraph", "whether a line
+uses a construction the user never uses" are not.
+
+**And check whether the instructions break their own rule.** Every file in
+`workflows/` is read into context at session start, so a banned phrase sitting in
+the instructions is training data for the thing it forbids. On 09-20 the repo
+held 43 uses of a phrase banned since 09-12, fifteen of them in the file that
+bans it. Pinned now by `tests/meta/test_workflows_follow_house_style.py`.
 
 ## Hard rules
 - A fix that lives only in chat (an inline script, a manual sequence you'll repeat)

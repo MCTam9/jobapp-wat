@@ -24,7 +24,7 @@ description-less speculative application uses `lint_application.py
 --allow-missing-jd` instead.
 
     python tools/generate/save_jd.py --input .tmp/shortlist_jd.json \
-        --package output/pending/Company_Role --link https://example.com/job/1
+        --package output/1_pending/Company_Role --link https://example.com/job/1
 """
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ def main() -> int:
     ap.add_argument("--input", type=Path, required=True,
                     help="jobs JSON carrying the scraped `description`")
     ap.add_argument("--package", type=Path, required=True,
-                    help="output/pending/<Company>_<Role>/ (created if absent)")
+                    help="output/1_pending/<Company>_<Role>/ (created if absent)")
     ap.add_argument("--link", help="which job to capture, when --input holds several")
     args = ap.parse_args()
 

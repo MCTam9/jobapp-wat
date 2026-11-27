@@ -255,9 +255,16 @@ def main() -> int:
         out = list(buckets["new"]) + list(buckets["same_company_new_role"])
         if args.include_in_tracker:
             out += buckets["in_tracker"]
+        # The annotation SHIPS. It used to be popped here, on the reasoning that
+        # --output should match the job schema, and that deleted the single most
+        # decision-relevant fact on a same_company_new_role row at exactly the
+        # moment it flowed downstream. A 2026-09-12 sweep put four roles in front
+        # of the user with no hint that three of those companies had already
+        # rejected him and he had applied to the fourth; the history was sitting
+        # in the buckets file nobody reads. The schema has no additionalProperties
+        # constraint, and an underscore-prefixed key is the established way to
+        # carry pipeline metadata alongside a job.
         out = [dict(j) for j in out]
-        for j in out:
-            j.pop("_tracker", None)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps({"jobs": out}, indent=2), encoding="utf-8")
         print(f"\n  wrote {len(out)} job(s) to {args.output}")

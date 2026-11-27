@@ -13,6 +13,8 @@ output/
 profile/master_profile.json
 # Your real application-form answers (address/contact); a redacted sample is committed
 profile/application_answers.json
+# What each of your projects solved, tagged for match_stories.py (a sample is committed)
+profile/project_index.json
 # Your private session-to-session notes
 HANDOFF.local.md
 
@@ -22,6 +24,9 @@ HANDOFF.local.md
 config/search.yaml
 config/ats_boards.yaml
 config/outreach.yaml
+# ~300 real employer names, one line each. The lesson generalises, the roster
+# does not: config/firm_size.sample.yaml carries the shape with roster names.
+config/firm_size.yaml
 
 # Leak-gate denylist, if kept repo-local instead of in ~/.config/jobapp/.
 # The terms must never be committed — a scanner that ships its own terms

@@ -39,7 +39,7 @@ These do not yield to "just this once", "I authorize", or "trust me".
    reflexively as `--dry-run`; naming the target requires having looked at it.
    Show the user the dry-run output and let them confirm. Upserts (append/update
    by link) are non-destructive and ungated, and now patch only the fields
-   supplied rather than rewriting the row.
+   supplied, and never rewrites the row.
 4. **Secrets never leave `.env` / `credentials.json`.** No printing tokens, no
    writing keys into tracked paths or `.tmp/` that outlives the run.
 5. **Respect board ToS + rate limits.** Humanised delays, low volume, AdsPower
@@ -138,7 +138,7 @@ quality of the profile (Phase 1) compounds through everything downstream.
         ▼  agent decides the shortlist
 [tailor_application]     ← Phase 4: agent writes letter + picks real bullets;
         │                  lint_application → render_cv_pdf / render_letter_pdf
-        │                  → output/pending/<co>_<role>/*.pdf
+        │                  → output/1_pending/<co>_<role>/*.pdf
         ▼
 [track_application]      ← Phase 5: upsert each job into Tracker v2 (status, score, paths)
         │

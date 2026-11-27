@@ -123,3 +123,31 @@ def test_tracked_tree_carries_no_denylisted_term():
         f"{len(report['hits'])} denylisted-term hit(s) in:\n  " + "\n  ".join(where)
         + "\n\nRun: python tools/leakcheck.py --tree --require-denylist"
     )
+
+
+def test_every_real_config_is_gitignored():
+    """A `config/*.yaml` with a `*.sample.yaml` sibling holds the real thing.
+
+    `.gitignore` names the real configs one at a time rather than globbing, because
+    `config/form_field_map.yaml` and `config/site_adapters.yaml` are deliberately
+    tracked. That is correct and it is also a trap: a new real config is tracked by
+    DEFAULT, and the leak gate would not save it. `tools/leakcheck.py` only knows the
+    owner's denylist, and a company name matches none of the PII shapes above, so a
+    roster of a few hundred real employers could be committed with every gate green.
+
+    Added when config/firm_size.yaml was introduced (2026-09-17); it passes for the
+    three configs that already existed, and fails the moment a fourth arrives without
+    its ignore line.
+    """
+    root = REPO_ROOT
+    samples = sorted((root / "config").glob("*.sample.yaml"))
+    assert samples, "expected sample configs under config/"
+    missing = []
+    for sample in samples:
+        real = sample.with_name(sample.name.replace(".sample.yaml", ".yaml"))
+        r = subprocess.run(["git", "check-ignore", "-q", str(real)], cwd=root)
+        if r.returncode != 0:
+            missing.append(real.relative_to(root).as_posix())
+    assert not missing, (
+        "these real configs are NOT gitignored; add each to .gitignore beside the "
+        f"others: {', '.join(missing)}")

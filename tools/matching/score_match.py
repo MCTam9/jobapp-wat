@@ -53,6 +53,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _cli import EXIT_NO, EXIT_OK  # noqa: E402
 from _jobio import load_jobs  # noqa: E402  (shared loud loader + title<->position)
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -131,9 +132,17 @@ _YOE_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
               "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
               "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15}
 _YOE_NUM = r"\d{1,2}|" + "|".join(_YOE_WORDS)
+# "N OR MORE years" sits between the figure and the noun, so the pattern has to
+# allow it there as well as after (2026-09-15). "Five or more years of experience
+# in Marketing Operations" parsed as NO bar at all, and a role wanting five years
+# in a profession the candidate has never worked in scored as though it were open
+# to anyone. "5 years or more" already matched, because there the figure and the
+# noun are adjacent; the two phrasings mean the same thing and must score alike.
+_YOE_OR_MORE = r"(?:or\s+(?:more|above|over|greater)\s*)?"
 _YOE_RE = re.compile(
     r"(?:at least|minimum(?:\s+of)?|min\.?|over|more than)?\s*"
-    rf"({_YOE_NUM})\s*\+?\s*(?:(?:-|–|to)\s*(?:{_YOE_NUM})\s*)?\s*years?[’'s]*\b"
+    rf"({_YOE_NUM})\s*\+?\s*{_YOE_OR_MORE}"
+    rf"(?:(?:-|–|to)\s*(?:{_YOE_NUM})\s*)?\s*years?[’'s]*\b"
     + _YOE_CUE, re.I)
 # A years figure also turns up in FORWARD- and BACKWARD-looking company copy, where
 # the experience cue is satisfied by an unrelated noun in the same clause: "over the
@@ -247,7 +256,33 @@ _JUNIOR_EXCLUDE = re.compile(
 # statement about the role charged one advert -5 for "Senior" and credited it +10 for
 # "Junior" in the same breath, from two lines of the same list. Where a ladder is
 # declared, BODY seniority and junior framing are both unknowable, so neither scores.
-# A senior TITLE still counts: a title is unambiguous about its own posting.
+# A senior TITLE still counts, EXCEPT when the title is itself a ladder (added
+# 2026-09-15). The rule above assumed a title is unambiguous about its own posting,
+# and a London practice broke that assumption by advertising "Assistant architect,
+# architect or senior architect" as one posting. The title scored -15 for "senior"
+# and +10 for "assistant" out of the same six words, netting -5 on a vacancy whose
+# entry rung is exactly the candidate's. Two rungs from different tiers, separated
+# by a comma, slash or "or", is a job family and neither end of it is knowable.
+_TITLE_RUNGS = (
+    (r"\b(?:assistant|junior|jr\.?|graduate|trainee|entry[- ]level|"
+     r"part\s*(?:2|ii)|apprentice)\b", "junior"),
+    (r"\b(?:senior|snr\.?|staff|principal|lead)\b", "senior"),
+)
+_TITLE_SEPARATOR_RE = re.compile(r",|/|\bor\b", re.I)
+
+
+def title_declares_a_ladder(title: str) -> bool:
+    """True when a TITLE enumerates more than one seniority rung, e.g.
+    'Assistant architect, architect or senior architect'. Conservative on purpose:
+    it needs a separator AND rungs from two different tiers, so an ordinary
+    'Senior Full Stack Engineer - Managed Services' is untouched."""
+    t = title or ""
+    if not _TITLE_SEPARATOR_RE.search(t):
+        return False
+    tiers = {tier for pat, tier in _TITLE_RUNGS if re.search(pat, t, re.I)}
+    return len(tiers) >= 2
+
+
 _LEVEL_LADDER_RE = re.compile(
     r"(?:posted|posting|hiring|roles?|levels?)[^.\n]{0,40}\b(?:from\s+)?(?:junior|entry)\b"
     r"[^.\n]{0,40}\b(?:to|through|and)\b[^.\n]{0,20}\b(?:senior|staff|principal|lead)\b"
@@ -274,15 +309,21 @@ def extract_level(title: str, desc: str) -> dict:
 
     body = _SENIOR_BODY_EXCLUDE.sub(" ", d)          # drop the "work with senior…" uses
     # A body self-declaration counts as a title: same confidence, different place.
-    senior_title = bool(_SENIOR_TITLE_RE.search(t)) or bool(_SENIOR_DECL_RE.search(body))
+    title_ladder = title_declares_a_ladder(t)
+    # A ladder TITLE cannot speak for its own posting, so the title half of the
+    # seniority read is discarded; a seniority claim declared in the BODY still counts.
+    senior_title = (bool(_SENIOR_TITLE_RE.search(t)) and not title_ladder) \
+        or bool(_SENIOR_DECL_RE.search(body))
     senior_body = bool(_SENIOR_BODY_RE.search(body))
     d_junior = _JUNIOR_EXCLUDE.sub(" ", d)   # drop "mentor junior…" uses
     junior = bool(_JUNIOR_RE.search(t)) or bool(_JUNIOR_RE.search(d_junior))
-    ladder = bool(_LEVEL_LADDER_RE.search(d)) or len(_LEVEL_TAG_RE.findall(d)) >= 2
+    ladder = (title_ladder or bool(_LEVEL_LADDER_RE.search(d))
+              or len(_LEVEL_TAG_RE.findall(d)) >= 2)
     if ladder:
-        # The words describe the family, not this vacancy. A senior TITLE survives.
+        # The words describe the family, not this vacancy. A senior TITLE survives,
+        # unless the title is the ladder.
         senior_body = False
-        junior = bool(_JUNIOR_RE.search(t))
+        junior = bool(_JUNIOR_RE.search(t)) and not title_ladder
     min_salary, max_salary = _salary_band(d)
     spans_levels = _salary_spans_levels(min_salary, max_salary)
 
@@ -556,7 +597,15 @@ def score_job(job: dict, matchers: list[tuple[str, re.Pattern]],
     title_norm = _norm(job.get("position") or "")
     desc = job.get("description") or ""
     has_jd = bool(desc.strip())
-    full_norm = _norm((job.get("position") or "") + " " + desc)
+    # A SNIPPET is the ~160 characters some boards print under a search result
+    # (Indeed embeds one per card in its results JSON). It is evidence and it is
+    # not a JD: it counts toward the pre-rank so a generic title is not scored on
+    # its title alone, but `has_jd` stays False, so the row is still reported as
+    # title-only, still refused by --require-jd, and still fetched.
+    snippet = "" if has_jd else (job.get("snippet") or "")
+    has_snippet = bool(snippet.strip())
+    body = desc or snippet
+    full_norm = _norm((job.get("position") or "") + " " + body)
 
     title_hits = [kw for kw, rx in matchers if rx.search(title_norm)]
     all_hits = [kw for kw, rx in matchers if rx.search(full_norm)]
@@ -599,12 +648,26 @@ def score_job(job: dict, matchers: list[tuple[str, re.Pattern]],
     jd_keywords = job.get("jd_keywords", []) or []
     gaps = [k for k in jd_keywords if not _covers(_norm(k), matchers)]
 
+    # Underscore-prefixed keys are pipeline metadata, not scoring inputs, and they
+    # are carried through verbatim. score_match rebuilds each row from scratch, so
+    # anything not named here is silently dropped: that is how cross_reference's
+    # `_tracker` history (this company already rejected him) stopped reaching the
+    # shortlist even after cross_reference was fixed to emit it.
+    carried = {k: v for k, v in job.items() if k.startswith("_")}
     return {
+        **carried,
         "link": job.get("link", ""),
         "position": job.get("position", ""),
         "company": job.get("company", ""),
         "source": job.get("source", ""),
         "location": job.get("location", ""),
+        # `posted` and `salary` were dropped here until 2026-09-15, the same way
+        # `_tracker` was. Freshness is the reason a sweep is run at all, and a
+        # scored shortlist with no dates on it cannot tell a role posted yesterday
+        # from one that has sat on an ATS board for four months. Both are facts the
+        # board reported, not scoring inputs, so they travel unchanged.
+        "posted": job.get("posted", ""),
+        "salary": job.get("salary", ""),
         "score": score,
         "fit_score": fit_score,
         "raw": raw,
@@ -613,6 +676,7 @@ def score_job(job: dict, matchers: list[tuple[str, re.Pattern]],
         "jd_keywords": jd_keywords,
         "gaps": gaps,
         "has_jd": has_jd,
+        "has_snippet": has_snippet,
         **level,
         **role,
         **work,
@@ -625,6 +689,11 @@ def main() -> int:
     ap.add_argument("--profile", type=Path, default=_REPO_ROOT / "profile" / "master_profile.json")
     ap.add_argument("--output", type=Path, required=True)
     ap.add_argument("--top", type=int, help="keep only the top N by score")
+    ap.add_argument("--require-jd", action="store_true",
+                    help="exit 1 if any scored row has no JD behind it. Use at the "
+                         "FINAL scoring step: a title-only score is a guess off a "
+                         "title, and once it is in the same table as a real one "
+                         "nobody can tell them apart")
     args = ap.parse_args()
 
     profile = json.loads(args.profile.read_text(encoding="utf-8"))
@@ -640,7 +709,19 @@ def main() -> int:
     scored = sorted((score_job(j, matchers, evidenced) for j in jobs),
                     key=lambda r: (r["fit_score"], r["score"]), reverse=True)
     if args.top:
-        scored = scored[: args.top]
+        # A --top cut that lands INSIDE a tie is arbitrary, and on a title-only
+        # pre-rank (four possible values) it almost always does: on 2026-09-15 the
+        # top-15 boundary fell inside a 21-way tie at 33, so eight roles were
+        # excluded by input order and nothing said so. Say so.
+        cut, kept = scored[args.top:], scored[: args.top]
+        if cut and kept and kept[-1]["fit_score"] == cut[0]["fit_score"]:
+            v = kept[-1]["fit_score"]
+            tied = sum(1 for r in scored if r["fit_score"] == v)
+            in_cut = sum(1 for r in kept if r["fit_score"] == v)
+            print(f"  ⚠ the --top {args.top} cut falls INSIDE a tie of {tied} at "
+                  f"fit {v}: {in_cut} kept by input order, "
+                  f"{tied - in_cut} dropped for no reason the score can defend.")
+        scored = kept
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(scored, indent=2), encoding="utf-8")
@@ -654,8 +735,30 @@ def main() -> int:
               f"largest tie: {ties}")
     else:
         print("  (none)")
+
+    # Coverage, always printed. A fit_score with no JD behind it is a guess off a
+    # title, and the two are indistinguishable once they are in the same table.
+    stubs = [r for r in scored if not r["has_jd"]]
+    if stubs:
+        unfetched = sum(1 for r in stubs if r.get("_jd_unfetched"))
+        blocked = sum(1 for r in stubs if r.get("_jd_blocked"))
+        print(f"  coverage: {with_jd} of {len(scored)} carry a JD; {len(stubs)} are "
+              f"TITLE-ONLY ({blocked} blocked, {unfetched} past a fetch cap). "
+              f"Their scores are not comparable with the rest.")
     print(f"  → {args.output}")
-    return 0
+
+    if args.require_jd and stubs:
+        print(f"\n  REFUSING: --require-jd, and {len(stubs)} row(s) have no JD:",
+              file=sys.stderr)
+        for r in stubs[:25]:
+            print(f"    {r.get('company','?')[:24]:26}{r.get('position','?')[:52]}",
+                  file=sys.stderr)
+        if len(stubs) > 25:
+            print(f"    … and {len(stubs) - 25} more", file=sys.stderr)
+        print("  Fetch them with job_scrape_listing.py --input, or score without "
+              "--require-jd and label the output a pre-rank.", file=sys.stderr)
+        return EXIT_NO
+    return EXIT_OK
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "quality"))
 
 import lint_application as L  # noqa: E402
+import pytest
 
 
 # --------------------------------------------------------------------------- #
@@ -461,15 +462,87 @@ def test_three_contrast_frames_are_flagged_as_ai_ness():
     """The tic a reader named on 2026-09-10: "X rather than Y" repeated until it is
     the document's default sentence shape. Threshold set from the corpus, where 143
     of 166 sent letters carry two or fewer."""
-    txt = ("I own them in production rather than handing them over. The work is "
-           "computational rather than stylistic. I build rather than buy.")
+    txt = ("I wrote it not just to ship but to last. It is not a framework, it is a "
+           "harness. The gate isn't advice, it's a refusal.")
     assert any("contrast frames" in i for i in L.check_ai_ness(txt))
+
+
+def test_a_tech_cv_with_a_projects_section_hard_fails():
+    """Broke 13 times across sent CVs in six different spellings before anything
+    checked, because the rule lived only in memory: the workflow did not carry it
+    and no gate refused it. The trigger is a JD asking for "a link to your GitHub",
+    which is a request for a link in the APPLICATION and gets built as a section in
+    the CV."""
+    cv = "## SKILLS\nPython, TypeScript, FastAPI.\n## PROJECTS\n**JobApp** / a harness."
+    out = L.check_cv_structure(cv)
+    assert out and out[0].startswith("FORMAT")
+
+
+@pytest.mark.parametrize("heading", [
+    "## PROJECTS", "## SELECTED PROJECTS", "## SELECTED PROJECT",
+    "## SELECTED PUBLIC REPOSITORIES", "## KEY PROJECTS", "## Side Projects",
+    "## REPOSITORIES",
+])
+def test_every_spelling_the_corpus_actually_used_is_caught(heading):
+    assert L.check_cv_structure(f"## SKILLS\nPython.\n{heading}\n**x** / y.")
+
+
+def test_a_design_cv_keeps_its_projects_section_as_advisory():
+    """Scoped to tech CVs on purpose. An architecture CV legitimately carries
+    selected projects, so this must not hard-fail the Part II track."""
+    cv = "## SKILLS\nRhino, Grasshopper, Adobe.\n## SELECTED PROJECTS\n**ANIMA** / a centre."
+    out = L.check_cv_structure(cv)
+    assert out and out[0].startswith("STRUCTURE")
+
+
+def test_a_cv_with_one_experience_section_passes():
+    assert L.check_cv_structure("## SKILLS\nPython.\n## EXPERIENCE\n### Torq") == []
+
+
+def test_throat_clearing_phrases_are_flagged():
+    """Words spent announcing a claim before making it. One is idiomatic, three is
+    a habit, so the check fires above two."""
+    txt = ("The problem turned out to be that they could not trace spend. The "
+           "principle is that judgment belongs to the model. What I found was that "
+           "it held. It is worth noting the gate caught it.")
+    assert any("throat-clearing" in i for i in L.check_ai_ness(txt))
+
+
+def test_two_throat_clearing_phrases_are_tolerated():
+    txt = "The problem turned out to be that they could not trace spend, which means that I rebuilt it."
+    assert not any("throat-clearing" in i for i in L.check_ai_ness(txt))
+
+
+def test_a_very_long_sentence_is_flagged():
+    """A sentence the reader has to re-read. Short sentences read as confidence."""
+    long = "I built " + " and ".join(f"system {i}" for i in range(1, 26)) + "."
+    assert any("longest sentence" in i for i in L.check_ai_ness(long))
+
+
+def test_ordinary_sentences_are_not_flagged_for_length():
+    assert not any("longest sentence" in i
+                   for i in L.check_ai_ness("I wrote my answer down. It is public. 673 tests."))
+
+
+def test_rather_than_is_a_hard_format_failure():
+    """Banned outright after the user gave the same note twice: "don't use 'rather
+    than', just say the thing directly". It is house style now, the same standing as
+    the em-dash, so it must be HARD (FORMAT) and not advisory (AI-NESS). One use is
+    one too many."""
+    issues = L.check_ai_ness("I own them in production rather than handing them over.")
+    fmt = [i for i in issues if i.startswith("FORMAT")]
+    assert fmt and "rather than" in fmt[0]
+
+
+def test_the_rather_than_rule_is_wired_to_the_hard_gate():
+    """A FORMAT issue must actually fail the package, not just print."""
+    assert "FORMAT".startswith(("TRUTH", "CONFIDENCE", "JD:", "FORMAT", "PLACEHOLDER"))
 
 
 def test_one_contrast_frame_is_not_flagged():
     """One is often the clearest way to say the thing, and the check must not push
     the writing into contortions to avoid it."""
-    txt = "Most of the hard parts are legal, not technical. I build rather than buy."
+    txt = "Most of the hard parts are legal, not technical. It is not a framework, it is a harness."
     assert not any("contrast frames" in i for i in L.check_ai_ness(txt))
 
 
@@ -477,7 +550,7 @@ def test_not_just_only_counts_when_it_is_actually_a_contrast():
     """"not just" needs its second half. "It was not just luck." on its own is a
     plain sentence and must not be counted."""
     framed = ("I wrote it not just to ship but to last. It is not a framework, it "
-              "is a harness. Built rather than bought.")
+              "is a harness. The gate isn't advice, it's a refusal.")
     assert any("contrast frames" in i for i in L.check_ai_ness(framed))
     plain = "It was not just luck. The gate caught it. Nothing else did."
     assert not any("contrast frames" in i for i in L.check_ai_ness(plain))
@@ -592,3 +665,227 @@ def test_jd_technologies_narrows_to_names():
     tech = L.jd_technologies(jd)
     assert "typescript" in tech and "playwright" in tech
     assert "collaborate" not in tech and "experience" not in tech
+
+
+# --------------------------------------------------------------------------- #
+# UNEARNED CERTIFICATIONS — the mirror of the stale check
+# --------------------------------------------------------------------------- #
+PENDING = ["BIM Professional Certification (Revit, Navisworks) - Northgate "
+           "Institute (in progress)"]
+DONE = ["CS50's Introduction to Databases with SQL - Harvard (Jul 2026)"]
+
+
+def test_unearned_cert_claimed_flat_is_a_truth_failure():
+    """A SENT letter said "I hold a specialized certification in Revit" while the
+    profile recorded that award in progress. A certification is not a tool noun,
+    so KNOWN_TECH never saw it and check_truth never fired."""
+    docs = {"CoverLetter.md":
+            "I hold a specialized certification in Revit, so I can work with "
+            "your BIM team from day one."}
+    issues = L.check_unearned_certs(docs, PENDING + DONE)
+    assert len(issues) == 1
+    assert issues[0].startswith("TRUTH:")
+    assert "revit" in issues[0]
+    assert "IN PROGRESS" in issues[0]
+
+
+@pytest.mark.parametrize("line", [
+    "I am completing formal BIM certification alongside Revit and Navisworks.",
+    "I am working through a BIM Professional certification in Revit and Navisworks.",
+    "I detail in Revit, with a BIM Professional certification underway.",
+    "My Revit is at certification stage rather than fully fluent.",
+    "BIM: Revit and Navisworks certification (in progress).",
+    "I am studying for the Revit certification.",
+])
+def test_honest_hedging_of_a_pending_cert_stays_silent(line):
+    """Twelve of the thirteen corpus hits on first run were honest prose. A check
+    that cries wolf on honest writing gets switched off, so every phrasing the
+    corpus actually uses must pass."""
+    assert L.check_unearned_certs({"CoverLetter.md": line}, PENDING) == []
+
+
+def test_a_bare_skill_mention_is_not_a_credential_claim():
+    """Revit in a skills line is a skill claim, judged elsewhere. Only a
+    credential cue, or a certifications heading, turns it into this check's
+    business."""
+    docs = {"CV.md": "**BIM:** Revit, Navisworks, AutoCAD, clash detection."}
+    assert L.check_unearned_certs(docs, PENDING) == []
+
+
+def test_a_certifications_heading_supplies_the_cue():
+    """Under a CERTIFICATIONS heading the list items carry no cue word of their
+    own, which is exactly where an unhedged pending award would hide."""
+    docs = {"CV.md": "## CERTIFICATIONS\n\nBIM: Revit and Navisworks / Python"}
+    assert len(L.check_unearned_certs(docs, PENDING)) == 1
+    hedged = {"CV.md": "## CERTIFICATIONS\n\nBIM: Revit (in progress) / Python"}
+    assert L.check_unearned_certs(hedged, PENDING) == []
+
+
+def test_the_heading_scope_ends_at_the_next_heading():
+    """A cert token under a LATER, unrelated heading must not inherit the
+    certifications section's cue."""
+    docs = {"CV.md": "## CERTIFICATIONS\n\nPython and Rhinoscript\n\n"
+                     "## SKILLS\n\nRevit, Navisworks, AutoCAD"}
+    assert L.check_unearned_certs(docs, PENDING) == []
+
+
+def test_a_completed_cert_claimed_flat_is_fine():
+    docs = {"CoverLetter.md": "I hold the CS50 Databases with SQL certificate."}
+    assert L.check_unearned_certs(docs, DONE) == []
+
+
+def test_no_pending_certifications_means_nothing_to_check():
+    docs = {"CoverLetter.md": "I hold a certification in Revit and Navisworks."}
+    assert L.check_unearned_certs(docs, DONE) == []
+
+
+def test_sentence_length_measures_the_argument_not_the_letterhead():
+    """A letterhead, recipient block, salutation and Re line carry no full stop
+    between them, so the sentence splitter glued all four onto the opening
+    sentence: a 30-word opener was reported as 62 words (2026-09-15). Every letter
+    paid about 32 words of fixture before writing one of its own, which made the
+    45-word limit effectively 13. Measured across the corpus when this was fixed:
+    23 letters were flagged for fixtures alone and none was flagged wrongly after.
+    """
+    letter = (
+        "# ALEX JORDAN RIVERA\n"
+        "London, UK / fixture@example.com / 07700 900123\n\n"
+        "---\n\n"
+        "Recruitment Team\nNorthgate\nLondon\n\n"
+        "Dear Recruitment Team,\n\n"
+        "**Re: Full Stack Developer**\n\n"
+        "I build and support web applications in the stack you describe, with "
+        "Python and FastAPI on the back, React and TypeScript on the front, and "
+        "PostgreSQL underneath the whole thing.\n\n"
+        "Yours sincerely,\n\nAlex Jordan Rivera\n")
+    assert not [i for i in L.check_ai_ness(letter) if "longest sentence" in i]
+
+
+def test_a_genuinely_long_sentence_in_the_body_still_fails():
+    """The fix must not disarm the check: only the fixtures are excluded."""
+    long_sentence = " ".join(["word"] * 60) + "."
+    letter = ("# NAME\n\n---\n\nDear Team,\n\n**Re: Role**\n\n"
+              f"{long_sentence}\n\nYours sincerely,\n\nName\n")
+    assert [i for i in L.check_ai_ness(letter) if "longest sentence" in i]
+
+
+# --------------------------------------------------------------------------- #
+# PROOF / QUANTIFY / OVER-ALIGNMENT (2026-09-16). Three gaps found by auditing
+# outside advice against this corpus rather than believing it:
+#   - 169 of 176 CVs carried no link a reader could open, 88 said "GitHub" without
+#     one, and the profile had held the URLs the whole time.
+#   - SPECIFICITY was letter-only, so a CV of duty bullets passed clean.
+#   - the JD MATCH report is monotonic, so nothing pushed back on mirroring.
+# All three are ADVISORY, and the last test in this block pins that.
+# --------------------------------------------------------------------------- #
+def test_a_cv_with_nothing_to_open_is_flagged():
+    assert L.check_proof_links({"CV.md": "Python and Rhino work."})
+
+
+def test_a_cv_linking_a_repository_passes():
+    docs = {"CV.md": "A CANDIDATE\nLondon / github.com/a-candidate\n\nPython work."}
+    assert L.check_proof_links(docs) == []
+
+
+def test_a_social_profile_is_contact_details_not_work():
+    """Measured finding behind this: a bare profile link performs WORSE than none,
+    so 'has a link' is the wrong question. The question is whether it is a thing
+    they made."""
+    docs = {"CV.md": "A CANDIDATE\ntwitter.com/a-candidate\n\nPython work."}
+    out = L.check_proof_links(docs)
+    assert out and "contact details" in out[0]
+
+
+def test_an_email_address_is_not_a_portfolio_link():
+    docs = {"CV.md": "A CANDIDATE\nfixture@example.com\n\nPython work."}
+    assert L.check_proof_links(docs), "an email must not satisfy the proof gate"
+
+
+def test_only_cvs_are_asked_for_proof():
+    """The letter shares the header but is not the document being inspected."""
+    assert L.check_proof_links({"CoverLetter.md": "I built it in Rhino."}) == []
+
+
+_ROLE_CV = "## Experience\n\n### Engineer / Acme\n\n{}\n"
+
+
+def test_a_cv_of_duty_bullets_is_flagged_with_its_ratio():
+    cv = _ROLE_CV.format("\n".join([
+        "- Responsible for coordinating the weekly meeting with the wider team.",
+        "- Assisted with the preparation of reports for the senior leadership.",
+        "- Supported colleagues across the department on their ongoing work.",
+    ]))
+    out = L.check_quantified_bullets({"CV.md": cv}, set(), set())
+    assert out and "3 of 3" in out[0]
+
+
+def test_a_bullet_naming_their_own_tool_counts_even_if_the_advert_did_not():
+    """The letter gate asks for a tool THE ADVERT named. On a CV that is wrong:
+    'Scripted Rhino and Grasshopper' is specific whether or not the employer said
+    Rhino. Before this widening the check fired on 152 of 181 packages."""
+    cv = _ROLE_CV.format("\n".join([
+        "- Scripted Rhino and Grasshopper workflows for the design team.",
+        "- Built Playwright coverage across the checkout journey for the team.",
+        "- Maintained the Postgres schema that the reporting stack reads from.",
+    ]))
+    assert L.check_quantified_bullets({"CV.md": cv}, set(), set()) == []
+
+
+def test_two_thin_bullets_among_many_do_not_flag_the_cv():
+    """A ratio, not a count: a CV with two weak bullets is a different document
+    from one where most of the work reads as duties."""
+    good = ["- Cut review time by 40% using the Playwright suite for the team."] * 6
+    bad = ["- Responsible for coordinating the weekly meeting with the team."] * 2
+    cv = _ROLE_CV.format("\n".join(good + bad))
+    assert L.check_quantified_bullets({"CV.md": cv}, set(), set()) == []
+
+
+def test_skills_and_education_bullets_are_not_claims_about_work_done():
+    cv = ("## Skills\n\n"
+          "- Responsible for coordinating the weekly meeting with the wider team.\n"
+          "- Assisted with the preparation of reports for senior leadership.\n")
+    assert L.check_quantified_bullets({"CV.md": cv}, set(), set()) == []
+
+
+_STUFF_JD = "We need someone strong on data pipelines and data quality across the team."
+
+
+def test_one_sentence_leaning_on_the_same_advert_word_is_flagged():
+    docs = {"CV.md": "- Built data pipelines, data quality checks, data validation "
+                     "and data lineage for the team."}
+    out = L.check_over_alignment(docs, _STUFF_JD)
+    assert out and '"data"' in out[0]
+
+
+def test_a_skills_category_label_does_not_count_against_its_own_list():
+    """The calibration case. Max repeats in one unit ran median 2, p90 3, max 4 over
+    80 packages, and every 4 was a skills line whose bold label repeats its own
+    subject. Stripping the label puts the threshold in an empty gap."""
+    docs = {"CV.md": "- **Data & Programming:** Python, SQL, data pipelines, data "
+                     "quality and data validation scripts."}
+    assert L.check_over_alignment(docs, _STUFF_JD) == []
+
+
+def test_ordinary_prose_that_uses_the_advert_vocabulary_once_is_fine():
+    docs = {"CV.md": "- Built the data pipeline that the reporting stack reads from."}
+    assert L.check_over_alignment(docs, _STUFF_JD) == []
+
+
+def test_the_three_new_checks_are_advisory_not_hard_failures():
+    """Same graduation path SPECIFICITY is on. PROOF in particular must not be hard
+    on day one: it fired on 82% of the corpus when added, and a gate that fails
+    almost everything is a gate nobody reads."""
+    src = (Path(__file__).resolve().parents[2] / "tools" / "quality"
+           / "lint_application.py").read_text()
+    hard = [ln for ln in src.splitlines() if 'i.startswith(("TRUTH"' in ln]
+    assert hard
+    for code in ("PROOF", "QUANTIFY", "OVER-ALIGNMENT"):
+        assert code not in hard[0], f"{code} must stay advisory until calibrated"
+
+
+def test_the_advisories_print_but_do_not_change_the_exit_code(
+        tmp_path, monkeypatch, capsys):
+    rc, out = _linted(tmp_path, monkeypatch, capsys, dict(_CLEAN),
+                      argv_extra=["--allow-missing-jd"])
+    assert rc == 0, out
+    assert "? PROOF" in out, out

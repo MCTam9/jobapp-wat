@@ -38,8 +38,11 @@ ats_overrides:
 # tool resolves values for.
 field_patterns:
   # --- identity / contact ---
-  first_name:    ['^first.?name', 'given.?name', 'forename', 'autocomplete:given-name']
-  last_name:     ['^last.?name', 'family.?name', 'surname', 'autocomplete:family-name']
+  # '^first\s*$' / '^last\s*$': Gravity Forms labels the name inputs with bare
+  # sub-labels "First" / "Last" (2026-10-24). Anchored both ends so "First
+  # language" or "Last employer" can never match.
+  first_name:    ['^first.?name', 'given.?name', 'forename', 'autocomplete:given-name', 'label:^first\s*$']
+  last_name:     ['^last.?name', 'family.?name', 'surname', 'autocomplete:family-name', 'label:^last\s*$']
   # Anchor to the label start: a loose 'preferred name' also matches the
   # parenthetical in "Full legal name (if different from your preferred name)",
   # stealing that field from full_name (live CuspAI/Ashby form, 2026-07-04).
@@ -60,7 +63,7 @@ field_patterns:
 
   # --- address ---
   address_line1: ['address.?line.?1', 'street address', '^address$', 'autocomplete:address-line1']
-  city:          ['^city', 'town', 'autocomplete:address-level2']
+  city:          ['^city', 'town', 'autocomplete:address-level2', '^current location']
   postcode:      ['post.?code', 'zip', 'autocomplete:postal-code']
   country:       ['^country', 'autocomplete:country']
 
@@ -71,17 +74,17 @@ field_patterns:
 
   # --- file uploads ---
   cv_upload:           ['resume', '\bcv\b', 'curriculum vitae', 'upload.*(cv|resume)']
-  cover_letter_upload: ['cover.?letter', 'covering letter']
+  cover_letter_upload: ['cover.?letter', 'covering letter', '^supporting documents?']
 
   # --- work authorisation / logistics ---
   requires_sponsorship: ['sponsor', 'visa', 'work permit', 'require.*(sponsorship|sponsor)']
-  work_authorisation:   ['right to work', 'authorised to work', 'work authorisation', 'work authorization', 'eligible to work']
+  work_authorisation:   ['right to work', 'authori[sz]ed to work', 'work authorisation', 'work authorization', 'eligible to work']
   notice_period:        ['notice period', 'notice']
   salary_expectation:   ['salary', 'compensation expectation', 'expected (pay|salary)', 'rate expectation']
   available_start_date: ['start date', 'availability', 'when can you start']
   willing_to_relocate:  ['relocat']
   referral_source:      ['\breferr', 'referred by']
-  how_did_you_hear:     ['how did you hear', 'how you heard', 'source of application']
+  how_did_you_hear:     ['how did you hear', 'how you heard', 'source of application', 'where did you hear']
 
   # --- EEO / demographic (defaults: prefer not to say) ---
   gender:            ['gender', 'sex']

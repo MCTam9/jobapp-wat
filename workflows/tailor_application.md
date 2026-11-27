@@ -3,7 +3,7 @@
 ## Objective
 For a chosen job, prepare a tailored CV + cover letter that re-frames the user's
 REAL experience (`profile/master_profile.json`) toward the JD, render both to PDF,
-and stage them under `output/pending/<Company>_<Role>/` for their review. **Prepare only —
+and stage them under `output/1_pending/<Company>_<Role>/` for their review. **Prepare only —
 never submit** (README invariant #1). **No fabrication** (invariant #2).
 
 ## When to use
@@ -21,7 +21,7 @@ never submit** (README invariant #1). **No fabrication** (invariant #2).
 | `tools/generate/save_jd.py` | capture the JD into the package as `JD.md`; also CREATES the package dir | Built |
 | `tools/render_cv_pdf.py` | CV markdown → A4 PDF (system Chrome) | Built |
 | `tools/render_letter_pdf.py` | cover-letter markdown → A4 PDF | Built |
-| `tools/quality/verify_package_pdfs.py` | the rendered PDF really is THIS package's document (SWAPPED vs STALE). The only check that reads the artifact rather than the markdown | Built |
+| `tools/quality/verify_package_pdfs.py` | the rendered PDF really is THIS package's document (SWAPPED vs STALE). The only check that reads the artifact, not the markdown | Built |
 
 ## Inputs
 | Input | Source |
@@ -32,7 +32,7 @@ never submit** (README invariant #1). **No fabrication** (invariant #2).
 
 ## Package contents
 ```
-output/pending/<Company>_<Role>/
+output/1_pending/<Company>_<Role>/
   JD.md          the captured job description (INTERNAL, never sent)
   CV.md / CV.pdf
   CoverLetter.md / CoverLetter.pdf
@@ -47,6 +47,48 @@ gated for truth or AI-ness. Occasional extras (`ApplicationAnswers.md`,
   En-dash only for numeric ranges (`2024–Present`, `£600k–950k`).
 - **`/` as the field separator** (contact, job meta, education, certs, languages),
   never middots.
+- **Direct, concise, confident. This is the rule the user has given three times**
+  (2026-09-10 on LinkedIn copy, 2026-09-12 twice on a cover letter), so it belongs
+  here and not in a chat reply. Four specific failures, each with its fix:
+  <!-- lint-allow-rather-than: the rule has to be able to quote the phrase it bans -->
+  1. **Banned: "rather than".** Say the thing directly. The linter now HARD-fails on
+     it (FORMAT), the same standing as the em-dash. The fix is never a synonym:
+     "instead of" and "as opposed to" are the same move wearing a hat. Delete the
+     contrast and keep the half carrying the meaning. "I own them in production
+     rather than handing them over" is "I own them in production".
+  <!-- /lint-allow-rather-than -->
+
+     **This file used to break its own rule 15 times, and the repo 43 times.**
+     Every workflow here is read into an agent's context each session, so a
+     banned phrase sitting in the instructions is training data for the thing it
+     forbids. Fixed 2026-09-20 and pinned by
+     `tests/meta/test_workflows_follow_house_style.py`.
+  2. **No delayed-negation flourishes.** "They would have enjoyed finding out six
+     months later a good deal less" makes the reader hold a clause and then reverse
+     it. Write "Finding out six months later would have been worse."
+  3. **No throat-clearing before a claim.** Cut "the problem turned out to be that",
+     "the principle is that", "what I found was that", "it is worth noting". State
+     it. Cut inverted objects too: "The retry logic I wrote by hand" is "I wrote the
+     retry logic by hand".
+  4. **No metaphor where a verb will do.** "Python is where my agents live" is
+     "my agents are written in Python". Do not personify a codebase: a harness does
+     not "settle on" a principle.
+  Use contractions. Prefer short sentences and full stops over connectives doing
+  work they need not do: "68 Python tools. 13 written procedures. 673 tests."
+- **Match the jargon to the READER, and check who that is before writing.** A letter
+  addressed to a recruiter or talent partner is screened by a non-engineer, so every
+  unglossed term is a line they skim past. Gloss or cut: "MCP servers, the standard
+  way of plugging tools into a model"; "a documented interface that either succeeds
+  or fails loudly" beats "a flag and exit-code contract"; drop implementation detail
+  that impresses nobody ("over hosted HTTP and local stdio"). The CV is the opposite
+  case: it is keyword-matched by software and read by the technical decider, so keep
+  it dense. **The letter persuades, the CV indexes.** The user's own cue cards carry
+  a "Say instead" table for this; reuse it.
+- **One EXPERIENCE section. No projects or repositories section.** Repos belong as
+  bullets under the venture that produced them, with the public URL inline. A
+  separate "Selected public repositories" block splits the evidence away from the
+  role and repeats what the bullets already said. See memory
+  `cv-structure-no-projects-section`.
 - **Authority verbs** (Led, Managed, Directed, Founded) = the user's own
   ventures / leadership roles only. **Execution verbs** (Scripted, Engineered,
   Built, Audited, Automated, Simulated, Appraised, Resolved, Optimised) for
@@ -80,7 +122,7 @@ gated for truth or AI-ness. Occasional extras (`ApplicationAnswers.md`,
 ## Writing quality gate — RUN THE TOOL, don't eyeball it
 
 ```bash
-python tools/quality/lint_application.py --package output/pending/<Company>_<Role> [--strict]
+python tools/quality/lint_application.py --package output/1_pending/<Company>_<Role> [--strict]
 ```
 **This is a required step, not a review habit.** It was prose-only guidance until
 2026-07-31, which meant it got run when there was time and skipped when there wasn't:
@@ -99,6 +141,9 @@ What it enforces, and why each exists:
 | CONFIDENCE | gap confessions and hedges in the LETTER | `no-gap-confessions` |
 | FIT | renders to a temp PDF and reads the ACTUAL auto-fit scale; fails under 0.95 | shrunken letters |
 | JD MATCH | (advisory) which JD requirement lines the package evidences; reads `JD.md` unless `--jd` overrides | measured, not assumed |
+| PROOF | (advisory) a CV with no link a reader can open; a social profile alone counts as contact, not work | 169 of 176 CVs carried none |
+| QUANTIFY | (advisory) a CV where more than half the experience bullets name no number, tool or project | SPECIFICITY was letter-only |
+| OVER-ALIGNMENT | (advisory) one sentence leaning on the same JD word 4+ times | JD MATCH is monotonic, nothing capped it |
 
 Two rules that matter when it fails:
 - **A TRUTH failure is never fixed by editing the profile to match the CV.** Fix the
@@ -140,8 +185,10 @@ or queried. A JD naming a tool is NOT permission to claim it.
 - **Mirror-the-JD openers.** "You are looking for someone who… That is exactly the work
   I have been doing" wastes the strongest position in the letter restating their advert.
   Open with what they have BUILT, then aim it at them.
+<!-- lint-allow-rather-than: the list of tells has to contain the tell -->
 - **Antithesis padding:** "…rather than what I assumed", "not just X but Y", "not a
   bolt-on". Cut or make concrete.
+<!-- /lint-allow-rather-than -->
 - **Tricolons at density.** "preparation, cleaning, transformation and validation".
   Natural once or twice; at 3+ per page the prose reads composed. Break some into short,
   uneven sentences — unevenness is what reads human.
@@ -212,26 +259,26 @@ have to be deleted, and the linter is the last gate before a PDF exists (step 3)
    interview against.
    ```bash
    python tools/generate/save_jd.py --input .tmp/shortlist_jd.json \
-       --package output/pending/<Company>_<Role> --link <url>
+       --package output/1_pending/<Company>_<Role> --link <url>
    ```
    `--link` picks the job when the input holds several; omit it for a single-job
    file. It refuses (exit 3) if that job has no `description` — fetch the JD with
    `job_scrape_listing.py` first. For a genuinely speculative application with no
    advert, skip this and lint with `--allow-missing-jd`.
-3. Write `output/pending/<Company>_<Role>/CV.md` and `CoverLetter.md` per the rules.
+3. Write `output/1_pending/<Company>_<Role>/CV.md` and `CoverLetter.md` per the rules.
 4. **Lint, then render.** The gate must PASS first; rendering a package that has
    not passed it is how a fabrication ships. The linter checks EVERY document in the
    package, not just CV.md and CoverLetter.md, so screener answers are covered too.
    It reads `JD.md` for the match report automatically.
    ```bash
-   python tools/quality/lint_application.py --package output/pending/<Company>_<Role>
-   python tools/render_cv_pdf.py output/pending/<Company>_<Role>/CV.md
-   python tools/render_letter_pdf.py output/pending/<Company>_<Role>/CoverLetter.md
+   python tools/quality/lint_application.py --package output/1_pending/<Company>_<Role>
+   python tools/render_cv_pdf.py output/1_pending/<Company>_<Role>/CV.md
+   python tools/render_letter_pdf.py output/1_pending/<Company>_<Role>/CoverLetter.md
    ```
    A Word copy for agencies that ask for one: `python tools/render_cv_docx.py
-   output/pending/<Company>_<Role>/CV.md`. To combine CV + letter into a single upload:
-   `python tools/merge_pdfs.py output/pending/<Company>_<Role>/CV.pdf
-   output/pending/<Company>_<Role>/CoverLetter.pdf -o output/pending/<Company>_<Role>/Application.pdf`.
+   output/1_pending/<Company>_<Role>/CV.md`. To combine CV + letter into a single upload:
+   `python tools/merge_pdfs.py output/1_pending/<Company>_<Role>/CV.pdf
+   output/1_pending/<Company>_<Role>/CoverLetter.pdf -o output/1_pending/<Company>_<Role>/Application.pdf`.
    (The flag is `-o/--out`, not `--output`. This line said `--output` until 2026-09-05
    and the command failed on use: `merge_pdfs.py` is the one tool whose output flag is
    not `--output`, and `test_workflow_commands.py` did not catch the drift.)
@@ -246,8 +293,8 @@ have to be deleted, and the linter is the last gate before a PDF exists (step 3)
    python tools/tracker/sheets_upsert_job.py --input .tmp/<batch>.json  # dry-run first
    ```
    The upsert JSON for a tailored role carries: `sector`, `salary` (never blank),
-   `match_score`, `cv_version=output/pending/<dir>/CV.pdf`,
-   `cover_letter=output/pending/<dir>/CoverLetter.pdf`, and `notes` (honest gaps + any
+   `match_score`, `cv_version=output/1_pending/<dir>/CV.pdf`,
+   `cover_letter=output/1_pending/<dir>/CoverLetter.pdf`, and `notes` (honest gaps + any
    portfolio/start-date flags). Status stays `New` (white) until the user actually
    submits — tailoring prepares, it does not apply. If the row already exists
    (found the role earlier), upsert by the same `link` to enrich it in place.
@@ -285,7 +332,7 @@ blind spot by reading the artifact that actually gets sent. Run it after any bat
 render, and before handing a package over:
 
 ```bash
-python tools/quality/verify_package_pdfs.py --package output/pending/<Company>_<Role>
+python tools/quality/verify_package_pdfs.py --package output/1_pending/<Company>_<Role>
 python tools/quality/verify_package_pdfs.py --pending-only --quiet   # sweep them all
 ```
 It separates the two failure modes, because they are not equally bad:
@@ -301,7 +348,7 @@ and the one truly swapped document scored 0%.
 Even with the collision gone, Chrome's page-breaking wobbles on borderline content:
 the same unchanged letter rendered as one page in only 4 of 8 identical runs. **A
 single green lint run is not proof of a fit pass.** Cut until the document renders
-one page repeatedly with headroom, rather than trusting one lucky measurement.
+one page repeatedly with headroom. Never trust one lucky measurement.
 This is a real candidate for the self-improvement loop: require the content to fit
 at ~1.02, or take the worst of N renders, instead of reading one.
 
@@ -353,7 +400,7 @@ design-technologist role:
 
 - **The links are not optional and not a nice-to-have.** A design application with no
   live link is an unevidenced claim. If the links do not exist yet, the role is not
-  ready to apply to; say so rather than sending the package with a gap in it.
+  ready to apply to; say so, and never send the package with a gap in it.
 - **Lead the CV header with the live work**, not with a repository. A hiring manager
   for a visual role will click a domain and will not clone a repo.
 - **Breadth has to be shown twice, not claimed once.** These employers say explicitly
@@ -382,7 +429,7 @@ missing.
 
 **`check_handoffs` is an ADVISORY**: `NEEDS YOUR INPUT`, this repo's convention for a
 field only the user can supply, such as a holiday date or a URL only they hold. That
-marker REPLACES an answer rather than sitting inside one, it is addressed to the user,
+marker REPLACES an answer, never sits inside one, is addressed to the user,
 and it is never pasted anywhere.
 
 **The first version of this check conflated the two, and flagged a worksheet that had
@@ -400,7 +447,7 @@ outstanding hand-off is fine to hold and not fine to submit around.
 
 ## Connected to track_application (bidirectional invariant)
 Tailor ⇄ Log are two ends of one action: **log those you have tailored, and tailor
-only what you will log.** A tailored `output/pending/<Company>_<Role>/` folder without a
+only what you will log.** A tailored `output/1_pending/<Company>_<Role>/` folder without a
 tracker row (or a row whose CV Version / Cover Letter cells are empty despite a
 staged package) is an inconsistency to fix, not a normal state. See
 `track_application.md` for the reciprocal rule.
@@ -460,7 +507,7 @@ nobody applied to yet is a promise, not a follow-up.
 
 3. Record the contact on the tracker row itself, so it is visible without a
    second tab open. `set_fields.py` overwrites the Notes cell it is given, so
-   read the current notes first and append rather than replace them:
+   read the current notes first and append to them, never replace:
 
    ```bash
    python tools/tracker/query.py --company "Acme Architects" --columns notes --json
@@ -493,7 +540,7 @@ nobody applied to yet is a promise, not a follow-up.
 
 One application a week gets the full treatment: the warm path above, a live
 case-study link where the role judges design on sight (see "A design role is
-not judged by the ATS CV" above; hold rather than send a placeholder), and a
+not judged by the ATS CV" above; hold the package, never send a placeholder), and a
 follow-up scheduled at +7 and +14 days computed with `date`, never eyeballed
 (see `verify-dates-deterministically`):
 
@@ -513,7 +560,7 @@ python tools/tracker/set_fields.py --company "Acme Architects" notes="<existing 
 
 Picking the one is a judgment call, not a formula: the role the user would take
 over any other open thread this week. When nothing that week clears tier 1, skip
-the week rather than stretching the label onto a role that does not deserve it.
+the week. Never stretch the label onto a role that does not deserve it.
 
 ## The specificity gate (2026-09-08)
 
@@ -554,7 +601,7 @@ deliberately.
 **First run, on the five packages tailored 2026-09-08: five flags, five false
 positives**, and all five are the same paragraph, the closer ("I would like to
 show you the runtime hook, and talk about ... My CV is attached") or the
-availability line beside it. Both are hinges rather than arguments, and both
+availability line beside it. Both are hinges, not arguments, and both
 happen to run to two sentences, so the one-sentence exemption misses them. Not
 one real template paragraph was found, which is the honest reading: the letters
 are already concrete, and the check as written measures the wrong last
@@ -564,3 +611,47 @@ paragraph under the gate, because there it is the argument). Re-run over the
 five packages after that change: zero flags. Re-measure across the next ten
 packages before graduating it. Do not tune it by widening what counts as a
 number.
+
+
+## Three advisories added 2026-09-17, and what each was measured against
+
+All three came out of auditing outside advice against this corpus instead of
+believing it, and all three are ADVISORY on the same graduation path SPECIFICITY
+is on. The measurements are the point: a gate whose firing rate was never checked
+is a gate that gets ignored.
+
+**PROOF: a CV a reader cannot inspect.** 169 of 176 CVs carried no link at all,
+and 88 of them used the word "GitHub" without one, while the profile had held the
+URLs the whole time and only the form filler ever read them. The reason this is a
+gate and not a preference: when an AI writing tool reached part of a hiring
+platform, the correlation between a letter's alignment with the advert and its
+callback rate fell by about half, and employers shifted weight onto prior work
+history instead. Tailoring became the entry fee; what a reader can OPEN did not.
+
+A social profile satisfies nothing. A separate finding is that a BARE profile
+performs worse than no link, so "has a link" is the wrong question, and the master
+headers therefore carry the repository, never a default profile URL. It
+currently fires on 82% of the corpus, which is why it is advisory: a gate that
+fails almost everything is a gate nobody reads.
+
+**QUANTIFY: duties instead of results.** SPECIFICITY only ever ran on letters, so
+a CV of "Responsible for..." bullets passed clean. Two calibration decisions:
+
+- The letter gate asks whether a paragraph names a tool THE ADVERT named, which is
+  right for a letter and wrong for a CV. "Scripted Rhino and Grasshopper" is
+  specific whether or not the employer said Rhino, so the CV vocabulary is widened
+  with `KNOWN_TECH`. Before widening, it fired on 152 of 181 packages, mostly for
+  naming their own tools.
+- It reports ONE ratio per CV, not one line per bullet. Per-bullet output ran to
+  369 lines across the corpus, which is wallpaper, not a finding. Bare-bullet
+  share runs median 20%, p75 40%, p90 50%, so the threshold sits at the p90 with
+  clear air below it: 13 of 176 CVs, the worst at 7 of 8 bullets.
+
+**OVER-ALIGNMENT: mirroring the advert instead of answering it.** The JD MATCH
+report is monotonic, so more of the employer's vocabulary could only ever raise
+coverage and nothing pushed back. Counting the most repeats of one JD word stem
+inside a single sentence or bullet, over 80 packages: median 2, p90 3, max 4, and
+every 4 was a legitimate skills line whose bold category label repeats its own
+subject. Stripping the label and flagging at 4 puts the threshold in an empty gap,
+where `SWAP_THRESHOLD` also sits. It fires on 2 of 181 packages, which is the
+point: this is a regression guard, not a cleanup.

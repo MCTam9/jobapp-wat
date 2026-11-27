@@ -4,4 +4,11 @@
 # --require-denylist on purpose: on this machine a missing denylist means the
 # gate is broken, not that there is nothing to check. A contributor who never
 # runs `git config core.hooksPath .githooks` is unaffected.
-exec python3 "$(git rev-parse --show-toplevel)/tools/leakcheck.py" --staged --require-denylist
+ROOT="$(git rev-parse --show-toplevel)"
+# The project's own interpreter first: it is where the tools' dependencies
+# (python-dotenv among them) are installed and tested. The system python3 lacks
+# them, and on 2026-10-24 that crashed the hook and blocked every plain commit.
+# Fall back to python3 for a checkout with no .venv.
+PY="$ROOT/.venv/bin/python"
+[ -x "$PY" ] || PY=python3
+exec "$PY" "$ROOT/tools/leakcheck.py" --staged --require-denylist

@@ -35,7 +35,10 @@ and impossible to drop.
   send, say no and point at invariant #1 in `workflows/README.md`.
 - **Big practices.** 36 applications to mega/big firms produced 0 interviews.
   They sift on paper and a cold email lands with the same sift. Spend the
-  attention on firms where one person can decide.
+  attention on firms where one person can decide. That 36 was counted by hand;
+  re-check it, never requote it, with
+  `python tools/matching/calibrate_fit.py --dimension firm_size`, and read the `0`
+  marker beside the bucket before treating it as settled.
 - **Gambling / iGaming employers.** Hard exclude, as everywhere else.
 
 ## Where things live
@@ -49,7 +52,7 @@ and impossible to drop.
 
 **The Outreach tab is a different tab from Tracker v2, deliberately.** A firm you
 have emailed is not a job you have applied to: it has no link, no salary, no
-package, and no place in `output/pending/` or `output/sent/`. Forcing it into the
+package, and no place in `output/1_pending/`, `output/2_active/` or `output/3_closed/`. Forcing it into the
 tracker would bend five invariants at once. The two meet at exactly one point —
 step 9, when a conversation becomes a real role.
 
@@ -125,7 +128,7 @@ python tools/outreach/upsert_target.py --input .tmp/outreach_enriched.json
 ```
 
 Creates the tab and header on first run. Dedup is by normalised company, so
-re-running enriches rather than duplicates, and never restates Status.
+re-running enriches, never duplicates, and never restates Status.
 
 ### 4. Research the firm — AGENT WORK
 
@@ -176,7 +179,7 @@ python tools/outreach/lint_email.py --target data/outreach/PLACEHOLDER
 ```
 
 Fix until PASS. The truth/tone checks are the same ones that guard cover letters,
-imported from `tools/quality/lint_application.py` rather than copied.
+imported from `tools/quality/lint_application.py`, never copied.
 
 ### 7. Create the draft
 

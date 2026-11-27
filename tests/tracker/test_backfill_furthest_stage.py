@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from tracker.backfill_furthest_stage import notes_evidence  # noqa: E402
 
 FALSE_POSITIVES = [
-    ("Trad-SWE interview risk: none. Package output/pending/Beacon/.",
+    ("Trad-SWE interview risk: none. Package output/1_pending/Beacon/.",
      "score-dimension label, not an event"),
     ("AI signals: agentic+evaluation. NO trad-SWE interview signals in the JD.",
      "score-dimension label, not an event"),

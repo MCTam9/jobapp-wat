@@ -1,9 +1,9 @@
-"""Make output/ agree with the tracker: move packages into pending/ or sent/.
+"""Make output/ agree with the tracker: move packages into 1_pending/, 2_active/ or 3_closed/.
 
 The tracker's Status column decides where a package lives; the filesystem is a
-projection of it. pending/ holds roles not yet sent and is the ONLY folder a
-human browses. Everything else is agent-accessed through the tracker, so it goes
-to sent/ and stays there.
+projection of it (see state_for_status in tools/_sheets.py). 1_pending/ holds roles
+not yet sent, 2_active/ holds sent roles that are still live, 3_closed/ holds every
+finished role. A person browses 1_pending/ and 2_active/; 3_closed/ is the archive.
 
     python tools/tracker/sync_packages.py                 # dry-run (the default)
     python tools/tracker/sync_packages.py --apply
@@ -14,8 +14,9 @@ tracker tool defaults to writing; this one does not, deliberately, because it is
 the only tool that mutates ~100 filesystem objects per call and its value depends
 on being run casually and often.
 
-There is no separate migration script. Run against a flat output/, this IS the
-migration: a one-shot script is one nobody tests and nobody deletes.
+There is no separate migration script. Run against a flat output/, or the
+retired sent/ folder (LEGACY_PACKAGE_STATES), this IS the migration: a one-shot
+script is one nobody tests and nobody deletes.
 
 Idempotent and resumable by construction. The plan is recomputed from (disk,
 sheet) every run, so a half-finished run needs no journal: re-run it. Renames go
@@ -25,7 +26,7 @@ follow in a single batchUpdate.
 Blockers (exit 3, nothing moves):
     unlinked   no tracker row carries this package, so its status is unknown
     conflict   two rows claim one package at statuses wanting different states
-    collision  the same package name exists in BOTH pending/ and sent/
+    collision  the same package name exists in two state folders
 
 Env: GOOGLE_APPLICATION_CREDENTIALS, JOB_TRACKER_SHEET_ID (or --sheet-id).
 """
@@ -40,7 +41,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _cli import EXIT_NO, EXIT_OK, EXIT_REFUSED, die, run  # noqa: E402
 from _sheets import (resolve_sheet_id,  # noqa: E402
-                     COLUMNS, DEFAULT_TAB, PACKAGE_STATES, _col_letter,
+                     COLUMNS, DEFAULT_TAB, LEGACY_PACKAGE_STATES, PACKAGE_STATES, PENDING,
+                     _col_letter,
+                     looks_like_package,
                      artifact_package, get_sheets_service, read_existing_rows,
                      state_for_status)
 
@@ -57,15 +60,18 @@ def scan_packages(out: Path = _OUT) -> list[tuple[str | None, str]]:
     for child in sorted(out.iterdir()):
         if not child.is_dir() or child.name.startswith("."):
             continue
-        if child.name in PACKAGE_STATES:
+        if child.name in PACKAGE_STATES + LEGACY_PACKAGE_STATES:
             found += [(child.name, p.name) for p in sorted(child.iterdir())
                       if p.is_dir() and not p.name.startswith(".")]
-        else:
+        elif looks_like_package(child):
             found.append((None, child.name))
     return found
 
 
 _LEGACY_RE = re.compile(r"^output/(?P<package>[^/]+)/[^/]+\.(pdf|docx)$")
+_LEGACY_STATE_RE = re.compile(
+    r"^output/(?P<state>" + "|".join(LEGACY_PACKAGE_STATES)
+    + r")/(?P<package>[^/]+)/[^/]+\.(pdf|docx)$")
 
 
 def read_artifact(value) -> tuple[str | None, str] | None:
@@ -84,6 +90,9 @@ def read_artifact(value) -> tuple[str | None, str] | None:
     parsed = artifact_package(val)
     if parsed:
         return parsed
+    m = _LEGACY_STATE_RE.match(val)
+    if m:
+        return (m.group("state"), m.group("package"))
     m = _LEGACY_RE.match(val)
     return (None, m.group("package")) if m else None
 
@@ -103,7 +112,8 @@ def plan_moves(rows: list[dict], packages: list[tuple[str | None, str]],
         for key in ("cv_version", "cover_letter"):
             parsed = read_artifact(r.get(key))
             if parsed:
-                claims.setdefault(parsed[1], []).append((state_for_status(status), r, status))
+                claims.setdefault(parsed[1], []).append(
+                    (state_for_status(status), r, status))
 
     moves, cells, blockers = [], [], []
     seen: dict[str, str | None] = {}
@@ -117,7 +127,7 @@ def plan_moves(rows: list[dict], packages: list[tuple[str | None, str]],
         want = {c[0] for c in claims.get(name, [])}
         if not want:
             if unlinked == "pending":
-                want = {"pending"}
+                want = {PENDING}
             else:
                 blockers.append(("unlinked",
                                  f"{name}: no tracker row carries this package"))
@@ -157,8 +167,9 @@ def _print_plan(plan: dict, n_rows: int, n_pkgs: int) -> None:
     print(f"sync_packages — plan against the tracker "
           f"({n_rows} rows, {n_pkgs} packages on disk)\n")
     moves = plan["moves"]
-    to_pending = sum(1 for m in moves if m["to"] == "pending")
-    print(f"  MOVE  {len(moves)}    pending/ {to_pending}   sent/ {len(moves) - to_pending}")
+    by_state = "   ".join(f"{s}/ {sum(1 for m in moves if m['to'] == s)}"
+                           for s in PACKAGE_STATES)
+    print(f"  MOVE  {len(moves)}    {by_state}")
     for m in moves[:14]:
         src = f"output/{m['from']}/" if m["from"] else "output/"
         print(f"    {src}{m['package']}  ->  {m['to']}/")
@@ -185,7 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "the other tracker tools")
     ap.add_argument("--unlinked", choices=("refuse", "pending"), default="refuse",
                     help="a package no tracker row carries: refuse (default) or "
-                         "place it in pending/ for triage")
+                         "place it in 1_pending/ for triage")
     ap.add_argument("--package", help="limit the plan to one package name")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--sheet-id", default=None)
@@ -236,6 +247,15 @@ def main() -> int:
         dst_dir.mkdir(parents=True, exist_ok=True)
         src.rename(dst_dir / m["package"])
     print(f"\n  moved {len(plan['moves'])} package(s)")
+    # A retired state folder emptied by the moves above goes too, so the old
+    # layout cannot linger as an empty directory that invites writes.
+    for legacy in LEGACY_PACKAGE_STATES:
+        d = _OUT / legacy
+        if d.is_dir() and not any(p for p in d.iterdir() if p.name != ".DS_Store"):
+            for junk in d.iterdir():
+                junk.unlink()
+            d.rmdir()
+            print(f"  removed the empty retired folder output/{legacy}/")
 
     if plan["cells"]:
         data = [{"range": f"{args.tab}!{_col_letter(_COL[c['key']])}{c['row']}",

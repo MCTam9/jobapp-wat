@@ -38,10 +38,14 @@ def inline(text: str) -> str:
     Italics are done AFTER bold, so the leftover single `*` can only be an italic
     marker. Before this existed, a `*phrase*` inside a line reached the PDF with its
     asterisks intact: silently wrong, and only visible if you opened the render.
+
+    An italic `*` opens only after a non-word character and closes only before
+    one, so an intraword `*` stays literal: `A*A*A*A` is four A* grades, and the
+    unanchored pattern italicised one of them on every CV for six weeks.
     """
     text = html.escape(text)
     text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
-    text = re.sub(r"\*(.+?)\*", r"<em>\1</em>", text)
+    text = re.sub(r"(?<![\w*])\*(?=\S)(.+?)(?<=\S)\*(?![\w*])", r"<em>\1</em>", text)
     return text
 
 
@@ -83,7 +87,7 @@ def _chrome_print(doc_html: str, md_path: str, pdf_path: str) -> None:
     # Anchored to the repo, NOT derived from md_path. Two dirnames up landed on
     # output/.tmp for a package but <repo>/.tmp for a root-level master, so the
     # behaviour already disagreed with this function's own docstring. Under the
-    # pending/sent layout it would have become output/pending/.tmp, dropping a
+    # pending/sent layout it would have become output/1_pending/.tmp, dropping a
     # dot-dir into the one folder the human browses on every render and lint.
     tmp_dir = os.path.join(str(REPO_ROOT), ".tmp")
     os.makedirs(tmp_dir, exist_ok=True)

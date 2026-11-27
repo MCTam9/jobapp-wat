@@ -9,8 +9,8 @@ so an ATS resume parser reads the CV page as the resume and the letter follows f
 the human reader.
 
 Usage:
-    python tools/merge_pdfs.py output/pending/<dir>/CV.pdf output/pending/<dir>/CoverLetter.pdf \
-        -o output/pending/<dir>/Application.pdf
+    python tools/merge_pdfs.py output/1_pending/<dir>/CV.pdf output/1_pending/<dir>/CoverLetter.pdf \
+        -o output/1_pending/<dir>/Application.pdf
 
 Inputs are merged in the order given. Prints the output path and its page count.
 """

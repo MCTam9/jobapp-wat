@@ -1,0 +1,319 @@
+{
+  "_note": "Redacted sample. The real index lives at profile/project_index.json (gitignored). Each project lists the problems it SOLVED, each tagged from the vocabulary; every problem must be evidenced in master_profile.json. not_true is the truth ceiling.",
+  "vocabulary": {
+    "frontend_ui": [
+      "front[- ]?end",
+      "user[- ]facing",
+      "\\bUI\\b",
+      "\\bUX\\b",
+      "interface",
+      "polished",
+      "\\bReact\\b",
+      "experiences? through which",
+      "web app"
+    ],
+    "typescript_web": [
+      "TypeScript",
+      "Next\\.?js",
+      "Node",
+      "JavaScript",
+      "modern application architecture",
+      "full[- ]stack"
+    ],
+    "python": [
+      "\\bPython\\b"
+    ],
+    "agents_tools": [
+      "\\bagent",
+      "tool[- ]?(use|calling|orchestration)",
+      "orchestrat",
+      "\\btools?\\b.*\\bbackend"
+    ],
+    "llm_behaviour": [
+      "\\bLLMs?\\b",
+      "language models?",
+      "model behaviou?r",
+      "frontier model",
+      "prompt",
+      "fine[- ]tun",
+      "model adaptation",
+      "model selection",
+      "\\bAI (systems?|features?|solutions?|tools?)\\b",
+      "generative",
+      "experiment(ing)? with AI",
+      "interested in AI",
+      "AI[- ]assisted"
+    ],
+    "evals": [
+      "evaluat",
+      "\\bevals?\\b",
+      "benchmark",
+      "failure analysis",
+      "nondeterministic",
+      "observabilit",
+      "tracing"
+    ],
+    "structured_output": [
+      "structured (generation|outputs?|spec|data|records)",
+      "specifications?",
+      "extract",
+      "\\bschema",
+      "structured, executable"
+    ],
+    "human_in_loop": [
+      "human[- ]in[- ]the[- ]loop",
+      "review",
+      "correct(ing|ion)",
+      "refin",
+      "human.AI",
+      "sign[- ]?off",
+      "approv",
+      "human intervention"
+    ],
+    "ambiguity_to_workflow": [
+      "ambigu",
+      "\\bintent\\b",
+      "executable workflows?",
+      "requirements",
+      "translat",
+      "scop",
+      "turn(ing)? .* into"
+    ],
+    "constraints_rules": [
+      "constraint",
+      "complian",
+      "\\brules?\\b",
+      "regulat",
+      "validat",
+      "guardrail",
+      "safety"
+    ],
+    "cad_geometry": [
+      "\\bCAD\\b",
+      "geometr",
+      "Rhino",
+      "Grasshopper",
+      "\\bDXF\\b",
+      "mechanical",
+      "engineering software",
+      "\\b3D\\b",
+      "assembl",
+      "technical interfaces",
+      "parametric",
+      "computational design"
+    ],
+    "backend_api": [
+      "backend",
+      "\\bAPIs?\\b",
+      "FastAPI",
+      "integrat",
+      "webhook",
+      "customer systems",
+      "core systems"
+    ],
+    "database": [
+      "\\bSQL\\b",
+      "Postgres",
+      "database",
+      "data model"
+    ],
+    "reliability_testing": [
+      "\\btest",
+      "\\bCI\\b",
+      "reliab",
+      "monitor",
+      "debug"
+    ],
+    "deployment_prod": [
+      "production",
+      "deploy",
+      "\\bship",
+      "end[- ]to[- ]end",
+      "concept (through )?to production",
+      "ownership"
+    ],
+    "rag_retrieval": [
+      "\\bRAG\\b",
+      "retrieval",
+      "\\bsearch",
+      "knowledge base",
+      "citation",
+      "documents?\\b"
+    ],
+    "data_pipeline": [
+      "pipeline",
+      "ingest",
+      "scrap",
+      "\\bETL\\b",
+      "messy data",
+      "data processing"
+    ],
+    "security_permissions": [
+      "permission",
+      "access control",
+      "security",
+      "privacy",
+      "injection",
+      "\\bsafe"
+    ],
+    "finance_admin": [
+      "invoic",
+      "financ",
+      "accounting",
+      "bookkeep",
+      "budget"
+    ],
+    "admin_ops": [
+      "\\badmin",
+      "\\boffice\\b",
+      "meeting",
+      "running of",
+      "day-to-day running",
+      "operations?\\b",
+      "practice operat"
+    ],
+    "project_mgmt": [
+      "project management",
+      "project delivery",
+      "\\btasks?\\b",
+      "Notion",
+      "Streamtime",
+      "resources",
+      "organis(e|ing) (part of )?the business",
+      "process(es)? improv",
+      "systems? (work|improv)",
+      "improv(e|ing) how we work",
+      "how things are done",
+      "organising part of the business"
+    ],
+    "architecture_aec": [
+      "architect(ure|s)?\\b",
+      "\\bAEC\\b",
+      "construction",
+      "built environment",
+      "planning",
+      "\\bpractice\\b",
+      "urbanism",
+      "masterplan"
+    ],
+    "property": [
+      "property",
+      "real estate",
+      "appraisal",
+      "PropTech",
+      "lettings?",
+      "development opportunit"
+    ],
+    "product_judgement": [
+      "product (and technical )?judg",
+      "product (sense|thinking|strategy)",
+      "stakeholder",
+      "customer problems",
+      "work(ing)? (closely |directly )?with (customers|clients|users|engineers|architects)",
+      "judg(e)?ment",
+      "design (optimal )?solutions"
+    ],
+    "manufacturing": [
+      "manufactur",
+      "supplier",
+      "procurement",
+      "supply chain",
+      "hardware",
+      "\\bDFM\\b",
+      "\\bOEMs?\\b",
+      "\\bBOM\\b"
+    ],
+    "multimodal": [
+      "multimodal",
+      "images?\\b",
+      "drawings?",
+      "\\bvision\\b",
+      "\\bOCR\\b",
+      "audio",
+      "video"
+    ],
+    "automation": [
+      "automat",
+      "schedul",
+      "\\bcron\\b",
+      "tedious",
+      "manual(ly)?\\b",
+      "eliminate"
+    ],
+    "commercial": [
+      "business development",
+      "commercial",
+      "\\bsales\\b",
+      "marketing",
+      "growth",
+      "new (markets|business|opportunit)",
+      "leads?\\b",
+      "prospective clients",
+      "\\bgrow\\b"
+    ],
+    "design_craft": [
+      "Figma",
+      "visual design",
+      "design system",
+      "polished",
+      "product design",
+      "typograph",
+      "look and feel",
+      "intuitive"
+    ],
+    "communication": [
+      "communicat",
+      "non-technical",
+      "explain",
+      "present",
+      "written English",
+      "stakeholders?"
+    ]
+  },
+  "projects": [
+    {
+      "name": "acme-site-tool",
+      "retell": "One command turns coordinates into a CAD file you can trust the units of.",
+      "problems": [
+        {
+          "problem": "Coordinates in, an A3 sheet and a DXF in real-world metres out.",
+          "tags": [
+            "cad_geometry",
+            "automation",
+            "python"
+          ]
+        },
+        {
+          "problem": "Every metric refuses degrees; known-answer tests in CI.",
+          "tags": [
+            "reliability_testing",
+            "evals",
+            "constraints_rules"
+          ]
+        }
+      ],
+      "not_true": "Not used in a practice yet."
+    },
+    {
+      "name": "northgate-shop",
+      "retell": "Outside rules became checks that refuse to ship.",
+      "problems": [
+        {
+          "problem": "Import and payment rules encoded as build-failing checks.",
+          "tags": [
+            "constraints_rules",
+            "reliability_testing"
+          ]
+        },
+        {
+          "problem": "Next.js and TypeScript storefronts with Stripe.",
+          "tags": [
+            "typescript_web",
+            "frontend_ui"
+          ]
+        }
+      ],
+      "not_true": "Claim only the rules listed here."
+    }
+  ]
+}

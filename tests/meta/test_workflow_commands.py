@@ -26,7 +26,7 @@ import pytest
 from conftest import REPO_ROOT
 
 DOCS = sorted(REPO_ROOT.glob("workflows/*.md")) + [
-    p for p in (REPO_ROOT / "README.md", REPO_ROOT / "SETUP.md", REPO_ROOT / "CLAUDE.md")
+    p for p in (REPO_ROOT / "README.md", REPO_ROOT / "SETUP.md", REPO_ROOT / "CLAUDE.md", REPO_ROOT / "AGENTS.md")
     if p.exists()
 ]
 
@@ -255,11 +255,11 @@ def test_workflows_do_not_teach_inline_python():
 # Shape, not existence: placeholders like <Company>_<Role> never resolve to a
 # real dir, so an is_file() check could not be used here.
 # --------------------------------------------------------------------------- #
-_OUTPUT_DIR_MENTION = re.compile(r"output/(?!pending/|sent/)[^\s/`\"'()\[\]]+/")
+_OUTPUT_DIR_MENTION = re.compile(r"output/(?!1_pending/|2_active/|3_closed/|<state>/|<1_pending\|2_active\|3_closed>/)[^\s/`\"'()\[\]]+/")
 
 # HANDOFF.md is deliberately absent: it records what happened at the time, and
 # guarding it would mean rewriting the log to satisfy a test.
-_OUTPUT_DOC_SOURCES = DOCS + [REPO_ROOT / "CLAUDE.md"]
+_OUTPUT_DOC_SOURCES = DOCS
 
 
 def test_output_paths_in_docs_carry_a_state():
@@ -276,7 +276,7 @@ def test_output_paths_in_docs_carry_a_state():
                 # f"output/{state}/" — that is construction, not an instruction.
                 if "{" in m:
                     continue
-                bad.append(f"{f.relative_to(REPO_ROOT)}:{n}: {m} needs pending/ or sent/")
+                bad.append(f"{f.relative_to(REPO_ROOT)}:{n}: {m} needs pending/, active/ or closed/ (sent/ retired 2026-11-25)")
     assert not bad, (
         "a package directory under output/ must name its state; without it the "
         "write instruction points at the pre-2026-07-31 flat layout:\n  "

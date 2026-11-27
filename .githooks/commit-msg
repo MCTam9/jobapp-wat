@@ -1,4 +1,11 @@
 #!/bin/sh
 # The message is as public as the diff. A commit that scrubs a name and then
 # explains which name it scrubbed has not scrubbed anything.
-exec python3 "$(git rev-parse --show-toplevel)/tools/leakcheck.py" --message "$1" --require-denylist
+ROOT="$(git rev-parse --show-toplevel)"
+# The project's own interpreter first: it is where the tools' dependencies
+# (python-dotenv among them) are installed and tested. The system python3 lacks
+# them, and on 2026-10-24 that crashed the hook and blocked every plain commit.
+# Fall back to python3 for a checkout with no .venv.
+PY="$ROOT/.venv/bin/python"
+[ -x "$PY" ] || PY=python3
+exec "$PY" "$ROOT/tools/leakcheck.py" --message "$1" --require-denylist

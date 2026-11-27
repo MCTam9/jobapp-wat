@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _cli import run  # noqa: E402
 from _jobio import load_jobs as _load_jobs  # noqa: E402
 from _sheets import (resolve_sheet_id,  # noqa: E402
-                     CV_ARTIFACT_RE, DEFAULT_TAB, build_header, ensure_header,
+                     ARTIFACT_SHAPE, CV_ARTIFACT_RE, DEFAULT_TAB, build_header, ensure_header,
                      execute_sheet_writes, get_sheets_service, plan_sheet_writes,
                      read_existing_rows)
 
@@ -75,8 +75,7 @@ def validate_jobs(jobs: list[dict]) -> tuple[list[str], list[str]]:
             if not rel:
                 continue
             if not CV_ARTIFACT_RE.match(rel):
-                hard.append(f"{who}: {key}={rel!r} must be output/pending/<Package>/"
-                            f"<file>.pdf or output/sent/<Package>/<file>.pdf")
+                hard.append(f"{who}: {key}={rel!r} must be {ARTIFACT_SHAPE}")
             elif not (_REPO / rel).is_file():
                 # .exists() accepted a bare DIRECTORY, which is how three
                 # incompatible path formats accumulated in the live tracker.

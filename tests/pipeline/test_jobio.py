@@ -55,7 +55,7 @@ def test_validate_jobs_flags_and_passes():
     from tracker.sheets_upsert_job import validate_jobs
     # canonical shape, but nothing on disk -> the missing-file branch
     hard, soft = validate_jobs([{"company": "X", "position": "Y",
-                                 "cv_version": "output/sent/does_not_exist/CV.pdf"}])
+                                 "cv_version": "output/2_active/does_not_exist/CV.pdf"}])
     assert any("Sector is blank" in i for i in soft)
     assert any("Salary is blank" in i for i in soft)
     assert any("match_score" in i for i in hard)
@@ -65,7 +65,8 @@ def test_validate_jobs_flags_and_passes():
     hard, _ = validate_jobs([{"company": "X", "position": "Y", "sector": "Tech",
                               "salary": "£1", "match_score": "50",
                               "cv_version": "output/does_not_exist/CV.pdf"}])
-    assert any("output/pending/" in i and "output/sent/" in i for i in hard)
+    from _sheets import ARTIFACT_SHAPE
+    assert any(ARTIFACT_SHAPE in i for i in hard)
     hard, soft = validate_jobs([{"company": "X", "position": "Y",
                                  "sector": "Tech", "salary": "£50k"}])
     assert hard == [] and soft == []

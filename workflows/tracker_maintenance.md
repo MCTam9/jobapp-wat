@@ -38,7 +38,7 @@ Categories:
 
 | Category | Meaning |
 |---|---|
-| `artifact-format` | `cv_version`/`cover_letter` is not `output/pending/<Package>/<file>.pdf` or `output/sent/<Package>/<file>.pdf` |
+| `artifact-format` | `cv_version`/`cover_letter` is not `output/<1_pending|2_active|3_closed>/<Package>/<file>.pdf` |
 | `artifact-missing` | canonical path, but no such file on disk |
 | `orphan-package` | a package in `output/` that no tracker row points at |
 | `duplicate-package` | two near-identical package dirs; one is probably stale |
@@ -52,9 +52,26 @@ dominates the count on historical rows; use `--category` to see the rest.
 
 ## Keeping output/ in step with the tracker
 
-Packages live in `output/pending/` (not yet sent) or `output/sent/` (everything
-else). The tracker's Status column decides which; the filesystem is a projection
-of it, never a second source of truth.
+Packages live in one of three folders, and the tracker's Status column decides
+which. The filesystem is a projection of it, never a second source of truth.
+
+| Folder | Statuses | Who reads it |
+|---|---|---|
+| `output/1_pending/` | New, Interested | the user: what to send next |
+| `output/2_active/` | Applied, Interview, Offer | the user and the agent: what is live |
+| `output/3_closed/` | Rejected, Ghosted, Withdrawn, Closed | the agent, via the tracker: the archive |
+
+**Why three, not two (2026-11-25).** The old split was `pending/` and `sent/`,
+and `sent/` meant "an employer received this". It grew to 174 packages, half of
+them dead, so the live applications were buried in it. Worse, a role withdrawn
+before sending had to stay in the pending folder, the one the user browses,
+because it had never been sent. Whether an employer received a package is now the
+`furthest_stage` column's job, so the folders only answer one question: is this
+still live? `3_closed/` takes every finished role, sent or not.
+
+The number prefixes are there for the file browser, which sorts alphabetically:
+unnumbered, `active/` came first and the worklist came last. Numbered, the
+folders read in the order a role moves through them.
 
 ```bash
 python tools/tracker/sync_packages.py              # dry-run: the default
@@ -71,8 +88,9 @@ gate, and `.claude/hooks/wat_guard.py` does not catch it, so the only thing
 standing between a stray `mv` and a stranded tracker pointer is this instruction.
 
 `query.py --audit` reports the drift this fixes: `misplaced-package` (folder state
-disagrees with the row's Status) and `stray-package` (a package still at the old
-flat `output/sent/<Package>/` location).
+disagrees with the row's Status) and `stray-package` (a package sitting directly
+under `output/`, the old flat layout). A package still under the retired
+`sent/` folder is moved by `sync_packages.py`, which is also the migration.
 
 ## Checking whether listings are still live
 
@@ -122,7 +140,7 @@ the signature of a fetch stuck on a challenge page.
 Fix values with `set_fields.py` (patches only the named cells):
 
 ```bash
-python tools/tracker/set_fields.py --link "<url>" cv_version=output/sent/Northgate_PartII/CV.pdf
+python tools/tracker/set_fields.py --link "<url>" cv_version=output/2_active/Northgate_PartII/CV.pdf
 python tools/tracker/set_fields.py --company "Northgate" --position "Part 2" sector=A salary="£32,000"
 ```
 
@@ -136,7 +154,7 @@ python tools/tracker/delete_row.py --link "<url>" --confirm "Northgate Architect
 `--confirm` takes the row's **Company**, exactly as `--dry-run` prints it (the
 column's **header** for `delete_column.py`). Show the user the dry-run output and
 let them decide. **The agent never picks the confirm value without showing the
-target first** — that is the whole point of making it data rather than a boolean.
+target first** — that is the whole point of making it data and not a boolean.
 
 The sole sanctioned use of `delete_row.py` is removing an accidental DUPLICATE.
 The tracker otherwise never deletes rows: a dead role becomes `Closed`, a
@@ -161,7 +179,7 @@ infers beyond the status: the status itself (`Rejected`/`Ghosted` imply `Applied
 InterviewPrep/CallPrep file in the row's package. Two traps are already encoded,
 both of which fired on the first run: notes saying an interview never happened,
 and notes describing the employer's ADVERTISED process ("Interview process 3-4
-rounds") rather than a round that took place. That second class inflated the
+rounds"), and not a round that took place. That second class inflated the
 count by three before it was caught, so re-read the printed inferences rather
 than trusting the total.
 
@@ -239,7 +257,7 @@ Dates are parsed strictly against the tracker's two known formats --
 `next_followup` is ISO (`YYYY-MM-DD`), `Applied`/`Last Contact` are UK
 (`DD/MM/YYYY`), matching the sheet's own date formatting (see memory:
 verify-dates-deterministically). Anything blank or in another format is
-skipped and counted in `skipped_dates` rather than crashing the run.
+skipped and counted in `skipped_dates`, and never crashes the run.
 
 `--today` overrides the default of today's date, for a reproducible run.
 `--input <rows.json>` reads tracker rows from a file (the same shape

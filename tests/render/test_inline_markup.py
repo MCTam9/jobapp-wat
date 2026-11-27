@@ -35,3 +35,21 @@ def test_html_is_still_escaped_first():
     out = inline("orders named <script> and **kept**")
     assert "&lt;script&gt;" in out
     assert "<script>" not in out
+
+
+def test_grade_string_keeps_its_asterisks():
+    """`A*A*A*A` is four A* grades, not markup (2026-10-21).
+
+    The italic regex paired the first and second `*` inside the word, so every CV
+    rendered after 2026-09-04 printed the A Levels as `AAA*A` with one A in
+    italics, including CVs already sent. An intraword `*` is never an italic
+    marker in these documents: one only opens after a non-word character and
+    only closes before one.
+    """
+    assert inline("A Levels A*A*A*A") == "A Levels A*A*A*A"
+    assert inline("**Clifton College** / A Levels A*A*A*A") == (
+        "<strong>Clifton College</strong> / A Levels A*A*A*A")
+
+
+def test_italic_still_works_beside_punctuation():
+    assert inline("(*draft*), then") == "(<em>draft</em>), then"

@@ -35,7 +35,7 @@ SKIPPED` to stderr and reporting `"status": "unconfigured"` under --json, and th
 git hooks and the owner's own runs pass --require-denylist, where a missing
 denylist is EXIT_REFUSED.
 
-Filenames are scanned as well as content: `output/sent/<RealCompany>_PartII/` is
+Filenames are scanned as well as content: `output/2_active/<RealCompany>_PartII/` is
 as much a leak as anything inside the file.
 
     python tools/leakcheck.py --tree --require-denylist

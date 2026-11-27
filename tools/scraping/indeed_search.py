@@ -31,17 +31,21 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import datetime as _dt
 import json
 import os
 import re
 import sys
+import time
+from html import unescape as _unescape
 from pathlib import Path
 from urllib.parse import urlencode
 
 from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _browser import goto_resilient, open_browser, polite_delay, settle  # noqa: E402
+from _browser import (goto_resilient, is_challenged, open_browser, settled_content,  # noqa: E402
+                      polite_delay, settle)
 
 
 def _force_indeed_driver() -> tuple[str, bool]:
@@ -92,7 +96,93 @@ def _job_link(card) -> str:
     return f"https://uk.indeed.com/viewjob?jk={jk}" if jk else ""
 
 
+_PROVIDER_RE = re.compile(
+    r'window\.mosaic\.providerData\["mosaic-provider-jobcards"\]\s*=\s*(\{.*?\});\s*\n',
+    re.S)
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _strip_html(s: str) -> str:
+    """Snippets arrive as a small HTML fragment (usually a <ul>)."""
+    return re.sub(r"\s+", " ", _unescape(_TAG_RE.sub(" ", s or ""))).strip()
+
+
+def parse_provider_data(html: str) -> list[dict]:
+    """Parse Indeed's EMBEDDED results JSON rather than the rendered cards.
+
+    WHY (2026-09-15). Indeed's SERP carries
+    `window.mosaic.providerData["mosaic-provider-jobcards"]`, a blob holding every
+    result as structured data. It beats the DOM on three counts, each of which had
+    cost something:
+
+      - `snippet`: roughly 160 characters of the advert itself. Indeed's JOB pages
+        are behind a sign-in wall, so this is the only description this pipeline
+        can get for the board without an account. It is scored as a snippet, never
+        as a JD (see match_and_score.md).
+      - `pubDate`: an exact epoch in milliseconds. The card DOM has no date at all
+        (the 2026-07-30 finding that forced `fromage=N`), and the relative text
+        tops out at "30+ days ago".
+      - `jobTypes`: "Full-time", "Part-time", "Internship". He applies for
+        full-time roles only (memory `full-time-only`), and inferring that from
+        advert prose downstream has misread it before.
+
+    Returns [] when the blob is absent, so `parse_search_results` can fall back to
+    the card parser for a layout that does not carry it.
+    """
+    m = _PROVIDER_RE.search(html or "")
+    if not m:
+        return []
+    try:
+        payload = json.loads(m.group(1))
+    except ValueError:
+        return []
+    results = ((payload.get("metaData") or {})
+               .get("mosaicProviderJobCardsModel") or {}).get("results") or []
+    out = []
+    for r in results:
+        jk = (r.get("jobkey") or "").strip()
+        title = (r.get("title") or r.get("displayTitle") or "").strip()
+        if not (jk and title):
+            continue
+        posted = ""
+        pub = r.get("pubDate")
+        if isinstance(pub, (int, float, str)) and str(pub).strip().isdigit():
+            try:
+                posted = _dt.datetime.fromtimestamp(
+                    int(pub) / 1000, _dt.timezone.utc).date().isoformat()
+            except (ValueError, OSError, OverflowError):
+                posted = ""
+        salary = ""
+        sal = r.get("salarySnippet")
+        if isinstance(sal, dict):
+            salary = (sal.get("text") or "").strip()
+        types = r.get("jobTypes")
+        if isinstance(types, str):
+            types = [t.strip() for t in types.strip("[]").replace("'", "").split(",") if t.strip()]
+        out.append({
+            "company": (r.get("company") or "").strip(),
+            "position": title,
+            "location": (r.get("formattedLocation") or r.get("jobLocationCity") or "").strip(),
+            "salary": salary,
+            "link": f"https://uk.indeed.com/viewjob?jk={jk}",
+            "posted": posted,
+            "source": SOURCE,
+            # ~160 chars of the advert. EVIDENCE, NOT A JD: score_match counts it
+            # toward the pre-rank and still reports the row as title-only.
+            "snippet": _strip_html(r.get("snippet") or ""),
+            "employment_type": ", ".join(types) if isinstance(types, list) else "",
+        })
+    return out
+
+
 def parse_search_results(html: str) -> list[dict]:
+    """Structured results first, rendered cards as the fallback. The blob carries
+    a snippet, an exact date and the employment type; the DOM carries none of
+    those, so a layout that still has cards but no blob degrades rather than
+    breaks."""
+    structured = parse_provider_data(html)
+    if structured:
+        return structured
     soup = BeautifulSoup(html, "html.parser")
     cards = soup.select("div.job_seen_beacon") or soup.select("td.resultContent") \
         or soup.select("div.cardOutline")
@@ -123,6 +213,41 @@ def parse_search_results(html: str) -> list[dict]:
     return jobs
 
 
+def _wait_for_a_human(page, seconds: float | None = None) -> bool:
+    """Hold a HEADFUL window open so the user can clear a challenge by hand.
+
+    This adapter already runs headful on the own driver, so when the automatic
+    path fails there is a real Chrome window sitting in front of a real person
+    with a checkbox in it. Waiting is free and asking costs one sentence; the
+    alternative is a walled run that reports nothing.
+
+    Returns True if the challenge cleared. Disable with JOBAPP_INDEED_HUMAN_WAIT=0
+    for an unattended run, where nobody is there to click and the wait is dead
+    time.
+    """
+    if seconds is None:
+        try:
+            seconds = float(os.environ.get("JOBAPP_INDEED_HUMAN_WAIT") or 45)
+        except ValueError:
+            seconds = 45.0
+    if seconds <= 0:
+        return False
+    print(f"  Indeed: challenged. A Chrome window is open: click the verification "
+          f"box in it. Waiting up to {int(seconds)}s (JOBAPP_INDEED_HUMAN_WAIT=0 "
+          f"to skip this when running unattended)…", flush=True)
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        time.sleep(2.0)
+        try:
+            if not is_challenged(page):
+                print("  Indeed: cleared.", flush=True)
+                return True
+        except Exception:      # noqa: BLE001  the page can navigate mid-poll
+            continue
+    print("  Indeed: still challenged after the wait.", flush=True)
+    return False
+
+
 def fetch_search_html(query: str, location: str, *, start: int = 0,
                       max_age_days: int | None = None) -> tuple[str, bool]:
     """Fetch one Indeed SERP. Returns (html, cleared).
@@ -142,8 +267,10 @@ def fetch_search_html(query: str, location: str, *, start: int = 0,
     with open_browser(headless=False) as page:
         cleared = goto_resilient(page, url, wait_until="domcontentloaded",
                                  timeout=60_000)
+        if not cleared:
+            cleared = _wait_for_a_human(page)
         settle(page)
-        return page.content(), cleared
+        return settled_content(page), cleared
 
 
 def main() -> int:

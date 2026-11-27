@@ -35,14 +35,35 @@ _ASK_WORK_FIRST = (
 
 _OPENER = ('## The opener, ninety seconds\n\n'
            '> **designer by training / two years running the company**\n\n'
-           '*"I am a designer by training and an engineer by practice, and for two '
-           'years I have run my own company building the tools it runs on."*\n')
+           '*"So I\'m a designer by training and an engineer by practice, and for '
+           'two years I\'ve run my own company building the tools it runs on."*\n')
+
+
+# The header the texture checks read. Without a declared round length the spoken
+# budget cannot be measured, and a check that silently skips is how an ungated
+# document reaches a real call.
+_HEADER = ("**Round:** 30 minutes, video\n"
+           "**Audience:** technical\n"
+           "**Shape:** craft walkthrough\n")
+
+# The section interview_prep.md calls the largest part of any non-behavioural
+# prep doc, and which was missing from seven of eight real docs.
+_THINKALOUD = (
+    "## The five moves\n\n"
+    "FRAME the goal / STAKES two ways to be wrong / SHAPE cheapest first /\n"
+    "EDGES what breaks / DELIVER what you did not do.\n\n"
+    "### Story: the internal tooling\n\n"
+    "**Retell:** he built the thing the business runs on, and it still runs.\n\n"
+    "> *\"So I built it because I kept doing the same job by hand, and really I\n"
+    "> just didn't want to do it again.\"*\n")
 
 
 def _prep(**kw) -> str:
     parts = [
         "# Acme / prep\n",
+        kw.get("header", _HEADER),
         kw.get("opener", _OPENER),
+        kw.get("thinkaloud", _THINKALOUD),
         kw.get("must_say", "## The one line that must be said, unprompted\n\n"
                            "> *\"I build the internal tools my business runs on.\"*\n"),
         kw.get("salary", _SALARY_BOTH),
@@ -259,3 +280,167 @@ def test_cli_json_reports_and_exits_no_on_a_hard_issue(tmp_path):
     report = json.loads(out.stdout)
     assert report["ok"] is False
     assert any(i.startswith("MUST-SAY") for i in report["hard"])
+
+
+# --------------------------------------------------------------------------- #
+# TEXTURE (2026-09-20). Everything above gates STRUCTURE, and a doc passed all
+# of it while being unusable: the user read the prepped lines and said "this is
+# not how I talk", and that prep keeps going technical when interviewers ask
+# about thought process. That defect had been fixed FOUR times in workflow prose
+# and reproduced every time. These are the checks that refuse instead.
+# --------------------------------------------------------------------------- #
+def test_the_style_constants_are_shared_objects_not_copies():
+    """The bug that created the whole gap.
+
+    lint_prep_doc COPIED the em-dash constant in 2026-09-10 instead of importing
+    it. Two days later "rather than" was banned in lint_application and this gate
+    never heard about it, because a copy does not receive the next rule.
+    """
+    import lint_application
+    import _style
+    assert L._EM_DASH is _style.BANNED_EM_DASH
+    assert lint_application.BANNED_EM_DASH is _style.BANNED_EM_DASH
+    assert lint_application.BANNED_CONTRAST is _style.BANNED_CONTRAST
+
+
+def test_style_is_a_leaf_module_with_no_repo_imports():
+    """It must never be able to join the lint_application <-> audit_skill_drift
+    cycle, so it imports nothing from the repo. Checked as source text."""
+    src = (Path(L.__file__).parent / "_style.py").read_text(encoding="utf-8")
+    assert "import lint_" not in src and "from lint_" not in src
+
+
+def test_a_multi_line_blockquote_is_one_utterance():
+    blocks = L.spoken_blocks("> *\"So one line\n> and its continuation here now.\"*\n")
+    assert len(blocks) == 1 and blocks[0].words == 8
+
+
+def test_a_paragraph_break_inside_a_quote_starts_a_new_utterance():
+    """Splitting a long answer into sayable sentences has to move the number,
+    or SCRIPT cannot be satisfied and the gate teaches people to ignore it."""
+    blocks = L.spoken_blocks('> *"So this is the first thing that I say here."*\n'
+                             '>\n'
+                             '> *"So this is the second thing that I say here."*\n')
+    assert len(blocks) == 2
+
+
+def test_the_italic_quote_inside_a_blockquote_is_not_counted_twice():
+    """The double-count that produced a confident wrong finding: it inflated a
+    real doc from 1,907 spoken words to 3,714 and reported 27 minutes of script
+    for a call that was budgeted fine."""
+    once = L.spoken_blocks('> *"So I built the thing because I kept doing it by hand."*\n')
+    assert len(once) == 1
+
+
+def test_a_quote_attributed_to_the_interviewer_is_not_style_checked():
+    """THE REGRESSION THAT MATTERS MOST. The real doc quotes the CTO saying
+    "it's a conversation rather than a test". Style-checking her speech would
+    fail the doc for accurately recording what she said."""
+    t = _prep(header=_HEADER + '**Shape:** craft walkthrough. Her words: '
+                               '*"it is a conversation rather than a test, and I want '
+                               'to hear how you have actually worked."*\n')
+    hard, soft, _ = L.lint(_pkg(tmp_path_global(), t))
+    assert not any("VOICE" in i and "rather than" in i for i in hard + soft)
+
+
+def test_rather_than_in_a_line_you_say_is_caught():
+    t = _prep(must_say="## The one line that must be said\n\n"
+                       "> *\"So I own them in production rather than handing them over, "
+                       "and really that is the whole point of it.\"*\n")
+    _, soft, _ = L.lint(_pkg(tmp_path_global(), t))
+    assert any(i.startswith("VOICE") and "rather than" in i for i in soft)
+
+
+def test_a_fronted_subordinate_clause_is_caught():
+    """The construction he actually rejected. Measured across 125 of his own
+    recorded sentences he opens ZERO this way; banning the phrase alone would
+    have missed it, because he uses "rather than" more often than the prep did."""
+    t = _prep(must_say="## The one line that must be said\n\n"
+                       "> *\"When the failure mode is silent, I write the constraint "
+                       "as a test before I write the feature itself.\"*\n")
+    _, soft, _ = L.lint(_pkg(tmp_path_global(), t))
+    assert any(i.startswith("VOICE") and "fronted" in i for i in soft)
+
+
+def test_a_toneless_spoken_block_is_caught():
+    t = _prep(must_say="## The one line that must be said\n\n"
+                       "> *\"I design pipelines over external feeds and choose the "
+                       "schema to suit the problem at hand in each case, and I "
+                       "maintain them in production once they are live and running "
+                       "for the business that depends upon them daily.\"*\n")
+    _, soft, _ = L.lint(_pkg(tmp_path_global(), t))
+    assert any(i.startswith("VOICE") and "discourse marker" in i for i in soft)
+
+
+def test_a_short_fragment_needs_no_discourse_marker():
+    t = _prep(must_say="## The one line that must be said\n\n"
+                       "> *\"I build the internal tools my whole business runs on.\"*\n")
+    _, soft, _ = L.lint(_pkg(tmp_path_global(), t))
+    assert not any("discourse marker" in i for i in soft)
+
+
+def test_an_over_budget_doc_is_flagged_against_its_declared_round():
+    long_answer = "> *\"So " + "and then I did the next part of the work again, " * 80 + "yes.\"*\n"
+    t = _prep(header="**Round:** 10 minutes\n**Audience:** technical\n"
+                     "**Shape:** craft walkthrough\n",
+              must_say="## The one line that must be said\n\n" + long_answer)
+    _, soft, _ = L.lint(_pkg(tmp_path_global(), t))
+    assert any(i.startswith("SLOT") for i in soft)
+
+
+def test_without_a_declared_round_the_budget_is_not_silently_skipped():
+    t = _prep(header="**Audience:** technical\n")
+    _, soft, _ = L.lint(_pkg(tmp_path_global(), t))
+    assert any(i.startswith("HEADER") for i in soft)
+    assert not any(i.startswith("SLOT") for i in soft)
+
+
+def test_a_missing_think_aloud_section_is_flagged():
+    t = _prep(thinkaloud="## Stories\n\n### Story: a thing\n\n**Retell:** he did it.\n")
+    _, soft, _ = L.lint(_pkg(tmp_path_global(), t))
+    assert any(i.startswith("THINKALOUD") for i in soft)
+
+
+def test_a_behavioural_round_is_excused_the_think_aloud_section():
+    t = _prep(header="**Round:** 30 minutes\n**Audience:** technical\n"
+                     "**Shape:** behavioural\n",
+              thinkaloud="## Stories\n\n### Story: a thing\n\n**Retell:** he did it.\n")
+    _, soft, _ = L.lint(_pkg(tmp_path_global(), t))
+    assert not any(i.startswith("THINKALOUD") for i in soft)
+
+
+def test_a_story_without_a_retell_line_is_flagged():
+    t = _prep(thinkaloud="## The five moves\n\nFRAME then STAKES then think-aloud.\n\n"
+                         "### Story: the tooling\n\nIt worked well.\n")
+    _, soft, _ = L.lint(_pkg(tmp_path_global(), t))
+    assert any(i.startswith("RETELL") for i in soft)
+
+
+def test_the_agent_as_the_subject_of_a_verb_is_flagged():
+    t = _prep(must_say="## The one line that must be said\n\n"
+                       "> *\"So I get the agent to retrieve the records, and really "
+                       "that is kind of the whole workflow there.\"*\n")
+    _, soft, _ = L.lint(_pkg(tmp_path_global(), t))
+    assert any(i.startswith("AGENT") for i in soft)
+
+
+def test_texture_findings_are_advisory_until_strict_texture():
+    """Hard-failing a doc two days before a real interview is how a gate gets
+    bypassed permanently, so these land advisory and are promoted deliberately."""
+    t = _prep(must_say="## The one line that must be said\n\n"
+                       "> *\"So I own them in production rather than handing them "
+                       "over, and that is really the whole point of it.\"*\n")
+    pkg = _pkg(tmp_path_global(), t)
+    hard, soft, _ = L.lint(pkg)
+    assert not hard and any(i.startswith("VOICE") for i in soft)
+    hard2, _, _ = L.lint(pkg, strict_texture=True)
+    assert any(i.startswith("VOICE") for i in hard2)
+
+
+_TMP_SEQ = [0]
+
+
+def tmp_path_global():
+    import tempfile
+    _TMP_SEQ[0] += 1
+    return Path(tempfile.mkdtemp(prefix=f"prep{_TMP_SEQ[0]}_"))

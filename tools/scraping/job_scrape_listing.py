@@ -22,8 +22,43 @@ from pathlib import Path
 from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _browser import goto_resilient, open_browser, polite_delay, settle  # noqa: E402
+from _browser import goto_resilient, open_browser, polite_delay, settle, settled_content  # noqa: E402
+from _cli import EXIT_REFUSED  # noqa: E402
 from _jobio import dump_jobs, load_jobs, normalize_job  # noqa: E402
+
+# Indeed JOB pages sit behind a sign-in wall, and the decision (2026-09-15) is to
+# leave them there. Reaching them needs an authenticated session, which puts the
+# user's own Indeed account behind automation that Indeed's terms forbid: the
+# account carries live applications and employer messages, and a suspension costs
+# those. The 2026-08-09 measurement says it probably would not even work, since
+# detail pages rate-limited after roughly ONE request per session. So this tool
+# refuses the fetch and tells the user how to supply the page by hand, and
+# `indeed_search.py` reads the ~160-character snippet Indeed embeds in its own
+# results JSON, which is enough to pre-rank.
+_INDEED_JOB_RE = re.compile(r"indeed\.com/(?:viewjob|m/viewjob|rc/clk)", re.I)
+
+
+def is_indeed_job_page(url: str) -> bool:
+    return bool(_INDEED_JOB_RE.search(url or ""))
+
+
+def indeed_manual_instructions(url: str) -> str:
+    jk = ""
+    m = re.search(r"jk=([0-9a-f]+)", url or "")
+    if m:
+        jk = m.group(1)
+    stem = f".tmp/indeed_{jk or 'job'}.html"
+    return (f"  REFUSED: {url}\n"
+            f"  Indeed job pages are behind a sign-in wall, and this pipeline does "
+            f"not automate a logged-in Indeed account (see the Indeed section of "
+            f"workflows/scrape_jobs.md).\n"
+            f"  To read this one:\n"
+            f"    1. open the link in your own browser, signed in as yourself\n"
+            f"    2. save the page (File > Save Page As) to {stem}\n"
+            f"    3. python tools/scraping/job_scrape_listing.py "
+            f"--html-file {stem} --url \"{url}\" --output .tmp/indeed_jd.json\n"
+            f"  For ranking alone the search snippet is usually enough: "
+            f"indeed_search.py carries one per result.")
 
 # Container selectors in priority order — first non-trivial hit wins.
 JD_SELECTORS = [
@@ -239,7 +274,7 @@ def _grab_html(page, url: str, scroll_passes: int = 0) -> tuple[str, bool]:
     except Exception:
         pass
     _scroll_through(page, scroll_passes)
-    return page.content(), cleared
+    return settled_content(page), cleared
 
 
 def fetch_html(url: str, scroll_passes: int = 0) -> tuple[str, bool]:
@@ -259,17 +294,72 @@ def _merge_jd(job: dict, html: str) -> dict:
     if parsed.get("salary") and not merged.get("salary"):
         merged["salary"] = parsed["salary"]
     merged.pop("_jd_blocked", None)
+    merged.pop("_jd_unfetched", None)
     return merged
 
 
-def fetch_batch(jobs: list[dict]) -> list[dict]:
+def plan_batch(jobs: list[dict], max_fetch: int) -> tuple[list[dict], list[dict], list[dict]]:
+    """Split stubs into (already_have_jd, to_fetch, over_cap). Pure, so the cap's
+    ORDER is testable without a browser.
+
+    Two rules, both from the 2026-09-15 coverage audit:
+
+    1. A stub that already carries a description is NOT re-fetched. ATS adapters
+       (Workable/Ashby/Greenhouse/Lever/Gem) embed the JD, and re-fetching one
+       through a browser only re-exposes it to Cloudflare for nothing. The
+       workflow said to filter these out by hand before calling; doing it here
+       means forgetting costs nothing.
+    2. The cap falls on the LOWEST pre-rank. Input is sorted by `fit_score`
+       descending when scored, so a run that cannot afford every survivor spends
+       its budget on the most promising ones and NAMES the rest.
+    """
+    have = [j for j in jobs if (j.get("description") or "").strip()]
+    want = [j for j in jobs if not (j.get("description") or "").strip()]
+    # Indeed job pages are a sign-in wall this pipeline deliberately does not
+    # automate, so a batch must not spend a browser launch (or a challenge) on one.
+    # They keep their search snippet and come back flagged.
+    want = [j for j in want if not is_indeed_job_page(j.get("link", ""))]
+    want.sort(key=lambda j: (j.get("fit_score") if isinstance(j.get("fit_score"), int)
+                             else j.get("score") if isinstance(j.get("score"), int)
+                             else -1), reverse=True)
+    if max_fetch is not None and max_fetch >= 0:
+        return have, want[:max_fetch], want[max_fetch:]
+    return have, want, []
+
+
+def fetch_batch(jobs: list[dict], max_fetch: int | None = None) -> list[dict]:
     """Fetch full JDs for many stubs, merging `description` back into each stub.
 
     Pass 1 uses ONE shared session (fewer launches, more human-like). Pass 2
     re-fetches anything that hit an anti-bot challenge in its OWN fresh isolated
     context — empirically, challenged boards (Indeed/Cloudflare) flag a
     long-lived shared session, but a clean context clears them. A single failure
-    is logged and skipped, never aborts the batch."""
+    is logged and skipped, never aborts the batch.
+
+    `max_fetch` caps the run. Everything is returned either way: a stub past the
+    cap comes back unchanged carrying `_jd_unfetched`, so a shortlist can never
+    contain a role that was silently never looked at.
+    """
+    skipped_indeed = [j for j in jobs if is_indeed_job_page(j.get("link", ""))
+                      and not (j.get("description") or "").strip()]
+    kept, jobs, over_cap = plan_batch(jobs, max_fetch)
+    if skipped_indeed:
+        print(f"  {len(skipped_indeed)} Indeed job page(s) NOT fetched: sign-in "
+              f"walled, and the account is deliberately not automated. They keep "
+              f"their search snippet; fetch one by hand with --html-file if you "
+              f"need the full advert.", flush=True)
+    if kept:
+        print(f"  {len(kept)} stub(s) already carry a JD (ATS inline), not re-fetched",
+              flush=True)
+    if over_cap:
+        print(f"  CAP: {len(over_cap)} stub(s) past --max-fetch {max_fetch} were NOT "
+              f"fetched. They are the lowest pre-ranks and they are still in the "
+              f"output, flagged `_jd_unfetched`:", flush=True)
+        for j in over_cap[:20]:
+            print(f"      {j.get('company','?')[:24]:26}{j.get('position','?')[:52]}",
+                  flush=True)
+        if len(over_cap) > 20:
+            print(f"      … and {len(over_cap) - 20} more", flush=True)
     out: list[dict] = []
     blocked: list[int] = []            # indices in `out` to retry fresh
     # A WALLED BOARD IS NOT A SLOW ONE. On 2026-08-09 an Indeed batch of 63 was
@@ -339,7 +429,15 @@ def fetch_batch(jobs: list[dict]) -> list[dict]:
             except Exception as e:
                 print(f"{label} — retry FAILED: {e}", flush=True)
             polite_delay()
-    return out
+    for j in over_cap:
+        m = dict(j)
+        m["_jd_unfetched"] = "cap"
+        out.append(m)
+    for j in skipped_indeed:
+        m = dict(j)
+        m["_jd_unfetched"] = "indeed-signin"
+        out.append(m)
+    return kept + out
 
 
 def main() -> int:
@@ -351,6 +449,15 @@ def main() -> int:
                     help="also write the fetched HTML here (feed it back via --html-file "
                          "to iterate on selectors without re-fetching a gated board)")
     ap.add_argument("--output", type=Path, help="write JSON result here")
+    ap.add_argument("--max-fetch", type=int, default=150, metavar="N",
+                    help="batch: fetch at most N JDs, spending the budget on the "
+                         "HIGHEST pre-ranks first (input is sorted by fit_score). "
+                         "Stubs past the cap are still returned, flagged "
+                         "`_jd_unfetched`, and named in the output. Default 150, "
+                         "which covered every sweep measured to 2026-09-15; use a "
+                         "negative value for no cap. Stubs that already carry a "
+                         "description (ATS inline) are never re-fetched and do not "
+                         "count against it")
     ap.add_argument("--scroll-passes", type=int, default=0, metavar="N",
                     help="scroll N times before capturing, for pages that render a "
                          "block only when it scrolls into view (Notion hubs, some "
@@ -364,9 +471,12 @@ def main() -> int:
         # the silent-drop bug _jobio was written to kill: a bare single-job dict
         # evaporated to [] with no error.
         stubs = load_jobs(args.input)
-        enriched = fetch_batch(stubs)
-        got = sum(1 for j in enriched if j.get("description"))
-        print(f"\n  batch: {got}/{len(enriched)} JD(s) fetched", flush=True)
+        enriched = fetch_batch(stubs, args.max_fetch)
+        got = sum(1 for j in enriched if (j.get("description") or "").strip())
+        uncapped = sum(1 for j in enriched if j.get("_jd_unfetched"))
+        blocked = sum(1 for j in enriched if j.get("_jd_blocked"))
+        print(f"\n  batch: {got}/{len(enriched)} JD(s) present "
+              f"({blocked} blocked, {uncapped} past the cap)", flush=True)
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(json.dumps(enriched, indent=2), encoding="utf-8")
@@ -375,6 +485,9 @@ def main() -> int:
     if args.html_file:
         result = extract_description(args.html_file.read_text(encoding="utf-8"))
     elif args.url:
+        if is_indeed_job_page(args.url):
+            print(indeed_manual_instructions(args.url), file=sys.stderr)
+            return EXIT_REFUSED
         html, cleared = fetch_html(args.url, args.scroll_passes)
         if args.save_html:
             args.save_html.parent.mkdir(parents=True, exist_ok=True)

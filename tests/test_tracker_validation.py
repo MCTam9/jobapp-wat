@@ -17,8 +17,9 @@ sys.path.insert(0, str(ROOT / "tools" / "tracker"))
 
 import set_fields as SF  # noqa: E402
 import sheets_upsert_job as UP  # noqa: E402
+from _sheets import ARTIFACT_SHAPE  # noqa: E402
 
-REAL_ARTIFACT = "output/sent/Northgate_PartII/CV.pdf"
+REAL_ARTIFACT = "output/2_active/Northgate_PartII/CV.pdf"
 
 
 @pytest.fixture(autouse=True)
@@ -29,7 +30,7 @@ def _fake_repo(tmp_path, monkeypatch):
     real = tmp_path / REAL_ARTIFACT
     real.parent.mkdir(parents=True)
     real.write_bytes(b"%PDF-1.4")
-    (tmp_path / "output" / "sent" / "Northgate_PartII_dir").mkdir(parents=True)
+    (tmp_path / "output" / "2_active" / "Northgate_PartII_dir").mkdir(parents=True)
     monkeypatch.setattr(SF, "_REPO", tmp_path)
     monkeypatch.setattr(UP, "_REPO", tmp_path)
     return tmp_path
@@ -38,9 +39,9 @@ def _fake_repo(tmp_path, monkeypatch):
 @pytest.mark.parametrize("bad", [
     "PartII_Architectural_Assistant",                      # bare directory
     "FarshidMoussavi_ArchitecturalDesigner (Part II)",     # dir + parenthetical
-    "output/sent/Northgate_PartII",                           # dir, passed .exists()
+    "output/2_active/Northgate_PartII",                           # dir, passed .exists()
     "output/Northgate_PartII/CV.pdf",                         # legacy flat form
-    "output/sent/NoSuchPackage/CV.pdf",                    # canonical but absent
+    "output/2_active/NoSuchPackage/CV.pdf",                    # canonical but absent
 ])
 def test_bad_artifact_paths_are_refused(bad):
     assert SF._validate("cv_version", bad) is not None
@@ -84,13 +85,13 @@ def test_a_raw_scraped_row_only_warns():
 def test_a_tailored_row_with_a_broken_path_is_hard():
     hard, _ = UP.validate_jobs([{"company": "Acme", "sector": "Tech", "salary": "£1",
                                  "match_score": "80", "cv_version": "Acme_Engineer"}])
-    assert hard and "output/pending/" in hard[0] and "output/sent/" in hard[0]
+    assert hard and ARTIFACT_SHAPE in hard[0]
 
 
 def test_a_tailored_row_pointing_at_a_directory_is_hard():
     """.exists() accepted this; .is_file() is the fix."""
     hard, _ = UP.validate_jobs([{"company": "W", "sector": "A", "salary": "£1",
-                                 "match_score": "40", "cv_version": "output/sent/Northgate_PartII"}])
+                                 "match_score": "40", "cv_version": "output/2_active/Northgate_PartII"}])
     assert hard
 
 

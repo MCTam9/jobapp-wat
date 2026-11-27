@@ -73,6 +73,7 @@ cp .env.example .env
 cp config/search.sample.yaml      config/search.yaml       # what to search for
 cp config/ats_boards.sample.yaml  config/ats_boards.yaml   # company boards to watch
 cp config/outreach.sample.yaml    config/outreach.yaml     # cold-outreach targets
+cp config/firm_size.sample.yaml   config/firm_size.yaml    # employer size, for calibrate_fit
 ```
 
 This creates a file called `.env` (it stays private on your computer). Open it in

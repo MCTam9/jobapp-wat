@@ -29,7 +29,7 @@ from pathlib import Path
 from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _browser import open_browser, polite_delay, settle  # noqa: E402
+from _browser import open_browser, polite_delay, settle, settled_content  # noqa: E402
 
 BASE = "https://www.dezeenjobs.com"
 SOURCE = "Dezeen Jobs"
@@ -101,11 +101,11 @@ def fetch_search_html(location: str, *, page: int = 1) -> str:
     with open_browser() as pg:
         pg.goto(url, wait_until="load", timeout=60_000)
         settle(pg)
-        html = pg.content()
+        html = settled_content(pg)
         # Give the Cloudflare managed challenge a second pass if it is still up.
         if _challenge_present(html):
             settle(pg, min_s=4.0, max_s=6.0)
-            html = pg.content()
+            html = settled_content(pg)
         return html
 
 

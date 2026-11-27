@@ -104,12 +104,14 @@ def test_the_status_taxonomies_agree():
 
 def test_the_artifact_path_shape_is_defined_in_one_place():
     import _sheets as S
-    assert S.CV_ARTIFACT_RE.match("output/sent/Northgate_PartII/CV.pdf")
-    assert S.CV_ARTIFACT_RE.match("output/pending/Northgate_PartII/CV.pdf")
+    for state in ("1_pending", "2_active", "3_closed"):
+        assert S.CV_ARTIFACT_RE.match(f"output/{state}/Northgate_PartII/CV.pdf"), state
+    # sent/ was retired on 2026-11-25: readable by the migration, never writable
+    assert not S.CV_ARTIFACT_RE.match("output/sent/Northgate_PartII/CV.pdf")
     # the pre-2026-07-31 flat form must now be REFUSED, not merely unconventional
     assert not S.CV_ARTIFACT_RE.match("output/Northgate_PartII/CV.pdf")
     assert not S.CV_ARTIFACT_RE.match("output/archive/Northgate_PartII/CV.pdf")
-    assert not S.CV_ARTIFACT_RE.match("output/sent/Northgate_PartII")
+    assert not S.CV_ARTIFACT_RE.match("output/2_active/Northgate_PartII")
     assert not S.CV_ARTIFACT_RE.match("Northgate_PartII (Part II)")
 
 
@@ -184,10 +186,24 @@ def test_the_outreach_statuses_are_defined_once_and_disjoint_from_the_tracker():
 
 
 def test_the_status_to_state_partition_is_total():
-    """Adding a tenth status must fail here until it is placed in pending or sent,
-    rather than silently defaulting and stranding packages."""
+    """Adding a tenth status must fail here until it is placed in pending, active
+    or closed, rather than silently defaulting and stranding packages."""
     import _sheets as S
-    assert S.PENDING_STATUSES | S.SENT_STATUSES == set(S.CANONICAL_STATUSES)
-    assert not (S.PENDING_STATUSES & S.SENT_STATUSES)
-    assert S.state_for_status("Applied") == "sent"
-    assert S.state_for_status("New") == "pending"
+    parts = (S.PENDING_STATUSES, S.ACTIVE_STATUSES, S.CLOSED_STATUSES)
+    assert set().union(*parts) == set(S.CANONICAL_STATUSES)
+    assert sum(len(p) for p in parts) == len(S.CANONICAL_STATUSES), "overlap"
+    assert set(S.PACKAGE_STATES) == {"1_pending", "2_active", "3_closed"}
+
+
+def test_each_status_lands_in_the_folder_a_person_expects():
+    """pending/ is the worklist, active/ is what is still live, closed/ is the
+    archive. A withdrawn-before-sending package used to stay in pending/ because
+    the old sent/ folder meant 'an employer received this'; that is now the
+    furthest_stage column's job, so every finished role leaves the worklist."""
+    import _sheets as S
+    for status in ("New", "Interested", "", None, "Shortlisted"):
+        assert S.state_for_status(status) == "1_pending", status
+    for status in ("Applied", "Interview", "Offer"):
+        assert S.state_for_status(status) == "2_active", status
+    for status in ("Rejected", "Ghosted", "Withdrawn", "Closed"):
+        assert S.state_for_status(status) == "3_closed", status

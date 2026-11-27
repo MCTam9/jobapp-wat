@@ -9,9 +9,9 @@ runs for months rather than a session. **By hard rule the system never submits
 anything.** It prepares, it gates, and a human sends.
 
 The interesting problem is not the applications. It is what it takes to make an
-agent's work trustworthy enough to send under your own name: 68 deterministic
-Python tools behind a documented flag-and-exit-code contract, 6 shared library
-modules, 13 markdown SOPs, 673 tests, and a set of gates that refuse the agent's
+agent's work trustworthy enough to send under your own name: 65 deterministic
+Python tools behind a documented flag-and-exit-code contract, 9 shared library
+modules, 12 markdown SOPs, over 860 tests, and a set of gates that refuse the agent's
 output when it fails one.
 
 That separation is the **WAT framework** (Workflows, Agents, Tools):
@@ -107,8 +107,8 @@ tools/          # Python scripts (deterministic execution); _*.py are shared hel
   apply/        # auto-apply: form_extract_fields.py (scrape form) + form_fill_fields.py (fill+upload)
 workflows/      # Markdown SOPs (the instructions agents read). Start at README.md
 output/         # Prepared CV + cover letter per job (gitignored). Masters at the
-                #   root; pending/ = not yet applied (the folder you browse),
-                #   sent/ = everything else. Placement follows the tracker Status.
+                #   root; 1_pending/ = not yet applied, 2_active/ = applied and live,
+                #   3_closed/ = finished. Placement follows the tracker Status.
 tests/          # pytest, mirrors tools/ layout
 .tmp/           # Disposable intermediates (scraped HTML/JSON)
 CLAUDE.md       # Agent instructions — read first

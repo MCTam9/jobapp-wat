@@ -1,0 +1,39 @@
+# Firm size per employer. This file exists to make the strongest prior in the
+# whole system re-countable instead of remembered.
+#
+# The prior: applications to mega/big firms produced no interviews, while every
+# interview came from a mid or small employer. That was counted BY HAND, once,
+# and then lived only in prose. Prose does not update when twenty more rows land.
+#
+# Copy to config/firm_size.yaml (gitignored) and fill in real names.
+# Keys are matched through tools/tracker/cross_reference.normalise_company, so
+# "Acme Architects Ltd", "Acme Architects" and "acme" are all the same key.
+#
+# Buckets, by headcount of the HIRING ENTITY, not the parent group:
+#   big    500+, or any office where CVs are sifted before they reach anyone who
+#          can say yes. This is the bucket the prior is about.
+#   mid    50-499
+#   small  1-49. One person can read the CV and decide.
+#   agency a recruiter, NOT an employer. The Company cell names the agency and
+#          the real employer is unknown, so these rows are reported separately
+#          and never diluted into big/mid/small.
+#
+# A firm listed under two buckets is refused by name rather than last-wins: a
+# silent overwrite makes the table wrong in a way nothing else would catch.
+
+version: 1
+
+big:
+  - Acme                      # global multidisciplinary, ~4000 staff
+  - Northgate
+
+mid:
+  - Beacon
+  - Calder Partners
+
+small:
+  - Marchmont
+  - Halliwell Studio
+
+agency:
+  - Fairhaven Talent          # posts client roles under its own name

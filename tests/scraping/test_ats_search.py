@@ -119,6 +119,154 @@ def test_parse_smartrecruiters_builds_stable_link():
 
 
 # --------------------------------------------------------------------------- #
+# Gem (GraphQL, added 2026-09-15). Payloads are shaped like the live responses
+# captured from jobs.gem.com/api/public/graphql on that date.
+# --------------------------------------------------------------------------- #
+GEM_LIST = {"data": {
+    "jobBoardExternal": {"id": "x", "teamDisplayName": "Acme",
+                         "pageTitle": "Acme Careers"},
+    "oatsExternalJobPostings": {"jobPostings": [
+        {"id": "a", "extId": "am9icG9zdDphYmM", "title": "AI Engineer",
+         "locations": [{"name": "United Kingdom", "city": "", "isoCountry": "GBR",
+                        "isRemote": True}],
+         "job": {"locationType": "REMOTE", "employmentType": "FULL_TIME",
+                 "department": {"name": "R&D"}}},
+        {"id": "b", "extId": "am9icG9zdDpkZWY", "title": "Office Manager",
+         "locations": [{"name": "Philadelphia Office", "city": "Philadelphia",
+                        "isoCountry": "USA", "isRemote": False}],
+         "job": {"locationType": "ONSITE", "employmentType": "PART_TIME",
+                 "department": {"name": "Ops"}}},
+    ]}}}
+
+GEM_POSTING = {"data": {"oatsExternalJobPosting": {
+    "id": "a", "extId": "am9icG9zdDphYmM", "title": "AI Engineer",
+    "descriptionHtml": "<p>Build agents.</p><p>Ship them.</p>",
+    "firstPublishedTsSec": 1789382168, "isUnlistedExternally": False,
+    "locations": [{"name": "United Kingdom", "city": "", "isoCountry": "GBR",
+                   "isRemote": True}],
+    "job": {"locationType": "REMOTE", "employmentType": "FULL_TIME",
+            "requisitionId": "R111541", "department": {"name": "R&D"}}}}}
+
+
+def test_parse_gem_list_reads_display_name_but_links_by_slug():
+    """The API reports 'Acme' and the board is served at /acme. Building the URL
+    from the display name produced jobs.gem.com/Acme/... for a board living at
+    /acme, which breaks dedup against a tracker row carrying the real link."""
+    jobs = a.parse_gem(GEM_LIST, "acme")
+    assert len(jobs) == 2
+    assert jobs[0]["company"] == "Acme"
+    assert jobs[0]["link"] == "https://jobs.gem.com/acme/am9icG9zdDphYmM"
+    assert jobs[0]["source"] == "Gem"
+
+
+def test_parse_gem_list_carries_employment_type_and_marks_remote():
+    jobs = a.parse_gem(GEM_LIST, "acme")
+    # The user applies for full-time roles only; Gem is the one API that says so.
+    assert [j["employment_type"] for j in jobs] == ["FULL_TIME", "PART_TIME"]
+    # A bare country on a remote role reads as an office without this.
+    assert jobs[0]["location"] == "United Kingdom (remote)"
+    assert jobs[1]["location"] == "Philadelphia Office"
+
+
+def test_parse_gem_list_has_no_descriptions():
+    """The list operation omits descriptionHtml entirely; the JD is a second call."""
+    assert all(j["description"] == "" for j in a.parse_gem(GEM_LIST, "acme"))
+
+
+def test_parse_gem_accepts_the_single_posting_shape_too():
+    """One parser for both operations, so --json-file can test either payload."""
+    jobs = a.parse_gem(GEM_POSTING, "acme")
+    assert len(jobs) == 1
+    assert jobs[0]["description"] == "Build agents.\nShip them."
+    assert jobs[0]["posted"] == "2026-09-14"   # firstPublishedTsSec, unix seconds
+    assert jobs[0]["link"] == "https://jobs.gem.com/acme/am9icG9zdDphYmM"
+
+
+def test_parse_gem_skips_unlisted_postings():
+    payload = {"data": {"jobBoardExternal": {"teamDisplayName": "Acme"},
+                        "oatsExternalJobPostings": {"jobPostings": [
+                            {"extId": "z", "title": "Hidden",
+                             "isUnlistedExternally": True, "locations": [],
+                             "job": {}}]}}}
+    assert a.parse_gem(payload, "acme") == []
+
+
+def test_parse_gem_tolerates_an_empty_board():
+    assert a.parse_gem({"data": {"jobBoardExternal": {"teamDisplayName": "Acme"},
+                                 "oatsExternalJobPostings": {"jobPostings": []}}},
+                       "acme") == []
+
+
+def test_gem_is_a_per_company_platform():
+    """--all-boards walks PER_COMPANY_PLATFORMS; a platform missing from it is
+    reachable only by an explicit --platform and never runs in a sweep."""
+    assert "gem" in a.PER_COMPANY_PLATFORMS
+    assert "gem" in a.ALL_PLATFORMS
+
+
+def test_fetch_gem_board_returns_none_for_an_unknown_slug(monkeypatch):
+    """Gem answers an unknown board with HTTP 200 and a null jobBoardExternal, so
+    the liveness check cannot be the status code."""
+    monkeypatch.setattr(a, "_post_json",
+                        lambda url, payload: {"data": {"jobBoardExternal": None,
+                                                       "oatsExternalJobPostings": None}})
+    assert a.fetch_gem_board("no-such-board") is None
+
+
+def test_fetch_gem_board_without_jd_makes_exactly_one_call(monkeypatch):
+    """harvest_ats_boards probes with with_jd=False: a board resolving is one
+    boolean, and paying one request per posting to learn it is the bug this
+    parameter exists to prevent."""
+    calls = []
+
+    def fake(url, payload):
+        calls.append(payload.get("operationName"))
+        return GEM_LIST
+
+    monkeypatch.setattr(a, "_post_json", fake)
+    jobs = a.fetch_gem_board("acme", with_jd=False)
+    assert len(jobs) == 2
+    assert calls == ["JobBoardList"]
+
+
+def test_fetch_gem_board_fills_descriptions_from_the_posting_call(monkeypatch):
+    def fake(url, payload):
+        return GEM_LIST if payload.get("operationName") == "JobBoardList" else GEM_POSTING
+
+    monkeypatch.setattr(a, "_post_json", fake)
+    monkeypatch.setattr(a.time, "sleep", lambda *_: None)
+    jobs = a.fetch_gem_board("acme")
+    assert jobs[0]["description"] == "Build agents.\nShip them."
+    assert jobs[0]["posted"] == "2026-09-14"
+
+
+def test_a_failed_posting_call_keeps_the_stub(monkeypatch):
+    """One bad detail response costs one description, never the board."""
+    def fake(url, payload):
+        return GEM_LIST if payload.get("operationName") == "JobBoardList" else None
+
+    monkeypatch.setattr(a, "_post_json", fake)
+    monkeypatch.setattr(a.time, "sleep", lambda *_: None)
+    jobs = a.fetch_gem_board("acme")
+    assert len(jobs) == 2
+    assert jobs[0]["position"] == "AI Engineer"
+    assert jobs[0]["description"] == ""
+
+
+def test_post_json_treats_graphql_errors_as_failure(monkeypatch):
+    """GraphQL reports failure in the body under HTTP 200, so a status check alone
+    would hand the parser a payload with no data in it."""
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"errors": [{"message": "board not found"}], "data": None}
+
+    monkeypatch.setattr(a.requests, "post", lambda *args, **kw: R())
+    assert a._post_json("https://example.com/graphql", {}) is None
+
+
+# --------------------------------------------------------------------------- #
 # filtering
 # --------------------------------------------------------------------------- #
 def test_filter_age_keeps_undated_never_drops_on_doubt():

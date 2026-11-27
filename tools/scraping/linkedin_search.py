@@ -27,7 +27,7 @@ from urllib.parse import urlencode, urlparse
 from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from _browser import open_browser, polite_delay  # noqa: E402
+from _browser import open_browser, polite_delay, settled_content  # noqa: E402
 
 GUEST_SEARCH = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
 SOURCE = "LinkedIn"
@@ -88,7 +88,7 @@ def fetch_search_html(query: str, location: str, *, start: int = 0) -> str:
     url = build_search_url(query, location, start=start)
     with open_browser() as page:
         page.goto(url, wait_until="load", timeout=60_000)
-        return page.content()
+        return settled_content(page)
 
 
 def main() -> int:

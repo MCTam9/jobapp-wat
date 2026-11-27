@@ -30,7 +30,7 @@ reverts to instant .fill for forms with no bot protection.
 Usage (in a second terminal, after apply_session.py is up and you've navigated to
 the form):
     python tools/apply/form_autofill_live.py --portal sap_ey \
-        --cv output/pending/<Co>_<Role>/CV.pdf --cover-letter output/pending/<Co>_<Role>/CoverLetter.pdf \
+        --cv output/1_pending/<Co>_<Role>/CV.pdf --cover-letter output/1_pending/<Co>_<Role>/CoverLetter.pdf \
         --answers .tmp/answers.json --screenshot .tmp/filled.png --dry-run
     # then drop --dry-run to fill for real. Review, click Next, re-run.
 """

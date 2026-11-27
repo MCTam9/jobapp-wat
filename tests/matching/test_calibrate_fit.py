@@ -181,9 +181,13 @@ def test_cli_reads_input_json_without_credentials(tmp_path):
 
 
 def test_cli_rejects_an_unknown_dimension(tmp_path):
+    """The placeholder MUST stay fictional. This test used `firm_size` as its
+    example of an invalid dimension, and adding that dimension for real in
+    2026-09-17 broke it. Swapping in another name that might later become real
+    just re-arms the trap, so `not_a_dimension` is chosen to never be one."""
     p = tmp_path / "rows.json"
     p.write_text(json.dumps(ROWS), encoding="utf-8")
-    r = _run("--input", str(p), "--dimension", "fit,firm_size")
+    r = _run("--input", str(p), "--dimension", "fit,not_a_dimension")
     assert r.returncode == 2 and "unknown dimension" in r.stderr
 
 
@@ -206,3 +210,80 @@ def test_cli_never_writes_to_the_sheet():
     src = (REPO / "tools/matching/calibrate_fit.py").read_text(encoding="utf-8")
     for forbidden in ("execute_sheet_writes", "batchUpdate", "values().update"):
         assert forbidden not in src
+
+
+# --------------------------------------------------------------------------- #
+# firm_size (2026-09-17). The prior it measures was counted by hand once and then
+# lived only in prose, which is why match_and_score.md had to record that the
+# strongest signal in the system was not reproducible from the tracker.
+# --------------------------------------------------------------------------- #
+SIZES = {"acme": "big", "northgate": "small", "beacon": "big", "calder": "mid"}
+
+
+def test_firm_size_buckets_applied_rows_by_company():
+    got = {b["bucket"]: b["n"] for b in tally(
+        [r for r in ROWS if is_applied(r)], "firm_size", sizes=SIZES)}
+    assert got.get("big") == 2, got
+    assert got.get("small") == 1, got
+
+
+def test_an_unlisted_company_lands_in_unclassified_not_in_small():
+    """The bias-the-answer failure: an unclassified big firm is a missing
+    zero-interview row, so folding unknown into a size makes the big bucket's
+    rate too high and the prior too weak."""
+    got = {b["bucket"]: b["n"] for b in tally(
+        [r for r in ROWS if is_applied(r)], "firm_size", sizes={"acme": "big"})}
+    assert "(unclassified)" in got
+    assert got.get("small") is None
+
+
+def test_coverage_is_carried_beside_the_table():
+    rep = calibrate(ROWS, ["firm_size"], sizes=SIZES)
+    assert 0.0 < rep["firm_size_coverage"] <= 1.0
+    assert rep["firm_size_classified"] >= 1
+
+
+def test_a_sparse_config_refuses_to_print_rates():
+    """A half-filled list producing a plausible 0.0% next to a partial n is the
+    likeliest way this feature says something false, because it confirms what the
+    reader already believes."""
+    rep = calibrate(ROWS, ["firm_size"], sizes={"acme": "big"})
+    out = render(rep, min_n=1)
+    assert "too sparse" in out
+    assert "n/a" in out
+
+
+def test_a_zero_interview_bucket_is_marked_even_when_n_clears_min_n():
+    """`?` is a DENOMINATOR warning and never fires on a respectable n, so
+    without this marker a zero-interview bucket prints a clean 0.0% and reads as
+    a finding."""
+    rep = calibrate(ROWS, ["sector"], sizes=SIZES)
+    out = render(rep, min_n=1)
+    assert "0 = a zero-interview bucket" in out
+    assert "by chance" in out and "upper bound" in out
+
+
+def test_the_zero_marker_never_fires_on_a_dimension_made_of_outcomes():
+    """status=Applied and status=Rejected hold zero interviews BY CONSTRUCTION,
+    because a row that reached one carries the Interview status instead. The first
+    live run marked four such buckets as findings, which is circular."""
+    out = render(calibrate(ROWS, ["status", "furthest_stage"], sizes=SIZES), min_n=1)
+    assert "0 = a zero-interview bucket" not in out, out
+
+
+def test_the_notes_firm_size_signal_still_fires_independently():
+    """The new dimension must not have quietly replaced the prose regex; the two
+    disagreeing is itself a signal worth keeping."""
+    got = {b["bucket"] for b in tally([r for r in ROWS if is_applied(r)], "notes")}
+    assert "firm_size:big" in got
+
+
+def test_cli_lists_unclassified_companies_by_count(tmp_path):
+    p = tmp_path / "rows.json"
+    p.write_text(json.dumps(ROWS), encoding="utf-8")
+    cfg = tmp_path / "firm_size.yaml"
+    cfg.write_text("big:\n  - Acme\n", encoding="utf-8")
+    r = _run("--input", str(p), "--firm-size-config", str(cfg), "--list-unclassified")
+    assert r.returncode == 0, r.stderr
+    assert "carry no firm-size classification" in r.stdout
+    assert "Northgate" in r.stdout and "Acme" not in r.stdout.split("classification")[1]

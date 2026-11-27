@@ -52,9 +52,15 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+# Own directory too: running this as a script puts it on sys.path for free, but
+# the workflow-command meta-test imports the module by spec, and then a sibling
+# import (_firm_size) is unresolvable. That failure looks like a broken tool.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _cli import EXIT_NO, EXIT_OK, EXIT_USAGE, die, read_json, run  # noqa: E402
 from _sheets import (DEFAULT_TAB, get_sheets_service,  # noqa: E402
                      read_existing_rows, resolve_sheet_id)
+from _firm_size import (UNKNOWN as FIRM_UNKNOWN, classify,  # noqa: E402
+                        coverage as firm_coverage, load_firm_sizes)
 
 # Statuses that can only be reached by having sent something. `Interested` and
 # `New` are deliberately absent: they are the pre-application states.
@@ -81,7 +87,24 @@ NOTE_SIGNALS: tuple[tuple[str, str], ...] = (
     ("priority", r"\bPRIORITY\b"),
 )
 
-DIMENSIONS = ("fit", "sector", "source", "status", "furthest_stage", "notes")
+DIMENSIONS = ("fit", "sector", "source", "status", "furthest_stage", "notes",
+              "firm_size")
+
+# Below this share of applied rows classified, the firm_size table prints its
+# counts but NOT its rates. A half-filled list does not merely add noise: an
+# unclassified big firm is a missing zero-interview row, so the big bucket's rate
+# is biased upward and the prior biased down. A plausible-looking 0.0% beside a
+# partial n is the single most likely way this feature produces a wrong answer,
+# because it confirms what the reader already believes.
+FIRM_COVERAGE_FLOOR = 0.80
+
+# Dimensions that partition ON the outcome. `status` = Applied and `status` =
+# Rejected hold zero interviews BY CONSTRUCTION, because a row that reached one
+# carries the Interview status instead. Asking "is that zero surprising?" of a
+# bucket defined by not having interviewed is circular, and the first live run
+# duly marked four such buckets as findings. The zero marker is for dimensions
+# that are independent of the outcome: fit, sector, source, notes, firm_size.
+OUTCOME_DIMENSIONS = ("status", "furthest_stage")
 
 
 # ------------------------------------------------------------------- parsing
@@ -142,17 +165,21 @@ def _blank(value: object) -> str:
     return str(value or "").strip() or BLANK
 
 
-def bucket_keys(row: dict, dimension: str) -> list[str]:
+def bucket_keys(row: dict, dimension: str,
+                sizes: dict[str, str] | None = None) -> list[str]:
     """The bucket(s) one row belongs to in one dimension. Usually one; `notes`
     returns zero or many, which is why every caller treats this as a list."""
     if dimension == "fit":
         return [fit_band(row.get("match_score"))]
     if dimension == "notes":
         return note_signals(row.get("notes"))
+    if dimension == "firm_size":
+        return [classify(row.get("company"), sizes or {}) or FIRM_UNKNOWN]
     return [_blank(row.get(dimension))]
 
 
-def tally(rows: list[dict], dimension: str) -> list[dict]:
+def tally(rows: list[dict], dimension: str, *,
+          sizes: dict[str, str] | None = None) -> list[dict]:
     """Counts and rates per bucket for one dimension, over APPLIED rows only.
 
     Pure: takes row dicts, returns dicts. Sorted by n descending so the buckets
@@ -164,7 +191,7 @@ def tally(rows: list[dict], dimension: str) -> list[dict]:
         # corpus is a screen followed by a no, and that row is both. So silence
         # is counted directly rather than subtracted, which would go negative.
         interviewed, rejected = reached_interview(row), was_rejected(row)
-        for key in bucket_keys(row, dimension):
+        for key in bucket_keys(row, dimension, sizes):
             cell = counts.setdefault(key, {"n": 0, "interview": 0, "rejected": 0,
                                            "silent": 0})
             cell["n"] += 1
@@ -190,7 +217,8 @@ def tally(rows: list[dict], dimension: str) -> list[dict]:
 
 
 def calibrate(rows: list[dict], dimensions: list[str], *,
-              dated_only: bool = False) -> dict:
+              dated_only: bool = False,
+              sizes: dict[str, str] | None = None) -> dict:
     """The whole report as data. The CLI only formats what this returns."""
     applied = [r for r in rows if is_applied(r, dated_only=dated_only)]
     interviews = sum(reached_interview(r) for r in applied)
@@ -204,13 +232,49 @@ def calibrate(rows: list[dict], dimensions: list[str], *,
         "interviews": interviews,
         "rejected": sum(was_rejected(r) for r in applied),
         "interview_rate": round(interviews / len(applied), 4) if applied else None,
-        "dimensions": {d: tally(applied, d) for d in dimensions},
+        # Qualifies the whole firm_size table, so it sits at the top level rather
+        # than inside the dimension: a rate piped out of --json without its
+        # coverage beside it is a number nobody can check.
+        "firm_size_coverage": firm_coverage(applied, sizes or {})["share"],
+        "firm_size_classified": firm_coverage(applied, sizes or {})["classified"],
+        "dimensions": {d: tally(applied, d, sizes=sizes) for d in dimensions},
     }
 
 
 # ---------------------------------------------------------------- formatting
 def _pct(x: float) -> str:
     return f"{100 * x:5.1f}%"
+
+
+
+def _zero_note(report: dict, min_n: int, base: float) -> str:
+    """Spell out what a zero-interview bucket does and does not prove.
+
+    Without this, the feature's only output is a 0.0% beside a respectable n, and
+    that is how a coincidence becomes a scoring rule. Worked on the live corpus:
+    at a base rate near 4.7%, zero out of 36 happens about 17% of the time by
+    chance alone, the 95% upper bound on that bucket's true rate is 8.3% (rule of
+    three), and it would take about 62 applications at zero before the bucket
+    alone cleared p<0.05. Direction, not proof.
+    """
+    need = 1
+    while (1.0 - base) ** need >= 0.05:
+        need += 1
+    out = []
+    for dim, buckets in report["dimensions"].items():
+        if dim in OUTCOME_DIMENSIONS:
+            continue
+        for b in buckets:
+            if b["interview"] == 0 and b["n"] >= min_n and base > 0:
+                n = b["n"]
+                out.append(
+                    f"    {dim}/{b['bucket']}: 0 of {n} happens ~"
+                    f"{100 * (1.0 - base) ** n:.0f}% of the time by chance. 95% upper "
+                    f"bound on this bucket's true rate: {100 * 3.0 / n:.1f}%.")
+    return (f"\n  0 = a zero-interview bucket, and n alone does not make it a finding. "
+            f"At the corpus\n      rate of {100 * base:.1f}%, a bucket needs about "
+            f"{need} applications at zero to reach p<0.05 on its own:\n"
+            + "\n".join(out))
 
 
 def render(report: dict, min_n: int) -> str:
@@ -229,19 +293,40 @@ def render(report: dict, min_n: int) -> str:
         + f", {report['rejected']} rejected.",
         f"  Rates are per applied row. `?` = n < {min_n}, report only, do not act on it.",
     ]
+    base = report.get("interview_rate") or 0.0
+    zero_seen = False
     for dim, buckets in report["dimensions"].items():
         lines.append(f"\n  {dim}")
+        sparse = (dim == "firm_size"
+                  and report.get("firm_size_coverage", 0.0) < FIRM_COVERAGE_FLOOR)
+        if sparse:
+            lines.append(
+                f"    coverage {_pct(report.get('firm_size_coverage', 0.0)).strip()} "
+                f"of applied rows: too sparse to read as a finding, so rates are "
+                f"withheld. Fill config/firm_size.yaml (--list-unclassified).")
         width = max([len(b["bucket"]) for b in buckets] + [6])
         lines.append(f"    {'bucket'.ljust(width)}  {'n':>4}  {'intvw':>5}  "
                      f"{'rate':>6}  {'rej':>4}  {'rate':>6}  {'silent':>6}")
         for b in buckets:
-            flag = " ?" if b["n"] < min_n else "  "
+            marks = ""
+            # A zero-interview bucket that CLEARS min_n prints a clean 0.0% and
+            # reads like a finding; `?` is a denominator warning and never fires
+            # on it. That is the defect this marker exists for.
+            if (b["interview"] == 0 and b["n"] >= min_n and base > 0
+                    and dim not in OUTCOME_DIMENSIONS):
+                marks += " 0"
+                zero_seen = True
+            if b["n"] < min_n:
+                marks += " ?"
+            irate = "   n/a" if sparse else _pct(b["interview_rate"])
+            rrate = "   n/a" if sparse else _pct(b["rejection_rate"])
             lines.append(
                 f"    {b['bucket'].ljust(width)}  {b['n']:>4}  {b['interview']:>5}  "
-                f"{_pct(b['interview_rate'])}  {b['rejected']:>4}  "
-                f"{_pct(b['rejection_rate'])}  {b['silent']:>6}{flag}")
+                f"{irate}  {b['rejected']:>4}  {rrate}  {b['silent']:>6}{marks or '  '}")
         if not buckets:
             lines.append("    (no applied row carries this signal)")
+    if zero_seen:
+        lines.append(_zero_note(report, min_n, base))
     return "\n".join(lines)
 
 
@@ -261,6 +346,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--output", type=Path, default=None, help="write the JSON here")
     ap.add_argument("--sheet-id", default=None,
                     help="tracker spreadsheet id (default: $JOB_TRACKER_SHEET_ID)")
+    ap.add_argument("--firm-size-config", type=Path, default=None,
+                    help="firm-size YAML (default: config/firm_size.yaml, falling "
+                         "back to config/firm_size.sample.yaml when absent)")
+    ap.add_argument("--list-unclassified", action="store_true",
+                    help="print every applied-row company missing from the "
+                         "firm-size config, by application count, and exit")
     ap.add_argument("--tab", default=DEFAULT_TAB)
     return ap
 
@@ -294,7 +385,27 @@ def main() -> int:
         die("--dimension is empty", EXIT_USAGE)
 
     rows = load_rows(args)
-    report = calibrate(rows, dims, dated_only=args.dated_only)
+    sizes = load_firm_sizes(args.firm_size_config)
+
+    if args.list_unclassified:
+        applied = [r for r in rows if is_applied(r, dated_only=args.dated_only)]
+        cov = firm_coverage(applied, sizes)
+        missing = cov["unclassified_firms"]
+        print(f"\n  {len(applied) - cov['classified']} of {len(applied)} applied rows "
+              f"carry no firm-size classification "
+              f"({100 * (1 - cov['share']):.1f}%).")
+        print("  Add them to config/firm_size.yaml. Sorted by applications, but the "
+              "tail IS the corpus here:")
+        print("  most companies appear exactly once, so there is no useful 'top N' "
+              "stopping point, and stopping early\n  biases the big bucket rather "
+              "than just thinning it.\n")
+        for name, count in missing:
+            print(f"    {count:>3}  {name}")
+        print(f"\n  {len(missing)} distinct companies. Write the file, never "
+              f"--output into a tracked path.")
+        return EXIT_OK
+
+    report = calibrate(rows, dims, dated_only=args.dated_only, sizes=sizes)
 
     if args.json or args.output:
         payload = json.dumps(report, indent=2)

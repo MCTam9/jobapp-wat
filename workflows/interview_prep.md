@@ -20,7 +20,7 @@ that disagree are worse than one document.
 - "Build call prep", "prep me for X", "make the video script".
 
 ## Where it lives
-In the row's package (almost always `output/sent/<Company>_<Role>/`), rendered to
+In the row's package (almost always `output/2_active/<Company>_<Role>/`, since a role at a human stage is live), rendered to
 PDF with `tools/render_notes_pdf.py`. Prep docs are INTERNAL: as long as they need
 to be (that renderer does not shrink the type to hit a page count unless you ask
 it to), never linted, never sent. The tracker notes name the prep file so a future
@@ -37,53 +37,156 @@ in this repo reads a rendered PDF back.
 1. **Read the package first**: `JD.md`, the sent letter and CV (what the
    interviewer is holding), tracker notes. The JD's own phrasing is the keyword
    list.
+
+   **Then read the transcripts. This step is not optional and it was missing
+   until 2026-09-20.** Every prior call is recorded verbatim:
+
+   ```bash
+   ls output/{2_active,3_closed}/*/CallTranscript_*.md output/{2_active,3_closed}/*/CallReview_*.md \
+      output/{2_active,3_closed}/*/VoiceScreen_Transcript_*.md
+   ```
+
+   Read at least the most recent one and any from a comparable round. They are
+   the ONLY ground truth in this repo about what interviewers actually ask, and
+   everything else in this file is an abstraction of them that decays.
+
+   Two things to take from them, neither of which is in the abstraction:
+
+   - **What was actually asked.** In a 2026-09-03 second round, all eight
+     questions were one question asked eight ways, about verification. None of
+     the fourteen prepared stories scored.
+   - **HOW THE USER ACTUALLY TALKS.** Measured on the 2026-09-15 screen, across
+     125 of his sentences: he opens sentences with "So" at 27 per 1000 words,
+     uses "yeah" at 16, "really" at 10, "kind of" at 7. He begins **zero**
+     sentences with When, Where, If, Because or While. Prep written without
+     reading him produced 6 fronted subordinate clauses and almost no discourse
+     markers, and he rejected the lines on sight: *"this is not how I talk."*
+
+     A spoken line that does not match that register will not be said, because
+     the mouth refuses it under pressure. Write from the transcript, not from
+     memory of what good prose sounds like.
+   **Then pick the stories from the index, not from memory. Required, every prep,
+   unprompted (added 2026-11-18).**
+
+   ```bash
+   python tools/matching/match_stories.py --package output/2_active/<Company>_<Role>
+   ```
+
+   It tags every requirement line of `JD.md` and every problem in
+   `profile/project_index.json` with one vocabulary, then picks the three projects
+   that together cover the most requirement weight. Company blurb counts for
+   nothing, nice-to-haves count half, and each pick earns only what the earlier
+   picks left unanswered, so the three are complementary. The report lands in the
+   package as `StoryMatch.md` (internal, never sent).
+
+   Why it is a step and not a habit: a design-to-CAD AI role was prepped with
+   stories chosen from what had worked in earlier calls. The role's FIRST stated
+   need, polished user-facing applications, was answered by none of the three, and
+   a project that encodes hard constraints as checks that refuse to ship was never
+   considered. The user found it by asking "are those the best examples in my
+   portfolio". That question is now this command.
+
+   How to use the output:
+   - **Start from its three.** Override only for a stated reason written into the
+     prep doc (the interviewer's background, a must-say line that needs a specific
+     project, a truth ceiling too low for this room). An override with no reason is
+     recall winning again.
+   - **"Requirements no project covers"** are gaps. They go in the truth ledger as
+     NOT true and are never claimed; fold them forward per `no-gap-confessions`.
+   - **"Requirements the picks miss but another project covers"** are NOT gaps. They
+     name the project that answers them; that is a reason to override a pick. Until
+     2026-11-27 both lists shared the "gaps" heading, and a prep was told a RAG
+     pipeline the user had built was something never to claim.
+   - **"Requirement lines no tag recognised"** are vocabulary gaps. Extend the
+     index's vocabulary when the line is a real skill, ignore it when it is a trait
+     ("curious", "resourceful") that no project can evidence.
+   - **Keep the index current.** When a project is added to or changed in
+     `master_profile.json`, update its entry in `profile/project_index.json` in the
+     same turn: problems solved, tags, retell sentence, truth ceiling. A stale index
+     recommends yesterday's portfolio.
+
 2. **Profile the interviewer** (LinkedIn if the user pastes it, else name and
    role): background, how technical, what THEY screen for. This calibrates
    everything else.
 3. Research the company only where it changes what the user says (why-this-job,
    salary, business model). Verify before it goes in, see Facts below.
-4. Write `CallPrep.md` in the order the call runs, which is also the order they
-   will want to re-read it in:
-   1. who the interviewer is, and what that means for the answers
-   2. what this round is scoring (how it differs from the last one, their values)
-   3. **the think-aloud flow (FRAME / STAKES / SHAPE / EDGES / DELIVER), plus three
-      problems from THIS employer's domain worked end to end in spoken sentences.**
-      For any round that is not purely behavioural this is the largest section,
-      because it is the part they loses points on. See the flow below.
-   4. the opener, carrying **exactly one line marked MUST BE SAID, unprompted,
+4. Write `CallPrep.md` in the chronological order the call actually runs, which
+   is also the order they will want to re-read it in:
+   1. **who's in the room, and what this round is scoring** (interviewer role,
+      audience calibration, how this round differs from the last one, language rule)
+   2. **the opener**, carrying **exactly one line marked MUST BE SAID, unprompted,
       inside the first two minutes**. A screen can run its whole length without
       ever asking for a project, so the doc names the sentence to VOLUNTEER
-      rather than the sentence to have ready. Put it before the point where the
+      and not the sentence to have ready. Put it before the point where the
       interviewer takes over the agenda, and keep it the same measurement every
-      time, so it is the thing that gets written down.
-   5. the story bank, **indexed by the question that triggers each story**, each with
-      its inevitable follow-up answered in the same block
-   6. the questions you can predict, including salary and location. **Salary is
-      written as BOTH branches, never one.** A fallback with no counterpart is
-      not a fallback, it is a script: write what to say when they name a band
-      first (name no number) as well as what to say when pushed.
-   7. what to do when they doesn't know, or stalls
-   8. questions to ask, **ordered curiosity first and process last**. What is
+      time, so it is the thing that gets written down. (If the round includes a
+      live demo or work walkthrough, place **Showing your work** immediately after
+      the opener.)
+   3. **the story bank**, **indexed by the question that triggers each story**, each
+      with its inevitable follow-up answered in the same block
+   4. **thinking out loud: priorities, scenarios, and likely questions** — one
+      unified Q&A playbook for the whole conversation:
+      - *how to answer* at the top: the five moves (`FRAME / STAKES / SHAPE /
+        EDGES / DELIVER`), the three-beat rule for quick scenarios, and what to
+        say when they doesn't know or stalls
+      - *A. big domain problems*: three problems from THIS employer's domain
+        worked end to end in spoken sentences (largest subsection for any round
+        that is not purely behavioural; see the flow below)
+      - *B. "how would you react if..." scenarios*, grouped by theme (e.g. tools
+        & reliability, people & priorities, clients/domain)
+      - *C. practical & logistics questions*, including salary and location.
+        **Salary is written as BOTH branches, never one.** Write what to say
+        when they name a band first (name no number) as well as what to say when
+        pushed.
+   5. **questions to ask**, **ordered curiosity first and process last**. What is
       asked first is what the candidate appears to care about. If the invitation
       named a subject ("happy to answer any questions about the position and
       company"), at least half the questions are on that subject and the first
       one must be. Stages, the hiring bar, and "what will they want more detail
       on" all CLOSE; they never open.
-   9. watch-outs
-   10. later rounds and other interviewers, clearly labelled not-for-this-call
+   6. **watch-outs & truth ledger** (watch-outs, the single truth-ledger table,
+      and later rounds or other interviewers clearly labelled not-for-this-call)
 
    Then **run the gate**, which checks the mechanical half of the above:
 
    ```bash
-   python tools/quality/lint_prep_doc.py --package output/sent/<Company>_<Role>
+   python tools/quality/lint_prep_doc.py --package output/2_active/<Company>_<Role>
    ```
 
-   Hard: no must-say line, a one-branch salary answer, a first question about
-   process, an em-dash. Advisory: no truth ledger, a cue card missing the
-   must-say line. It is a tool rather than a paragraph because all three of
-   those defects reached a real call AFTER being written into this file as
-   prose, and prose at the bottom of a workflow is read once the doc is already
-   written.
+   **Hard** (structure): no must-say line, a one-branch salary answer, a first
+   question about process, an em-dash.
+
+   **Advisory** (texture, added 2026-09-20). These enforce rules that were
+   already written below in this file, four separate times, and reproduced every
+   time because prose is read after the doc is written:
+
+   | Check | The rule it enforces |
+   |---|---|
+   | `SLOT` | spoken words must fit the half of the slot that is his |
+   | `SCRIPT` | cue lines, 5 to 7 fragments, never a paragraph to read out |
+   | `VOICE` | banned phrases AND the aphorism register (see below) |
+   | `JARGON` | no term he cannot unpack in one breath |
+   | `THINKALOUD` | the section step 4.3 calls the largest, absent from 11 of 13 real docs |
+   | `RETELL` | one plain sentence per story |
+   | `AGENT` | "the agent" as the subject of a verb |
+
+   `--strict-texture` promotes them to hard. They ship advisory because
+   hard-failing a doc two days before a real interview is how a gate gets
+   bypassed permanently.
+
+   **What VOICE actually measures, and why it is not a word list.** On
+   2026-09-20 the user rejected two prepped lines with *"this is not how I
+   <!-- lint-allow-rather-than: naming the banned phrase is the point of the paragraph -->
+   talk"*, and the obvious reading was that "rather than" was the problem.
+   <!-- /lint-allow-rather-than -->
+   Measured against 125 of his own recorded sentences, he uses that phrase MORE
+   than the prep doc did (3.4 against 4.0 per 1000 words). It is not the
+   discriminator. What is: he opens **zero** of 125 sentences with a fronted
+   subordinate clause, and the prep doc opened six. A fronted clause plus a
+   balanced antithesis is the register of a written maxim, and a maxim is the
+   one thing a nervous mouth will not say. So the check fires on the
+   CONSTRUCTION, and on the absence of his discourse markers, never on
+   vocabulary alone.
 5. Distil `CueCard.md` from it: the opener, **the five step names in one line**, one
    block per story (trigger line, then the beats, then the line to land on), the
    predictable answers, and the questions to ask. **Strip every warning and every
@@ -155,6 +258,7 @@ in nineteen pages. Ask which shape it is, and if unknown, prepare the method for
 | **Think-aloud problem** | "5,000 CVs, find the duplicates" | The FLOW below, rehearsed on 3 problems from the employer's own domain. Never an answer to memorise |
 | **Behavioural** | "A time you received difficult feedback" | Three stories, each with the rejected option named |
 | **Pair programming** | Live coding with a CTO | Failure modes and inputs before the happy path; say what you'd test |
+| **Curveball** | "Of 10 random people in your life, how many dislike you?" | The PARTITION move below, drilled aloud on 3 absurd questions. There is nothing to look up |
 
 ## The think-aloud flow — five steps, and they do not change
 The single most transferable thing in this workflow. It is worth more than any domain
@@ -233,6 +337,64 @@ the package's `ThinkAloud_Practice.md` (in the gitignored `output/` tree).
 after round 2 answered the duplicate-CV question as a numbered three-pass list. Delivered
 verbatim it would have earned exactly the criticism above.
 
+## The curveball: a question with nothing in it to look up (2026-09-16)
+Sourced from outside this system and labelled as such, because the provenance is weaker
+than everything else in this file. A career YouTuber recounts being asked how many of ten
+random people in his life would dislike him. He answered with a partition he invented on
+the spot; the interviewer told him afterwards it was not the answer she wanted, and he
+passed the round anyway. That is n=1 and it is an anecdote. It is kept because it is an
+anecdote from the **interviewer's** side of the table, and it says exactly what the
+five-step flow above says: the finished answer is not what is being marked.
+
+**A curveball is not a think-aloud problem.** A think-aloud problem has a real structure
+waiting to be found, and the five steps find it. A curveball has no structure at all, so
+the move is to build one and say out loud that you built it. That is the whole technique,
+and it is the only shape in the table with no material behind it to prepare.
+
+Three sentences, in this order.
+
+> *"Let me split that into ___ and ___, mostly because it keeps the arithmetic easy."*
+
+Name the partition and admit why it was chosen. Choosing a tractable split IS the skill;
+implying it was the only possible split is the dodge.
+
+> *"For the first group I'd say about ___, because ___."*
+
+One number per bucket, each with its own one-clause reason. Every sentence has to survive
+on its own, because sentences are what get marked, not the total.
+
+> *"So call it ___ altogether, and the part I'd defend least is the ___ assumption."*
+
+Add up, then locate the weakest joint before they do. Same rule as everywhere else here:
+say the unsure part out loud, once per answer.
+
+Three things that lose the round, all of them tempting:
+
+- **Do not open by asking whether it has to be a work example.** That is asking about the
+  question, and the step 1 rule holds here too: ask about the problem, or state an
+  assumption and carry on. One clarifying question is a scope check. Three of them plus a
+  restatement of the question is stalling, and it sounds like stalling from the other
+  chair no matter how composed it feels from this one.
+- **Do not announce a framework.** "Let me structure this", MECE, and the rest of the
+  consulting case vocabulary read as performance in an engineering room. The partition
+  does the work. Naming the method does not, and it invites a question about the method.
+- **Do not reach for a real number you do not have.** A made-up precise figure is the
+  failure this workflow already records under tone: pressure inflates claims. "About a
+  third" with a stated reason beats "31%" with none.
+
+### The drill
+Three absurd questions, answered ALOUD, ninety seconds each, nothing written down first.
+The page is not the point; the mouth is. Rotate them so none becomes a rehearsed answer:
+
+- How many of the CVs this company receives were written by a model?
+- What fraction of the code you wrote last month would you defend line by line in review?
+- If the tool you lean on most stopped working tomorrow, how much of your week breaks?
+
+A prep doc covers this shape in **one** block: the three sentences, and one worked example
+in spoken voice. It never carries a bank of curveballs with model answers, because a bank
+is the thing that trains recital, and recital is the defect the whole think-aloud section
+exists to prevent.
+
 ## Rehearsal beats preparation, so offer it
 A prep doc is read once and produces recognition, not fluency. That feedback was about
 delivery under pressure, which reading cannot fix. **After handing over any prep doc for a
@@ -240,7 +402,7 @@ round with a live-reasoning component, offer to run a mock**: give one problem f
 employer's domain, play the interviewer with the follow-ups they will actually ask
 (mechanism, edge case, tie-break, shortened deadline), then dissect against the five steps
 immediately. It costs nothing and it is the only part of this workflow that changes the
-behaviour rather than the knowledge.
+behaviour, not the knowledge.
 
 The drills they practises between rounds, and the failure modes each one targets, are in
 the package's `ThinkAloud_Practice.md`. Reuse it for any employer; it is not specific to one.
@@ -315,6 +477,28 @@ check" not "a guard"; "a limit on days of supply" not "a days-of-supply ceiling"
 Keep a technical term ONLY where the interviewer's own background makes it the
 precise word, and then make sure the doc says what it means.
 
+**3. The Customer-Facing Translation Standard (Plain-English Analogies).**
+In AI Product Engineer, Forward Deployed, and Systems roles, the role is customer-facing:
+explaining complex, non-deterministic AI behavior to domain specialists (architects, OEM
+engineers, commercial leaders). Technical mastery is scored by whether you can explain
+mechanisms through intuitive, everyday physical analogies, not by hiding behind jargon.
+Lead with the plain intuition, then name the mechanism:
+- **Logprobs vs Confidence:** The builder's text ("confirm what we agreed yesterday").
+  The AI is 100% sure of the words, but there is no price or scope. Token certainty
+  is not fact completeness. Confidence checks whether the necessary facts are present.
+- **Schemas (Zod / Pydantic):** A strict digital form with boxes on a clipboard. It
+  forces the AI into clean slots, and software still has to check what was filled in.
+- **Runtime Tool Gating (The Stop Sign in Code):** The AI never decides what executes.
+  The model proposes; deterministic software enforces the stop sign. If facts are
+  missing (confidence below 0.6), the code halts and asks one clarifying question.
+- **Progressive 3D Rendering:** Google Maps. Lightweight boxes and subsystem colours
+  when zoomed out; high-detail red callout only where parts physically clash.
+- **Silent Errors:** The elastic ruler. A CAD site measured in degrees looks totally
+  plausible on screen, but the area is wrong by an amount that drifts with latitude.
+- **Frontier Models in Backends:** A bright assistant who drafts options, while the
+  company's tested engineering code validates the physics, signs the drawings, and runs
+  the machines.
+
 ## Confidence — engineered, not exhorted
 - **Never confess a gap** (memory `no-gap-confessions` applies to SPEECH too).
   Fold it forward: what they owns, what they's extending, what they'll take off their
@@ -371,7 +555,7 @@ has been deleted is a rule that gets deleted next.
 
 A fifteen-minute screen with a non-technical agency-trained recruiter. The prep
 was good and the call went well, and it still lost ground in two specific ways
-that were both prep design faults rather than nerves. Both fixes are cheap.
+that were both prep design faults, not nerves. Both fixes are cheap.
 
 ### A prepped number is a number that gets said
 
@@ -420,7 +604,7 @@ said.
 
 Rule: **in a screen with a non-technical recruiter, one number goes in the
 first ninety seconds, unprompted, and it does not wait for a question.** Attach
-it to the background answer rather than holding it for a project question that
+it to the background answer. Do not hold it for a project question that
 may never come. One sentence is enough, and it should be the same measurement
 every time so it is the thing that gets written down.
 
@@ -438,7 +622,7 @@ what objection the hiring manager would raise. Every one of those is a good
 question. Together they are the wrong set, because all of them are about getting
 the job and none is about doing it. Asked in that order of a Head of Talent
 Acquisition, whose whole job is judging motivation, the read is someone
-interested in the process rather than the work.
+interested in the process, not the work.
 
 **What you ask FIRST is what you appear to care about.** So:
 
@@ -462,6 +646,7 @@ not disappear, they move behind the curiosity ones.
 ## Tools
 | Tool | Role |
 |---|---|
+| `tools/matching/match_stories.py` | pick the three stories: JD requirements matched against `profile/project_index.json`, complementary cover, gaps and vocabulary gaps reported |
 | `tools/quality/lint_prep_doc.py` | gate the prep doc before the call: must-say line, both salary branches, question order |
 | `tools/render_notes_pdf.py` | render prep docs and cue cards to PDF |
 | `tools/render_letter_pdf.py` | letters only — it is a LETTER layout, see above |

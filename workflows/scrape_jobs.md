@@ -7,7 +7,7 @@ matching. There are TWO classes of source, and a complete sweep uses both:
 
 1. **Aggregators** (LinkedIn, Indeed, Dezeen) — scraped through a real browser on a
    residential proxy, because they actively block automation.
-2. **Company ATS boards** (Workable, Ashby, Greenhouse, Lever, SmartRecruiters) —
+2. **Company ATS boards** (Workable, Ashby, Greenhouse, Lever, SmartRecruiters, Gem) —
    public JSON APIs, no browser and no proxy. Added 2026-07-30 (see below).
 
 **Why class 2 exists (do not skip it).** The pipeline was aggregator-only until an
@@ -16,6 +16,17 @@ AECOM AI roles) appeared NOWHERE in 2,960 scraped stubs, because they live only 
 company ATS boards. Two of those four were the best-fitting roles in the batch. An
 aggregator-only sweep systematically misses ATS-hosted startups and scale-ups, which
 is exactly the user's best-converting segment.
+
+**And class 2 has its own blind spot: it can only re-check slugs someone typed in
+by hand.** Only Workable has a global search; Ashby, Greenhouse, Lever,
+SmartRecruiters and Gem are per-company, so a firm nobody has met is invisible no matter
+how well it matches. On 2026-09-12 the user found four roles the 2026-09-08 sweep
+never saw. The dropped audit held none of them, so nothing filtered them out; they
+never entered the pipeline. Two sat on one Ashby board and one on another, and
+**the tracker already held links to both boards**: it carried 14 distinct Ashby
+slugs while the config watched 3. The slugs were not missing, they were
+unharvested. Run `harvest_ats_boards.py` FIRST, every sweep, so a company met once
+becomes a board watched permanently.
 
 ## When to use
 - "Find jobs", "scrape LinkedIn/Indeed for X roles", "what's open for Part II /
@@ -31,8 +42,9 @@ is exactly the user's best-converting segment.
 | `tools/scraping/linkedin_search.py` | LinkedIn guest job search → stubs | Built |
 | `tools/scraping/indeed_search.py` | Indeed search → stubs | Built |
 | `tools/scraping/dezeen_search.py` | Dezeen Jobs (dezeenjobs.com) location feed → stubs | Built |
-| `tools/scraping/ats_search.py` | **Company ATS boards → stubs WITH full JDs.** Workable (global search), Ashby / Greenhouse / Lever / SmartRecruiters (per-company). Public JSON APIs: no browser, no proxy. | Built |
+| `tools/scraping/ats_search.py` | **Company ATS boards → stubs WITH full JDs.** Workable (global search), Ashby / Greenhouse / Lever / SmartRecruiters / Gem (per-company). Public APIs: no browser, no proxy. | Built |
 | `config/ats_boards.yaml` | Workable query list + per-platform company slugs | Built |
+| `tools/scraping/harvest_ats_boards.py` | **Mine ATS board slugs out of links the pipeline has already seen** (tracker links, plus any scraped-jobs JSON) and add the live ones to `config/ats_boards.yaml`. Dry-run by default; every candidate is probed before it is written. Run it BEFORE `ats_search.py` on every sweep. | Built |
 | `tools/scraping/consider_search.py` | VC-portfolio boards (a16z, Battery) → stubs | Built |
 | `tools/scraping/instagram_search.py` | Open-call captions from Instagram (see `instagram-scraping-playbook.md`) | Built |
 | `tools/scraping/combine_jobs.py` | Merge every source → dedup, filter, `--dropped-output` audit | Built |
@@ -125,6 +137,45 @@ for `--live`.)
    "Just a moment"). The real-browser profile runs the challenge JS and clears it;
    `dezeen_search.py` aborts with a clear message if the challenge survives.
 
+   **When the proxy is down, run Dezeen from the home network (measured 2026-11-12).**
+   The residential proxy started answering `407 Proxy Authentication Required`, which
+   Playwright reports only as `net::ERR_HTTP_RESPONSE_CODE_FAILURE` on every site.
+   That error looks like a board blocking you, so check the proxy first:
+   `preflight_check.py --live` prints BLOCKED on the ipinfo probe when the proxy is
+   at fault. `JOBAPP_BROWSER_DRIVER=direct JOBAPP_UNDETECTED=1 JOBAPP_HEADFUL=1`
+   on the user's own machine (a residential IP, not a datacenter one) cleared
+   Dezeen's challenge and fetched the listing and 7 JDs with no blocks. Same-day
+   LinkedIn JD fetches that failed with that error were the proxy, not a LinkedIn
+   rate limit.
+
+   **AEC Tech Jobs (aectechjobs.com, added 2026-11-12) is a recency monitor, not a
+   search.** It lists roles at AEC / construction-technology software firms, the
+   small product companies an AEC-tech adviser recommended over practices, which
+   LinkedIn sweeps mostly miss. Run it once per sweep:
+   ```bash
+   python tools/scraping/aectechjobs_search.py --output .tmp/aectj.json
+   ```
+   It applies the Europe region filter and returns what an anonymous visitor sees:
+   the **13 most recent** of that region's matches (135 on the day it was built),
+   with no pagination. Measured limits: scrolling loads nothing more, the keyword
+   box does not apply from automation, and the Country dropdown stays empty, so do
+   not spend time re-trying those. Coverage comes from cadence: run it every sweep
+   and each new European posting is caught while it is among the newest 13. London
+   filtering happens in `combine_jobs.py`; Europe-remote roles (the adviser's other
+   suggestion) are dropped there by the London-only `location_allow`, so read the
+   raw file by eye if EU-remote is in scope. Each stub carries a `role_type`
+   (Software, Product, Customer Success...) from the card. It exits 1 on zero cards,
+   which means the page did not render, never "no jobs".
+
+**Present the shortlist WITH each row's tracker history, never without it.**
+`cross_reference.py` annotates every `same_company_new_role` row with `_tracker`:
+the prior role, its status and the date. That annotation now survives `--output`
+and `score_match.py`, so it reaches the shortlist. Read it before presenting. On
+2026-09-12 four roles went in front of the user with no hint that three of those
+companies had already rejected him and he had applied to the fourth; the history
+was sitting in the buckets file, and `--output` was deleting it on the way past.
+A fit score with no history attached is half the decision.
+
 1b. **Sweep the company ATS boards** (cheap — run this EVERY sweep, and run it FIRST
    if you are short on time, because it costs no proxy bandwidth and returns JDs):
    ```bash
@@ -141,14 +192,35 @@ for `--live`.)
    Two things make this path different from the aggregators:
    - **No browser, no proxy, no Cloudflare.** Plain HTTPS + JSON. Nothing to challenge,
      no metered residential bandwidth, and it does not break when a DOM changes.
-   - **JDs come back INLINE** (Workable / Ashby / Greenhouse / Lever), so results are
-     scorable with NO second fetch — the expensive, block-prone `job_scrape_listing`
+   - **JDs come back INLINE** (Workable / Ashby / Greenhouse / Lever / Gem), so results
+     are scorable with NO second fetch — the expensive, block-prone `job_scrape_listing`
      step is skipped entirely. Verified live: 31/31 shortlisted roles scored with real
      JDs and zero extra fetches. **Exception: SmartRecruiters'** list endpoint returns
      no description, so those still need a per-posting fetch before scoring.
 
+   **Gem is the one platform here that is not a REST GET** (added 2026-09-15). It is
+   GraphQL over POST at `jobs.gem.com/api/public/graphql`, and there is no JSON
+   endpoint to guess at: the board page is an SPA whose HTML is a 4KB shell, and the
+   two public operations had to be read out of the board's own client bundle. Three
+   consequences worth knowing before touching it:
+   - **A JD is a second call per posting.** `JobBoardList` returns every posting with
+     no description; `ExternalJobPosting` returns one posting with `descriptionHtml`,
+     the first-published timestamp and `requisitionId`. So `fetch_board` takes
+     `with_jd`: a sweep wants the descriptions, and `harvest_ats_boards.py` probes with
+     `with_jd=False`, because a board resolving is one boolean and paying a request per
+     posting to learn it is waste. Capped at `GEM_MAX_JD` postings per board.
+   - **An unknown slug answers HTTP 200** with a null `jobBoardExternal`, so liveness
+     is that null and never the status code. GraphQL also reports real errors in the
+     body under 200, which is why `_post_json` fails the call on an `errors` key.
+   - **The company display name is not the slug.** The API says `BoardCo` for a board
+     served at `/boardco`, and the link must be built from the slug; the display name
+     produced a URL that would not have deduped against the tracker row.
+   Gem is also the only adapter whose API states `employmentType` outright, so a
+   part-time or internship posting arrives as a fact instead of being inferred from
+   the advert's prose downstream (see memory `full-time-only`).
+
    **Coverage is only as good as the slug list.** Only Workable has a GLOBAL search;
-   Ashby/Greenhouse/Lever/SmartRecruiters are per-company, so they find nothing for a
+   Ashby/Greenhouse/Lever/SmartRecruiters/Gem are per-company, so they find nothing for a
    company not in `config/ats_boards.yaml`. Whenever a company turns up that uses one
    of these platforms, add its slug (the path segment of its board URL) — that converts
    a one-off find into a permanently monitored board. A wrong slug just 404s, is
@@ -217,14 +289,21 @@ for `--live`.)
    terms unambiguously junior so a genuine "Senior …" post is never rescued.
    `combine_jobs.py` prints a "Part II rescued from title block: N" line (no silent
    behaviour); regression tests in `tests/scraping/test_combine.py`.
-3. **Fetch full JDs** for the shortlist only (not every stub — saves volume).
-   **Skip this entirely for anything that came from step 1b** except SmartRecruiters:
-   Workable/Ashby/Greenhouse/Lever stubs already carry their JD, and re-fetching them
-   through the browser just re-exposes them to Cloudflare for no gain.
+3. **Fetch a JD for EVERY stub that survived the filters**, not for a shortlist.
+   The pre-rank decides the ORDER, never the membership: it has four possible
+   values over a title, and on 2026-09-12 it left 290 of 368 survivors unread
+   (see "Why the pre-rank may not pick the shortlist" in `match_and_score.md`).
    ```bash
-   python tools/scraping/job_scrape_listing.py --url "<listing-url>" \
-       --output .tmp/jd_<slug>.json
+   python tools/matching/score_match.py --input .tmp/jobs_raw.json --output .tmp/prerank.json
+   python tools/scraping/job_scrape_listing.py --input .tmp/prerank.json \
+       --max-fetch 150 --output .tmp/jobs_jd.json
    ```
+   Stubs that came from step 1b already carry their JD (Workable/Ashby/Greenhouse/
+   Lever/Gem), and `job_scrape_listing` now skips them itself instead of relying on
+   you to filter them out first: re-fetching one through the browser re-exposes it
+   to Cloudflare for no gain. SmartRecruiters is the exception and does need a
+   fetch. Anything past `--max-fetch` is returned flagged `_jd_unfetched` and
+   named in the output; a single advert still fetches with `--url`.
 4. **Cross-reference against the tracker — ALWAYS, before presenting anything.**
    Standing rule: never show or upsert a scraped batch without first filtering
    out what the user has already applied to / already has logged. Link-dedup
@@ -249,7 +328,9 @@ for `--live`.)
    - **No silent caps when presenting.** Score/present from the new buckets, and if you
      show a top-N, SAY it is a top-N. Goodlord (a genuinely strong fit) was lost once by
      presenting "top 18" of 281 without saying so — it ranked #81 on the title-only
-     pre-rank and scored 60 on the real JD.
+     pre-rank and scored 60 on the real JD. That role is now fetched by step 3 rather
+     than relying on the presenter to notice it, and `score_match --require-jd` refuses
+     a set that still contains title-only rows.
 5. Hand off: `match_and_score` consumes the JDs; `track_application` records the
    finds as `New` in the tracker.
 
@@ -294,6 +375,64 @@ Dezeen. Nothing to remember; just run it. Override with `JOBAPP_INDEED_DRIVER` /
 **Two costs, and tell the user before a big sweep:** it uses the HOME IP, not the
 proxy, and a visible Chrome window opens for every fetch.
 
+### Indeed is TWO walls, and only one of them was known (2026-09-15)
+
+The section above is about the SEARCH wall. There is a second one, on JOB pages,
+and it went undetected for weeks because it does not look like a block:
+
+| | what it serves | detected before today |
+|---|---|---|
+| **search** pages | Cloudflare `Just a moment` / `Additional Verification` | yes, loudly, exit 1 |
+| **job** pages (`/viewjob?jk=…`) | Indeed's own `Ready to take the next step? Create an account or sign in.` | **no** |
+
+The sign-in wall returns HTTP 200 with real HTML, so `cleared` was True and the
+extractor did its job on the wall: a 590-character "JD" whose title was *"Ready to
+take the next step?"*, written out as if it were the advert. Same shape as the
+2026-08-08 silent zero, wearing a different wall. Those three phrases are now in
+`_CHALLENGE_MARKERS`, so it is caught everywhere a challenge is.
+
+**The account stays out of it, deliberately.** Reaching a job page needs an
+authenticated session. That would put the user's own Indeed account behind
+automation its terms forbid, and that account carries live applications and
+employer messages, so the realistic penalty (suspension) costs something real.
+The 2026-08-09 measurement says it probably would not even work: detail pages
+rate-limited after roughly ONE request per session, and a login does not
+obviously lift that. So `job_scrape_listing.py` REFUSES an Indeed job URL with
+`EXIT_REFUSED` and prints the manual route, and a batch skips them without
+spending a fetch:
+
+```bash
+# refused, with the exact commands to do it by hand:
+python tools/scraping/job_scrape_listing.py --url "https://uk.indeed.com/viewjob?jk=…"
+# after saving the page from your own signed-in browser:
+python tools/scraping/job_scrape_listing.py --html-file .tmp/indeed_<jk>.html \
+    --url "https://uk.indeed.com/viewjob?jk=…" --output .tmp/indeed_jd.json
+```
+
+**What replaces the job page: Indeed's own results JSON.** The SERP carries
+`window.mosaic.providerData["mosaic-provider-jobcards"]`, and
+`parse_provider_data` reads it in preference to the rendered cards. It carries
+three things the DOM does not, each of which had cost something:
+
+- **`snippet`**, ~160 characters of the advert. This is the only description
+  obtainable for the board without an account. It is scored as a SNIPPET and
+  never as a JD: it counts toward the pre-rank, `has_jd` stays false, and
+  `--require-jd` still refuses the row (see `match_and_score.md`).
+- **`pubDate`**, an exact epoch. The card DOM has no date at all, which is the
+  2026-07-30 finding that forced `fromage=N`, and the relative text tops out at
+  "30+ days ago".
+- **`jobTypes`**, stated outright. He applies for full-time roles only, and
+  inferring that from advert prose downstream has misread it before.
+
+The card parser remains as a fallback, so a layout that drops the blob degrades
+and does not break.
+
+**When the search challenge survives the automatic path**, the adapter now holds
+the headful window open for `JOBAPP_INDEED_HUMAN_WAIT` seconds (default 45) and
+asks the user to click the box. It is already a real Chrome window in front of a
+real person. Set `JOBAPP_INDEED_HUMAN_WAIT=0` for an unattended run, where the
+wait is dead time.
+
 ### The silent zero that hid it (the real lesson)
 All 20 queries in the 2026-08-08 sweep printed `parsed 0 unique job(s)` — identical
 to "no jobs match". It read as a dead market for a whole run. Root cause:
@@ -304,7 +443,17 @@ detail-page fix landed. It now uses `goto_resilient`, prints
 never record a walled board as an empty one.
 
 **Generalise this:** when one adapter gets a resilience fix, check the others for
-the same bare call. And a scraper that cannot distinguish *blocked* from *empty* is
+the same bare call.
+
+**It happened again on 2026-10-24, one call further down.** `linkedin_search.py`
+read the page with a bare `page.content()` straight after `goto`, and a late
+redirect made it raise `the page is navigating and changing the content`. Six of
+21 queries died that way, every fourth one, and their results were simply absent
+from the merge. All four scraping adapters now read through
+`_browser.settled_content()`, which waits for the load and retries only that
+error. `tests/scraping/test_settled_content.py` fails if any of them goes back to a
+bare `.content()`. Check the per-query log for a traceback before trusting a
+sweep's totals: a crashed query and an empty one both add zero rows. And a scraper that cannot distinguish *blocked* from *empty* is
 worse than one that crashes.
 
 ### patchright was installed but misconfigured (fixed same day)
@@ -472,7 +621,7 @@ in-window → 34 after London/title filters → 31 new after cross-reference, al
 from inline JDs with zero extra fetches. 11 unit tests in
 `tests/scraping/test_ats_search.py` cover every parser plus HTML stripping, date
 normalisation, the never-drop-on-doubt age rule and dedup, so a platform changing its
-JSON shape fails in tests rather than silently returning zero jobs.
+JSON shape fails in tests, and never silently returns zero jobs.
 
 **Recommended order for a full sweep:** ATS boards (step 1b, cheap) → aggregators
 (step 1) → combine with explicit file list → cross-reference → score.

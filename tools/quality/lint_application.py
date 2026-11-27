@@ -33,8 +33,8 @@ Checks, in the order the workflow says to run them:
                 guessing from word count. Below 0.95 means the reader gets shrunken type,
                 which is a content problem: cut a block, do not rephrase.
 
-    python tools/quality/lint_application.py --package output/pending/SOLRAI_FoundingBackendEngineer
-    python tools/quality/lint_application.py --package output/sent/X --jd .tmp/jd.txt --strict
+    python tools/quality/lint_application.py --package output/1_pending/SOLRAI_FoundingBackendEngineer
+    python tools/quality/lint_application.py --package output/2_active/X --jd .tmp/jd.txt --strict
 """
 from __future__ import annotations
 
@@ -48,6 +48,14 @@ from pathlib import Path
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "tools"))
 sys.path.insert(0, str(_REPO / "tools" / "quality"))  # sibling imports (audit_skill_drift) when spec-loaded
+
+# House style lives in ONE place, so a rule added here reaches every gate that
+# checks wording. Re-exported below so existing callers (lint_email imports
+# check_ai_ness and these names from this module) keep working unchanged.
+from _style import (AI_CLOSER_PATTERNS, BANNED_CONTRAST,  # noqa: E402,F401
+                    BANNED_EM_DASH, CONTRAST_FRAMES, CONTRAST_MAX,
+                    HEDGE_MAX, HEDGE_OPENERS, INTENSIFIERS,
+                    LONG_SENTENCE_WORDS, MIRROR_OPENERS)
 
 # Tool/tech names that a CV writer is tempted to invent because they sound plausible for
 # this profile. Every one of these that APPEARS in a package must trace to a canonical
@@ -94,38 +102,41 @@ KNOWN_TECH = [
     "Matplotlib", "Plotly", "Looker", "Snowflake", "BigQuery", "Kafka", "GraphQL",
 ]
 
-BANNED_EM_DASH = "—"
+# BANNED_EM_DASH, AI_CLOSER_PATTERNS, MIRROR_OPENERS, INTENSIFIERS: see _style.py
 
-AI_CLOSER_PATTERNS = [
-    r"The broader lesson", r"The thing I care most", r"What I care most",
-    r"outlives my attention", r"rather than what I assumed", r"is the start of the work",
-]
-MIRROR_OPENERS = [
-    r"That is exactly the work", r"That's exactly the work",
-    r"You are looking for someone", r"You're looking for someone",
-]
-INTENSIFIERS = [r"\bgenuinely\b", r"\bprecisely\b", r"\btruly\b", r"\bdeeply\b", r"\bvery\b"]
+# BANNED_CONTRAST and the reasoning behind it: see _style.py
 
-# Contrast frames: "X rather than Y", "not just X but Y", "it is not X, it is Y".
-# One is fine and often the clearest way to say the thing. Three in a document of
-# this length is a tell, and the give-away is that most of them do no work: the
-# reader never assumed the opposite, so the second half of the contrast is
-# decoration. Measured across 166 sent letters on 2026-09-10: 49 carry none, 58
-# carry one, 36 carry two, and only 23 carry three or more. So the threshold sits
-# where the corpus's own tail begins.
-#
-# The fix is never a synonym. It is to delete the contrast and state the thing:
-# "I own them in production rather than handing them over" is just "I own them in
-# production". Keep the frame only where the reader WOULD assume the opposite
-# ("most of the hard parts are legal, not technical").
-CONTRAST_FRAMES = [
-    r"\brather than\b",
-    r"\bnot just\b(?=[^.\n]{0,60}\b(?:but|it'?s|it is)\b)",
-    r"\bnot only\b(?=[^.\n]{0,60}\bbut\b)",
-    r"\b(?:is|are|was|were)n'?t [^.\n]{1,30}, (?:it'?s|they'?re|it is|they are)\b",
-    r"\b(?:is|are) not [^.\n]{1,30}, (?:it is|they are)\b",
-]
-CONTRAST_MAX = 2
+# HEDGE_OPENERS, HEDGE_MAX, LONG_SENTENCE_WORDS: see _style.py
+
+# A tech CV carries ONE experience section; repos and side projects are bullets
+# under the venture that produced them, with the URL inline (memory
+# cv-structure-no-projects-section). This broke 13 times across sent CVs before
+# anyone checked, in six different spellings, because the rule lived only in
+# memory: the workflow did not carry it and nothing refused it. The trigger is
+# always a JD asking for "a link to your GitHub or portfolio", which is a request
+# for a LINK IN THE APPLICATION and gets built as a SECTION IN THE CV.
+# Scoped to tech CVs on purpose: a design or architecture CV legitimately carries
+# selected projects, so the signal is whether the SKILLS block names a language.
+PROJECT_HEADING = re.compile(
+    r"^#{1,3}\s*(?:selected\s+)?(?:public\s+)?(?:key\s+)?"
+    r"(?:projects?|repositor(?:y|ies)|side[- ]projects?)\b.*$", re.I | re.M)
+_TECH_CV = re.compile(r"\b(?:Python|TypeScript|JavaScript|React|Next\.js|FastAPI|SQL)\b")
+
+
+def check_cv_structure(cv: str) -> list[str]:
+    """One EXPERIENCE section on a tech CV. Pure."""
+    m = PROJECT_HEADING.search(cv)
+    if not m:
+        return []
+    where = m.group(0).strip()
+    if _TECH_CV.search(cv):
+        return [f"FORMAT: tech CV carries a separate {where!r} section. Fold each entry "
+                f"into a bullet under the venture that produced it, with the public URL "
+                f"inline. One EXPERIENCE section (cv-structure-no-projects-section)."]
+    return [f"STRUCTURE: CV carries {where!r}. Fine on a design CV; on a tech CV fold it "
+            f"into EXPERIENCE."]
+
+# CONTRAST_FRAMES, CONTRAST_MAX: see _style.py
 GAP_CONFESSIONS = [
     r"Currently extending", r"under the guidance of", r"larger scale than I have",
     r"I have not (run|built|used|done)", r"I haven'?t (run|built|used|done)",
@@ -335,11 +346,37 @@ def check_ai_ness(letter: str) -> list[str]:
     if len(hits) >= 3:
         issues.append(f"AI-NESS: {len(hits)} intensifier types ({', '.join(hits)}). "
                       f"Almost always deletable.")
+    hedges = [p for p in HEDGE_OPENERS if re.search(p, body, re.I)]
+    if len(hedges) > HEDGE_MAX:
+        issues.append(
+            f"AI-NESS: {len(hedges)} throat-clearing phrases. Each announces a claim "
+            f"before making it and deletes with no loss. State the thing.")
+    # Measure sentence length on the ARGUMENT, not the fixtures (fixed 2026-09-15).
+    # A letterhead, recipient block, salutation and `**Re:**` line carry no full
+    # stop between them, so the splitter glued all four onto the opening sentence
+    # and reported a 62-word sentence for a 30-word one. Every letter paid about
+    # 32 words of fixture before writing a word, which made the limit effectively
+    # 13 and flagged a document that was fine. `letter_paragraphs` already knows
+    # how to drop the fixtures; use it, and fall back to the whole text for a
+    # document that is not shaped like a letter.
+    prose = strip_markdown("\n\n".join(letter_paragraphs(letter))) or body
+    longest = max((len(sn.split()) for sn in re.split(r"(?<=[.!?])\s+", prose) if sn),
+                  default=0)
+    if longest > LONG_SENTENCE_WORDS:
+        issues.append(
+            f"AI-NESS: longest sentence is {longest} words (limit {LONG_SENTENCE_WORDS}). "
+            f"Split it. Short sentences and full stops read as confidence.")
+    banned = len(re.findall(BANNED_CONTRAST, body, re.I))
+    if banned:
+        issues.append(
+            f"FORMAT: {banned} use(s) of 'rather than'. Banned in prose. Say the thing "
+            f"directly: delete the contrast and keep the half that carries the meaning. "
+            f"Never swap in a synonym such as 'instead of' or 'as opposed to'.")
     contrasts = sum(len(re.findall(pat, body, re.I)) for pat in CONTRAST_FRAMES)
     if contrasts > CONTRAST_MAX:
         issues.append(
-            f"AI-NESS: {contrasts} contrast frames (\"X rather than Y\", \"not just X "
-            f"but Y\"). Most do no work: the reader never assumed the opposite. Delete "
+            f"AI-NESS: {contrasts} contrast frames (\"not just X but Y\", \"it isn't X, "
+            f"it's Y\"). Most do no work: the reader never assumed the opposite. Delete "
             f"the contrast and state the thing. Keep at most {CONTRAST_MAX}.")
     tri = len(re.findall(r"\b\w+, \w+ and \w+\b", body))
     if tri >= 6:
@@ -383,6 +420,77 @@ def check_stale_certs(docs: dict[str, str], certifications: list[str]) -> list[s
                     issues.append(
                         f"STALE: {name} hedges {sorted(overlap)} as 'in progress' but the "
                         f"profile records it COMPLETED ({cert!r}). State it as done.")
+                    break
+    return issues
+
+
+def check_unearned_certs(docs: dict[str, str], certifications: list[str]) -> list[str]:
+    """A doc claiming to HOLD a certification the profile records as in progress.
+
+    The exact mirror of check_stale_certs, and it was missing while that
+    function's own docstring said "the truth checks only catch OVERclaiming".
+    They do not: a certification is not a tool noun, so KNOWN_TECH never sees it
+    and check_truth never fires. Origin (2026-09-12): a SENT letter said "I hold
+    a specialized certification in Revit" while the profile recorded "BIM
+    Professional Certification (Revit, Navisworks) ... (in progress)". It went to
+    an employer that interviewed him, and an unearned credential is the one class
+    of overclaim an employer can check in a minute.
+
+    Matching cannot use the >=2 token overlap the stale check uses, because an
+    overclaim is naturally SHORTER than the profile entry: "certification in
+    Revit" shares exactly one distinctive token with the full award name. So the
+    discriminator is a CREDENTIAL CUE in the same line, or the line sitting under
+    a certifications heading. "Revit" in a skills list stays silent; "certified in
+    Revit" does not.
+    """
+    import re as _re
+    _STOP = {"with", "the", "and", "for", "introduction", "fundamentals",
+             "professional", "certification", "certificate", "certified",
+             "national", "university", "institute", "course", "training",
+             "progress", "level", "levels"}
+    CUE = _re.compile(r"\b(?:certified|certification|certificate|accredited|"
+                      r"qualified|licen[cs]ed|chartered|credential)\b", _re.I)
+    # Every form the corpus actually uses to hedge this cert honestly. A sweep of
+    # 347 documents on 2026-09-12 produced 13 hits and 12 of them were hedged in
+    # prose this list did not yet know: "completing formal BIM certification",
+    # "working through a BIM Professional certification", "certification
+    # underway", "my Revit is at certification stage". A check that cries wolf on
+    # honest writing gets switched off, so the cue list is widened from the
+    # corpus, never guessed.
+    HEDGE = _re.compile(r"\b(?:in progress|working (?:towards?|toward|through)|"
+                        r"studying|pursuing|due |expected|currently|sitting|"
+                        r"part[- ]way|partway|on track|underway|completing|"
+                        r"undertaking|enrolled|in training|certification stage|"
+                        r"toward completion|actively closing|not yet|almost)\b",
+                        _re.I)
+    HEADING = _re.compile(r"^#{1,6}\s*.*\bcertificat", _re.I)
+
+    def toks(s: str) -> set[str]:
+        return {w for w in _re.findall(r"[a-z0-9]{3,}", s.lower()) if w not in _STOP}
+
+    pending = [c for c in certifications if "in progress" in c.lower()]
+    if not pending:
+        return []
+    issues = []
+    for name, text in docs.items():
+        in_cert_section = False
+        for line in text.splitlines():
+            if line.lstrip().startswith("#"):
+                in_cert_section = bool(HEADING.match(line.strip()))
+            if not line.strip():
+                continue
+            if not (in_cert_section or CUE.search(line)):
+                continue
+            if HEDGE.search(line):
+                continue
+            lt = toks(line)
+            for cert in pending:
+                overlap = lt & toks(cert)
+                if overlap:
+                    issues.append(
+                        f"TRUTH: {name} claims {sorted(overlap)} as a held "
+                        f"credential, but the profile records it IN PROGRESS "
+                        f"({cert!r}). Say what is true, or drop the line.")
                     break
     return issues
 
@@ -655,6 +763,174 @@ def letter_paragraphs(letter: str) -> list[str]:
     return out
 
 
+def names_something(flat: str, projects: set[str], jd_tech: set[str]) -> bool:
+    """Does this run of prose name a number, one of their projects, or a JD tool?
+
+    Shared by the letter gate (check_specificity) and the CV gate
+    (check_quantified_bullets) for the same reason jd_line_words is shared with the
+    match report: two copies of "what counts as specific" drift, and then a letter
+    and a CV in the SAME package disagree about the same sentence.
+    """
+    if re.search(r"\d", _YEAR.sub(" ", flat)):
+        return True
+    low = flat.lower()
+    return any(re.search(r"(?<![\w])" + re.escape(t) + r"(?![\w])", low)
+               for t in (projects | jd_tech))
+
+
+# --------------------------------------------------------------- proof of work
+# 2026-09-16. Measured across the corpus: 169 of 176 CVs carried NO link a reader
+# could open, and 88 of them used the word "GitHub" without one. The profile has
+# held the URLs the whole time; only the form-filler ever read them.
+#
+# Why this is a gate and not a preference: when an AI writing tool was rolled out
+# to part of a hiring platform, the correlation between a letter's alignment with
+# the advert and its callback rate fell by about half, and employers shifted weight
+# onto prior work history instead (Cui, Dias & Ye, 5M letters / 100k jobs, 2025).
+# Tailoring became the entry fee. What a reader can OPEN did not.
+#
+# ADVISORY first, the graduation path check_handoffs and SPECIFICITY both took.
+_LINK_RE = re.compile(
+    r"https?://[^\s<>)\]]+"
+    r"|(?<![\w.@])(?:[\w-]+\.)+(?:com|co\.uk|org|net|io|dev|ai|studio|me|xyz|app)"
+    r"(?:/[^\s<>)\],]*)?", re.I)
+# A profile page is contact details. It is not a thing they made.
+_CONTACT_HOSTS = ("linkedin.com", "twitter.com", "x.com", "facebook.com",
+                  "instagram.com")
+
+
+def check_proof_links(docs: dict[str, str]) -> list[str]:
+    """ADVISORY: a CV with nothing in it a reader can open and inspect."""
+    out: list[str] = []
+    for name, text in docs.items():
+        if doc_class(name) != "cv":
+            continue
+        links = [m.group(0) for m in _LINK_RE.finditer(text)]
+        # An email address survives the lookbehind above only rarely; drop any
+        # token that a local part is still attached to.
+        links = [l for l in links if "@" not in l]
+        if not links:
+            out.append(
+                f"PROOF: {name} carries no link a reader can open. The profile holds a "
+                f"repository and a site; a claim they can inspect outscores one they "
+                f"cannot check.")
+            continue
+        if all(any(h in l.lower() for h in _CONTACT_HOSTS) for l in links):
+            out.append(
+                f"PROOF: the only link in {name} is a social profile, which is contact "
+                f"details rather than work. Add the repository or the site.")
+    return out
+
+
+# ------------------------------------------------------- mirroring, not using
+# The JD MATCH report is monotonic: more of the advert's vocabulary in the package
+# can only ever raise coverage, so nothing in this file pushed back on stuffing.
+#
+# Calibrated 2026-09-16 over 80 packages, counting the most repeats of one JD word
+# stem inside a SINGLE sentence or bullet: median 2, p90 3, max 4, and every 4 was a
+# legitimate skills line ("**Data & Programming:** Python, SQL, data pipelines...")
+# where the category label repeats its own subject. Stripping that label and flagging
+# at 4 puts the threshold in an empty gap, exactly where SWAP_THRESHOLD sits. It
+# fires on nothing in the corpus today, which is the point: this is a regression
+# guard, not a cleanup.
+_STUFF_MAX = 3
+_LABEL = re.compile(r"^\s*[-*]?\s*\*\*[^*]{2,40}:?\*\*:?\s*")
+_STEM_SUFFIX = re.compile(r"(?:ings|ing|ed|es|s|ions|ion|ive|al|ly)$")
+
+
+def _stem(word: str) -> str:
+    return _STEM_SUFFIX.sub("", word)[:7]
+
+
+def check_over_alignment(docs: dict[str, str], jd_text: str) -> list[str]:
+    """ADVISORY: one sentence leaning on the same JD word over and over."""
+    jd_stems = {_stem(w) for w in jd_line_words(jd_text)}
+    if not jd_stems:
+        return []
+    out: list[str] = []
+    for name, text in docs.items():
+        if doc_class(name) == "prose":
+            continue
+        for unit in re.split(r"(?<=[.!?])\s+|\n", text):
+            body = _LABEL.sub("", unit)
+            words = [_stem(w) for w in re.findall(r"[a-zA-Z][a-zA-Z+.#/-]{3,}", body.lower())]
+            if len(words) < 6:
+                continue
+            counts: dict[str, int] = {}
+            for w in words:
+                if w in jd_stems:
+                    counts[w] = counts.get(w, 0) + 1
+            if not counts:
+                continue
+            stem, n = max(counts.items(), key=lambda kv: kv[1])
+            if n > _STUFF_MAX:
+                opening = " ".join(re.sub(r"\*\*", "", body).split()[:8])
+                out.append(
+                    f"OVER-ALIGNMENT: \"{opening}...\" leans on \"{stem}\" {n} times in one "
+                    f"sentence. That reads as mirroring the advert rather than answering "
+                    f"it, and the highest keyword coverage is not the best-performing "
+                    f"coverage.  [{name}]")
+    return out
+
+
+# ------------------------------------------------ a responsibility is not a result
+# SPECIFICITY has always been letter-only, so a CV of "Responsible for..." bullets
+# passed clean. Same predicate, applied to the bullets under a role heading: the walk
+# enters at a `###` role heading and leaves at the next `##`, so skills and education
+# lines are never counted as claims about work done.
+#
+# Two calibration decisions, both measured 2026-09-16 over 176 CVs:
+#
+# 1. The letter gate asks whether a paragraph names a tool THE ADVERT named, which is
+#    right for a letter and wrong for a CV: "Scripted Rhino, Grasshopper and Python
+#    workflows" is specific whether or not the employer said Rhino. So the CV vocabulary
+#    is widened with KNOWN_TECH. Before widening this flagged 152 of 181 packages,
+#    mostly for naming their own tools.
+# 2. It reports ONE ratio per CV, not one line per bullet. Per-bullet output was 369
+#    lines across the corpus, which is not a finding, it is wallpaper. Bare-bullet share
+#    runs median 20%, p75 40%, p90 50%, so the threshold sits at the p90 with clear air
+#    below it: 13 of 176 CVs, worst 7 of 8 bullets. A CV where most of the work reads as
+#    duties is a different document from one with two thin bullets in it.
+_BARE_BULLET_SHARE = 0.5
+
+
+def check_quantified_bullets(docs: dict[str, str], projects: set[str],
+                             jd_tech: set[str]) -> list[str]:
+    """ADVISORY: a CV whose experience bullets mostly describe duties, not results."""
+    vocab = jd_tech | {t.lower() for t in KNOWN_TECH}
+    out: list[str] = []
+    for name, text in docs.items():
+        if doc_class(name) != "cv":
+            continue
+        under_role = False
+        total = 0
+        bare: list[str] = []
+        for line in text.splitlines():
+            if line.startswith("## "):
+                under_role = False
+            elif line.startswith("### "):
+                under_role = True
+            if not under_role:
+                continue
+            m = re.match(r"\s*[-*]\s+(\S.*)$", line)
+            if not m:
+                continue
+            flat = " ".join(m.group(1).split())
+            if len(flat.split()) < 6:
+                continue
+            total += 1
+            if not names_something(flat, projects, vocab):
+                bare.append(flat)
+        if total and len(bare) >= 2 and len(bare) / total > _BARE_BULLET_SHARE:
+            opening = " ".join(re.sub(r"\*\*", "", bare[0]).split()[:8])
+            out.append(
+                f"QUANTIFY: {len(bare)} of {total} experience bullets in {name} name no "
+                f"result: no number, no tool, no project. First: \"{opening}...\". Two "
+                f"people with the same duties produce different results; only one of "
+                f"them is on the page.")
+    return out
+
+
 def check_specificity(letter: str, projects: set[str], jd_tech: set[str]) -> list[str]:
     """ADVISORY: a body paragraph that names nothing. See the note above."""
     paras = letter_paragraphs(letter)
@@ -669,14 +945,7 @@ def check_specificity(letter: str, projects: set[str], jd_tech: set[str]) -> lis
         flat = " ".join(p.split())
         if len(_SENTENCE_END.findall(flat)) <= 1:
             continue                         # a one-line hinge, not an argument
-        low = flat.lower()
-        if re.search(r"\d", _YEAR.sub(" ", flat)):
-            continue
-        if any(re.search(r"(?<![\w])" + re.escape(t) + r"(?![\w])", low)
-               for t in projects):
-            continue
-        if any(re.search(r"(?<![\w])" + re.escape(t) + r"(?![\w])", low)
-               for t in jd_tech):
+        if names_something(flat, projects, jd_tech):
             continue
         opening = " ".join(re.sub(r"\*\*", "", flat).split()[:8])
         issues.append(
@@ -710,7 +979,9 @@ _INTERNAL = ("notes", "readme", "interviewprep", "talkingpoints", "checklist",
 # were the candidate's cover letter.
 _INTERNAL_ANYWHERE = ("callprep", "cuecard", "callsheet", "callreview", "transcript",
                       "voiceprep", "videoprep", "testprep", "thinkaloud",
-                      "modelanswers", "revisionpack", "debrief")
+                      "modelanswers", "revisionpack", "debrief",
+                      # match_stories.py output: an internal pick of interview stories
+                      "storymatch")
 
 # The captured job description. Written by tools/generate/save_jd.py, which owns the
 # same constant; tests/quality/test_lint_application.py asserts the two agree, because
@@ -736,7 +1007,7 @@ def doc_class(name: str) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--package", type=Path, required=True, help="output/pending/<Company>_<Role>/")
+    ap.add_argument("--package", type=Path, required=True, help="output/1_pending/<Company>_<Role>/")
     ap.add_argument("--jd", type=Path,
                     help=f"JD text file for the match report (default: the package's "
                          f"own {JD_FILENAME})")
@@ -784,6 +1055,10 @@ def main() -> int:
     # and take the whole lint down. Absent profile means no certifications to be
     # stale against, which is the correct answer, not an error.
     issues += check_stale_certs(claims, _profile().get("certifications", []))
+    # ...and the mirror: claiming a credential the profile says is still in
+    # progress. An employer can verify a certification; this is the cheapest
+    # overclaim to catch and the most expensive to be caught at.
+    issues += check_unearned_certs(claims, _profile().get("certifications", []))
     advisories = [i.replace("TRUTH:", "CHECK:", 1) for i in check_truth(
         {n: t for n, t in docs.items() if doc_class(n) == "prose"}, canon, learning)]
 
@@ -815,6 +1090,8 @@ def main() -> int:
             em = docs[name].count(BANNED_EM_DASH)
             if em:
                 issues.append(f"AI-NESS: {em} em-dash(es) in {name}.")
+            issues += [f"{i}  [{name}]" if len(docs) > 1 else i
+                       for i in check_cv_structure(docs[name])]
 
     issues += check_a_levels_line(docs)
     issues += check_placeholders(docs)
@@ -838,6 +1115,17 @@ def main() -> int:
             specificity += [f"{i}  [{name}]" if len(docs) > 1 else i
                             for i in check_specificity(docs[name], projects, jd_tech)]
 
+    # Three more advisories, sharing the specificity bucket's contract exactly:
+    # printed with a "?", never part of the exit code, and each carries its own
+    # file name because they can fire on any CV in a multi-document package.
+    # PROOF and QUANTIFY reuse the letter gate's predicate; OVER-ALIGNMENT is the
+    # ceiling the JD MATCH report has never had, since that report is monotonic.
+    advice = check_proof_links(docs)
+    advice += check_quantified_bullets(docs, projects, jd_tech)
+    if jd_path:
+        advice += check_over_alignment(
+            docs, jd_body(jd_path.read_text(encoding="utf-8")))
+
     for i in issues:
         print(f"  ! {i}")
     for a in advisories:
@@ -846,6 +1134,8 @@ def main() -> int:
         print(f"  ? {h}")
     for s in specificity:
         print(f"  ? {s}")
+    for a in advice:
+        print(f"  ? {a}")
     if not issues:
         print("  truth / AI-ness / confidence: clean")
 

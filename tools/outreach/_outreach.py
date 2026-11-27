@@ -4,7 +4,7 @@ WHY A SEPARATE TAB RATHER THAN A TENTH TRACKER STATUS. A cold-outreach target is
 not a job application, and the tracker's invariants all assume it is. Tracker v2
 keys on the job's link (a firm you have merely emailed has none), audits every
 row for a non-blank Sector and Salary (a firm has no salary until it has a role),
-requires every status to be placed in `output/pending/` or `output/sent/` (there
+requires every status to be placed in a state folder under `output/` (there
 is no package to place), and keeps a dropdown, a colour rule and a dashboard
 funnel in lockstep with the status list. Bending five invariants to represent
 something that is not an application is how a schema stops meaning anything.

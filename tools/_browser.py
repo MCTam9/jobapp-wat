@@ -131,6 +131,15 @@ _CHALLENGE_MARKERS = (
     "performing security verification", "verification successful",
     "security service to protect against malicious bots",
     "join linkedin", "agree & join", "already on linkedin",
+    # Indeed's SIGN-IN wall (2026-09-15). Not Cloudflare, and that is why it went
+    # undetected: a challenged page was caught by the markers above, but a job page
+    # serving "Ready to take the next step? Create an account or sign in." returned
+    # HTTP 200 with real HTML, so `cleared` was True and the pipeline wrote out a
+    # 590-character JD whose title was the wall's own heading. A scraper that cannot
+    # tell WALLED from EMPTY is worse than one that crashes, and this is the same
+    # lesson as the 2026-08-08 silent zero, wearing a different wall.
+    "ready to take the next step", "create an account or sign in",
+    "secure.indeed.com/auth",
 )
 
 
@@ -212,24 +221,62 @@ def _own_context_kwargs() -> dict:
     return dict(no_viewport=True, java_script_enabled=True)
 
 
+class ProfileLocked(RuntimeError):
+    """A persistent profile dir is already open in another process.
+
+    Chrome refuses a second process on one profile dir with a ProcessSingleton
+    error. That is NOT the same failure as the Chrome channel being absent, and
+    conflating them cost a parallel sweep on 2026-09-15: two workers collided on
+    the shared undetected profile, the handler below blamed "Chrome not
+    installed", and every call silently dropped to bundled Chromium. Bundled
+    Chromium is one of the three configurations patchright explicitly warns
+    against, so the stealth degraded precisely when the work was scaled up, and
+    the log pointed at the wrong cause.
+    """
+
+
+def _is_profile_lock_error(exc: Exception) -> bool:
+    """True when a launch failed because the profile dir is open elsewhere."""
+    msg = str(exc)
+    return ("ProcessSingleton" in msg or "SingletonLock" in msg
+            or "already in use" in msg)
+
+
+def _worker_profile_dir(profile_dir: str) -> str:
+    """A sibling dir private to this process, for a worker that lost the race for
+    the shared one. Keyed on the pid so concurrent workers cannot collide again."""
+    return f"{profile_dir.rstrip('/')}.w{os.getpid()}"
+
+
 def _launch_persistent(pw, profile_dir: str, *, headless: bool, proxy: dict | None,
                        args: list, use_chrome: bool, kwargs: dict):
     """launch_persistent_context, preferring the REAL Chrome binary
     (channel='chrome') when `use_chrome` so the fingerprint is a genuine Chrome, not
-    bundled Chromium. Falls back to Chromium if the Chrome channel isn't installed."""
+    bundled Chromium. Falls back to Chromium if the Chrome channel isn't installed.
+
+    Raises ProfileLocked when the dir is open in another process, so the caller can
+    take a private dir instead of quietly losing real Chrome.
+    """
     if use_chrome:
         try:
             return pw.chromium.launch_persistent_context(
                 profile_dir, headless=headless, proxy=proxy, args=args,
                 channel="chrome", **kwargs,
             )
-        except Exception as e:  # Chrome not installed / channel unavailable
+        except Exception as e:
+            if _is_profile_lock_error(e):
+                raise ProfileLocked(profile_dir) from e
             print(f"  _browser: real Chrome (channel=chrome) unavailable "
                   f"({str(e).splitlines()[0]}); falling back to bundled Chromium.",
                   flush=True)
-    return pw.chromium.launch_persistent_context(
-        profile_dir, headless=headless, proxy=proxy, args=args, **kwargs,
-    )
+    try:
+        return pw.chromium.launch_persistent_context(
+            profile_dir, headless=headless, proxy=proxy, args=args, **kwargs,
+        )
+    except Exception as e:
+        if _is_profile_lock_error(e):
+            raise ProfileLocked(profile_dir) from e
+        raise
 
 
 def _install_asset_blocking(context) -> None:
@@ -259,10 +306,16 @@ def _open_proxy(headless: bool) -> Iterator[Page]:
     """Local Chromium bound to the residential proxy, AdsPower-free.
 
     Uses a PERSISTENT profile dir by default so a solved Cloudflare cf_clearance
-    cookie + HTTP cache survive across runs (set JOBAPP_BROWSER_PROFILE_DIR="" to
-    force a fresh ephemeral context, e.g. for parallel workers — a persistent dir
-    is single-instance and would lock). Headful via JOBAPP_HEADFUL=1 (needed to
-    clear managed challenges). Sandbox is left ON (no --no-sandbox) for safety."""
+    cookie + HTTP cache survive across runs. Headful via JOBAPP_HEADFUL=1 (needed
+    to clear managed challenges). Sandbox is left ON (no --no-sandbox) for safety.
+
+    PARALLEL WORKERS NEED NOTHING. This docstring used to tell them to set
+    JOBAPP_BROWSER_PROFILE_DIR="" for an ephemeral context, and under the default
+    undetected mode that instruction did the opposite of what it promised: the
+    empty value was overridden below to the shared undetected dir, which is
+    single-instance, so a second worker collided and lost real Chrome. A lock is
+    now caught and answered with a private per-process dir, so concurrent workers
+    each keep the real-Chrome fingerprint and only the first banks cf_clearance."""
     proxy = resolve_proxy()
     if not proxy:
         raise RuntimeError(
@@ -307,12 +360,25 @@ def _open_proxy(headless: bool) -> Iterator[Page]:
     with pw_factory() as pw:
         browser = None
         if profile_dir:
+            ctx_kwargs = _own_context_kwargs() if undetected else _context_kwargs()
             Path(profile_dir).mkdir(parents=True, exist_ok=True)
-            context = _launch_persistent(
-                pw, profile_dir, headless=launch_headless, proxy=proxy, args=args,
-                use_chrome=undetected,
-                kwargs=_own_context_kwargs() if undetected else _context_kwargs(),
-            )
+            try:
+                context = _launch_persistent(
+                    pw, profile_dir, headless=launch_headless, proxy=proxy, args=args,
+                    use_chrome=undetected, kwargs=ctx_kwargs,
+                )
+            except ProfileLocked:
+                # Another worker holds this dir. Take a private one instead of
+                # degrading to bundled Chromium, which is what used to happen.
+                # Only the first worker banks cf_clearance; the rest run clean.
+                profile_dir = _worker_profile_dir(profile_dir)
+                print(f"  _browser: profile dir in use by another process; this "
+                      f"worker uses {profile_dir}", flush=True)
+                Path(profile_dir).mkdir(parents=True, exist_ok=True)
+                context = _launch_persistent(
+                    pw, profile_dir, headless=launch_headless, proxy=proxy, args=args,
+                    use_chrome=undetected, kwargs=ctx_kwargs,
+                )
         else:
             browser = pw.chromium.launch(headless=launch_headless, proxy=proxy, args=args)
             context = browser.new_context(**_context_kwargs())
@@ -674,6 +740,26 @@ def attach_apply_session(*, cdp_port: int = _DEFAULT_CDP_PORT,
         # Do NOT close browser/context/page — dropping the CDP client on block exit
         # leaves the human's window untouched.
         yield page
+
+
+def settled_content(page: Page, *, attempts: int = 4) -> str:
+    """page.content(), retried while the page is still navigating.
+
+    A late redirect after `goto` makes a bare content() raise "the page is
+    navigating and changing the content". On 2026-10-24 that killed 6 of 21
+    LinkedIn queries outright. Any other error is real and raises at once.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            return page.content()
+        except Exception as exc:
+            if "navigating" not in str(exc) or attempt == attempts:
+                raise
+            try:
+                page.wait_for_load_state("load", timeout=15_000)
+            except Exception:
+                pass
+    raise AssertionError("unreachable")
 
 
 def settle(page: Page, *, min_s: float = 2.0, max_s: float = 4.0) -> None:

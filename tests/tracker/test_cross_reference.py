@@ -115,3 +115,72 @@ def test_short_tracker_names_do_not_false_match_inside_titles():
                 "link": "https://x/kitchen"}]
     b = cr.cross_reference(scraped, tracker)
     assert b["new"], "short tracker names must not client-match inside titles"
+
+
+# --------------------------------------------------------------------------- #
+# The prior-history annotation must SURVIVE the trip downstream
+# --------------------------------------------------------------------------- #
+def test_same_company_new_role_carries_its_prior_history():
+    """The whole point of the bucket: a new vacancy at a company with a past.
+    Without the history the row reads as a fresh opportunity when the firm has
+    already said no."""
+    jobs = [{"company": "Northgate", "position": "Python Developer",
+             "link": "https://fixture.co.uk/jobs/2", "source": "LinkedIn"}]
+    tracker = [{"company": "Northgate", "position": "AI Engineer",
+                "status": "Rejected", "applied": "29/07/2026",
+                "link": "https://fixture.co.uk/jobs/1", "_row": 9}]
+    buckets = cr.cross_reference(jobs, tracker)
+    assert len(buckets["same_company_new_role"]) == 1
+    prior = buckets["same_company_new_role"][0]["_tracker"]
+    assert prior[0]["status"] == "Rejected"
+    assert prior[0]["position"] == "AI Engineer"
+
+
+def test_scoring_does_not_drop_the_annotation():
+    """score_match rebuilds every row from scratch, so a key it does not name is
+    silently deleted. That is how the history stopped reaching the shortlist."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "matching"))
+    import score_match as S
+
+    job = {"company": "Northgate", "position": "Python Developer",
+           "link": "https://fixture.co.uk/jobs/2", "source": "LinkedIn",
+           "_tracker": [{"company": "Northgate", "position": "AI Engineer",
+                         "status": "Rejected", "applied": "29/07/2026", "link": ""}]}
+    out = S.score_job(job, S.build_matchers(["python"]), set())
+    assert out["_tracker"][0]["status"] == "Rejected"
+    assert out["company"] == "Northgate", "the normal fields still populate"
+
+
+def test_scoring_does_not_drop_the_posted_date_or_salary():
+    """Same failure shape as _tracker, found 2026-09-15 on a scored shortlist whose
+    rows had no dates: one advert was four months old and nothing said so. Freshness
+    is the reason a sweep runs, and score_job rebuilds each row from scratch, so a
+    field it does not name is deleted."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "matching"))
+    import score_match as S
+
+    job = {"company": "Northgate", "position": "Python Developer",
+           "link": "https://fixture.co.uk/jobs/2", "source": "Ashby",
+           "posted": "2026-05-13", "salary": "£55,000 - £70,000"}
+    out = S.score_job(job, S.build_matchers(["python"]), set())
+    assert out["posted"] == "2026-05-13"
+    assert out["salary"] == "£55,000 - £70,000"
+
+
+def test_a_job_with_no_date_scores_with_an_empty_one():
+    """LinkedIn stubs often carry no date at all. The carry must not invent one,
+    and must not raise on its absence."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "matching"))
+    import score_match as S
+
+    out = S.score_job({"company": "Northgate", "position": "Python Developer",
+                       "link": "https://fixture.co.uk/jobs/3"},
+                      S.build_matchers(["python"]), set())
+    assert out["posted"] == ""
+    assert out["salary"] == ""

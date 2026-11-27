@@ -31,8 +31,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _cli import EXIT_NO, EXIT_OK, EXIT_USAGE, die, run  # noqa: E402
 from _sheets import (resolve_sheet_id,  # noqa: E402
-                     COLUMNS, DEFAULT_TAB, PACKAGE_STATES, artifact_package,
-                     company_matches, get_sheets_service, read_existing_rows,
+                     ARTIFACT_SHAPE, COLUMNS, DEFAULT_TAB, PACKAGE_STATES, artifact_package,
+                     company_matches, get_sheets_service, looks_like_package,
+                     read_existing_rows,
                      state_for_status)
 
 _REPO = Path(__file__).resolve().parents[2]
@@ -67,6 +68,31 @@ def filter_rows(rows: list[dict], *, company: str | None = None,
     return out
 
 
+def _pkg_key(s: str) -> str:
+    """Lowercase alphanumerics only, so 'Spaceagency_StrategicDesigner' and the
+    company 'Spaceagency' compare on the same footing."""
+    return re.sub(r"[^a-z0-9]", "", str(s or "").lower())
+
+
+def _rows_named_like(package: str, rows: list[dict]) -> list[dict]:
+    """Rows whose Company looks like the start of this package directory name.
+
+    A CANDIDATE, never a claim: package names are written by hand and a short
+    company name can prefix an unrelated directory. The audit says "looks like"
+    and leaves the judgement to the reader.
+    """
+    key = _pkg_key(package)
+    if not key:
+        return []
+    out = []
+    for r in rows:
+        company = _pkg_key(r.get("company"))
+        if len(company) >= 3 and key.startswith(company):
+            out.append(r)
+    # Longest company name first: "BLP Digital AG" beats "BLP" for BLPDigital_*.
+    return sorted(out, key=lambda r: -len(_pkg_key(r.get("company"))))
+
+
 # --------------------------------------------------------------------- audit
 def audit(rows: list[dict], packages: list[Path]) -> list[tuple[str, str]]:
     """Return [(category, message)] for every integrity violation found.
@@ -92,14 +118,13 @@ def audit(rows: list[dict], packages: list[Path]) -> list[tuple[str, str]]:
             parsed = artifact_package(val)      # THE one parser, shared with the walk
             if not parsed:
                 found.append(("artifact-format",
-                              f"{who(r)}: {key}={val!r} must be "
-                              f"output/pending/<Package>/<file>.pdf or "
-                              f"output/sent/<Package>/<file>.pdf"))
+                              f"{who(r)}: {key}={val!r} must be {ARTIFACT_SHAPE}"))
                 continue
             if not (_REPO / val).is_file():
                 found.append(("artifact-missing", f"{who(r)}: {key} does not exist: {val}"))
             linked_dirs.add(parsed[1])
-            want_state[parsed[1]] = (state_for_status(status), who(r))
+            want_state[parsed[1]] = (
+                state_for_status(status), who(r))
         tailored = r.get("cv_version") or r.get("cover_letter")
         if tailored and not str(r.get("match_score") or "").strip():
             found.append(("score", f"{who(r)}: tailored row has no match_score"))
@@ -127,7 +152,8 @@ def audit(rows: list[dict], packages: list[Path]) -> list[tuple[str, str]]:
             # mode where an agent follows a stale doc and writes to the old flat
             # location: nothing else would complain.
             found.append(("stray-package",
-                          f"output/{p.name}/ is not in pending/ or sent/; "
+                          f"output/{p.name}/ is not in "
+                          f"{'/, '.join(PACKAGE_STATES)}/; "
                           f"run tools/tracker/sync_packages.py"))
             continue
         want = want_state.get(p.name)
@@ -135,9 +161,24 @@ def audit(rows: list[dict], packages: list[Path]) -> list[tuple[str, str]]:
             found.append(("misplaced-package",
                           f"output/{state}/{p.name}/ should be in {want[0]}/ "
                           f"({want[1]})"))
+    # "no tracker row pointing at it" was read, correctly, as "this role is not
+    # tracked", and it twice was. The row existed; its cv_version/cover_letter
+    # cells were simply blank, which is a DIFFERENT and much smaller problem. Say
+    # which, and name the row the directory looks like, so the reader does not
+    # have to go and find it by hand.
     for name in sorted(set(names) - linked_dirs):
-        found.append(("orphan-package",
-                      f"{name}/ has no tracker row pointing at it"))
+        candidates = _rows_named_like(name, rows)
+        if candidates:
+            where = "; ".join(f"{who(r)} ({r.get('status') or 'no status'})"
+                              for r in candidates[:3])
+            found.append(("orphan-package",
+                          f"{name}/ is not carried by any row's cv_version or "
+                          f"cover_letter cell. Looks like {where}. Fill that "
+                          f"row's artifact cells, or remove the directory."))
+        else:
+            found.append(("orphan-package",
+                          f"{name}/ has no tracker row pointing at it, and no "
+                          f"row's company resembles the directory name"))
 
     # Near-duplicate package dirs for one role (SOM_Intermediate_Designer vs
     # SOM_IntermediateDesigner): one is stale and nothing flagged the pair.
@@ -157,7 +198,7 @@ def _packages() -> list[Path]:
     directly under output/.
 
     The strays matter. A one-level iterdir over the nested layout returns
-    ['pending', 'sent'] and, since the artifact cells parse to those same two
+    the state folders' names and, since the artifact cells parse to those same two
     names, the orphan and duplicate-package audits cancel out to nothing and
     report clean while every real package goes unchecked. Returning leaf dirs on
     both sides is what stops the two vocabularies degrading in lockstep.
@@ -172,7 +213,7 @@ def _packages() -> list[Path]:
         if child.name in PACKAGE_STATES:
             found += [p for p in child.iterdir()
                       if p.is_dir() and not p.name.startswith(".")]
-        else:
+        elif looks_like_package(child):
             found.append(child)          # stray, reported by audit()
     return sorted(found)
 

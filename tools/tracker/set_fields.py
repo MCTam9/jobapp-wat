@@ -27,7 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from _cli import EXIT_REFUSED, EXIT_USAGE, die, run  # noqa: E402
 from _sheets import (resolve_sheet_id,  # noqa: E402
-                     COLUMNS, CV_ARTIFACT_RE, DEFAULT_TAB, _col_letter, find_row,
+                     ARTIFACT_SHAPE, COLUMNS, CV_ARTIFACT_RE, DEFAULT_TAB, _col_letter, find_row,
                      get_sheets_service, read_existing_rows)
 
 _KEYS = {key for _, key in COLUMNS}
@@ -42,8 +42,7 @@ SECTOR_CODES = {"A", "D", "I", "A/D", "D/I", "A/C", "A/P", "Engineer", "Tech",
 
 def _artifact(v: str) -> str | None:
     if not CV_ARTIFACT_RE.match(v):
-        return ("must be output/pending/<Package>/<file>.pdf or "
-                "output/sent/<Package>/<file>.pdf")
+        return f"must be {ARTIFACT_SHAPE}"
     if not (_REPO / v).is_file():
         return f"no such file: {v}"
     return None

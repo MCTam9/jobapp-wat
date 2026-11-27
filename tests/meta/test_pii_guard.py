@@ -82,7 +82,7 @@ def test_the_absolute_path_above_the_repo_root_is_not_content(denylist):
 def test_a_gitignored_target_is_not_scanned(denylist):
     """output/ is gitignored, and a real CV there MUST carry real contact details.
     The guard defends TRACKED files; .gitignore already defends this one."""
-    r = run_hook(denylist, REPO_ROOT / "output" / "pending" / "Marchmont_Role" / "CV.md",
+    r = run_hook(denylist, REPO_ROOT / "output" / "1_pending" / "Marchmont_Role" / "CV.md",
                  content="Marchmont Partners, and a phone number.\n")
     assert r.returncode == 0, (
         f"a write into a gitignored path was blocked:\n{r.stderr}")

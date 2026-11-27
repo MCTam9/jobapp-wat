@@ -48,7 +48,7 @@ source of truth for where that package now lives, the filesystem is a projection
 of it, checked by `tools/tracker/query.py --audit`. A blaster applicant who is
 asked "what did you actually send to this employer" often cannot answer; this repo
 answers by construction, because the exact JD, CV, and letter that went out are
-sitting in `output/sent/<Company>_<Role>/` and the tracker row points at them.
+sitting in `output/<state>/<Company>_<Role>/` and the tracker row points at them.
 
 **No fabrication, checked mechanically, not just asserted.** CV and cover-letter
 generation may only re-frame, re-order, and surface real experience from

@@ -83,19 +83,19 @@ application (update status + match score + file paths).
    Pass `--replace-row` only when you deliberately want the whole row rewritten.
 
    **Artifact paths are validated.** `cv_version` / `cover_letter` must be
-   `output/pending/<Package>/<file>.pdf` or `output/sent/<Package>/<file>.pdf` and must resolve to a real file. A tailored row
+   `output/<1_pending|2_active|3_closed>/<Package>/<file>.pdf` (the state folder the row's Status implies) and must resolve to a real file. A tailored row
    that breaks this, or carries no `match_score`, is a HARD abort (exit 3); the
    escape hatch is `--allow-incomplete`. Blank Sector/Salary on a raw scraped row
    only warns, since the agent fills those in at triage; `--require-complete`
    promotes them to an abort.
 
    **A title-only score is never written.** If `has_jd` is false the score is
-   dropped rather than logged, so every Match Score in the tracker is JD-backed
+   dropped and never logged, so every Match Score in the tracker is JD-backed
    by construction. Re-score with the fetched JD (`match_and_score` step 3) to
    populate it; `--allow-title-only-score` overrides.
 
    **Tailor ⇄ Log are connected (bidirectional invariant).** Every role that has a
-   tailored package under `output/pending/<Company>_<Role>/` MUST have a tracker row
+   tailored package under `output/1_pending/<Company>_<Role>/` MUST have a tracker row
    carrying its `cv_version` + `cover_letter` paths + `match_score`; and every
    tailored package must be logged (log those you tailored, and vice versa). When
    logging a tailored role, always populate those artifact cells so the row and the
@@ -121,6 +121,15 @@ application (update status + match score + file paths).
    same as `closed` (role no longer open) or `withdrawn` (we pulled out), which
    stay neutral grey. Dead rows are always kept, never deleted. Pass `--link`
    instead of company/position for an unambiguous match; `--dry-run` to preview.
+
+   **A role the user reads and decides against is `Withdrawn`, never `Closed`.**
+   The user's instruction, 2026-09-12, after three skips had been logged as Closed.
+   The distinction is who ended it: `Closed` is the listing dying on its own (the
+   advert pulled, the headcount gone), and `Withdrawn` is a decision we made.
+   Logging a skip as Closed loses the only fact worth keeping, which is that he
+   looked at it and said no, and it reads later as if the market closed the door.
+   It also hides the decision from any count of what he turned down and why.
+   Applies to every skip, including one with a finished package on disk.
 
    ```bash
    python tools/tracker/sheets_set_status.py --company WSP \

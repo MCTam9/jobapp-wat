@@ -29,29 +29,65 @@ pattern: treating the number as the decision.
 | `tools/scraping/job_scrape_listing.py --input` | batch-fetch full JDs for a shortlist | Built |
 
 ## Steps
-1. **Pre-rank (title only)** the full scrape to pick a shortlist cheaply, before
-   any JD fetching (volume discipline — don't fetch all):
+1. **Pre-rank (title only)** the full scrape. This decides the ORDER of the JD
+   fetch and NOTHING else. It is not a shortlist.
    ```bash
    python tools/matching/score_match.py --input .tmp/jobs_raw.json --output .tmp/prerank.json
    ```
-   Title scores cluster (titles are terse) — the **agent** curates the shortlist
-   from the pre-rank, spanning the profile's tracks, not just the top numbers.
-   Write the chosen stubs to `.tmp/shortlist.json`.
-2. **Fetch full JDs** for the shortlist only (one browser session). SKIP this for
-   anything sourced from `ats_search.py`: Workable/Ashby/Greenhouse/Lever/SmartRecruiters
-   return the JD INLINE, so re-fetching only re-exposes them to Cloudflare for nothing
-   (see `scrape_jobs.md`). Filter the shortlist to non-ATS rows first.
+2. **Fetch a JD for EVERY stub that survived the filters**, highest pre-rank
+   first, capped. One browser session; the tool skips anything that already
+   carries a description (ATS rows embed theirs) and never re-fetches it.
    ```bash
-   python tools/scraping/job_scrape_listing.py --input .tmp/shortlist.json --output .tmp/shortlist_jd.json
+   python tools/scraping/job_scrape_listing.py --input .tmp/prerank.json \
+       --max-fetch 150 --output .tmp/jobs_jd.json
    ```
-3. **Extract JD keywords**, then **score with the real JDs**:
+   Anything past the cap comes back flagged `_jd_unfetched` and is NAMED in the
+   output. Read that list; do not treat it as scored.
+3. **Extract JD keywords**, then **score with the real JDs**. `--require-jd` at
+   this step, so a shortlist can never contain a row nobody looked at:
    ```bash
-   python tools/matching/extract_jd_keywords.py --input .tmp/shortlist_jd.json --output .tmp/shortlist_kw.json
-   python tools/matching/score_match.py --input .tmp/shortlist_kw.json --output .tmp/scored.json
+   python tools/matching/extract_jd_keywords.py --input .tmp/jobs_jd.json --output .tmp/jobs_kw.json
+   python tools/matching/score_match.py --input .tmp/jobs_kw.json --require-jd --output .tmp/scored.json
    ```
 4. **Agent review**: read `.tmp/scored.json`, rank by fit (score + judgment),
    write a short rationale + the honest gaps per top job. This is the deliverable.
    Hand strong fits to `tailor_application`; record with `track_application`.
+
+### Why the pre-rank may not pick the shortlist (measured 2026-09-15)
+
+The title-only score is `100·min(1, raw/6)` over a title of a few words, so in
+practice it takes **four values: 0, 33, 67, 100**. It cannot rank 37 roles, let
+alone 368. What it did instead was decide which adverts were ever read:
+
+| sweep | survivors after date/location/title filters | got a JD | never fetched |
+|---|---|---|---|
+| 2026-09-12 | 368 | 78 | **290** |
+| 2026-09-15 (tech) | 37 (one at 100, one at 67, 21 at 33, 14 at 0) | 15 | **22** |
+| 2026-09-15 (design) | 38 (8 at 33, 30 at 0) | 12 | **26** |
+
+Among the never-fetched: *Software Engineer, Agents*, three *Product Engineer*
+roles, and a *Member of Technical Staff, Machine Learning*. Each scored 0 because
+its title carries no profile keyword, which is a fact about the title and not
+about the job. The 2026-09-15 tech cut also fell inside a **21-way tie at 33**, so
+eight roles were dropped by input order.
+
+The "volume discipline, don't fetch all" instruction this replaces was written for
+a 2,960-stub raw scrape. After `combine_jobs` applies the date, location and title
+filters a sweep is 37 to 368 stubs, a JD fetch is one page load plus a 2-5 second
+delay, and ATS rows need no fetch at all. **The saving was never large and the cost
+was the whole point of scoring.**
+
+Two guards now enforce it. `--max-fetch` (default 150) spends its budget on the
+highest pre-ranks and names what it skipped; `--require-jd` refuses to score a set
+containing title-only rows. `score_match` also prints a `coverage:` line on every
+run and warns when a `--top` cut lands inside a tie.
+
+**A snippet is not a JD.** Some boards print ~160 characters of the advert under a
+search result (Indeed embeds one per card). Where a stub carries `snippet`, it
+counts toward the pre-rank so a generic title is not scored on its title alone,
+and `has_jd` stays false: the row is still reported as title-only, still refused by
+`--require-jd`, and still fetched. Level, role and AI dimensions never read it,
+because 160 characters cannot state a years bar.
 
 ## Scoring formula (score_match.py — deterministic, transparent)
 `raw = 2·(profile keywords in title) + 1·(profile keywords in description-only)`.
@@ -158,7 +194,7 @@ belongs to a different level in a different place from the ceiling** — the run
 candidate would actually be offered starts £16k above the advertised "floor".
 Reading the ceiling over-penalised; reading the floor under-penalises. So when
 `ceiling / floor ≥ 2.0`, `salary_spans_levels` is true and the salary contributes
-nothing: refuse to score rather than guess, and read `min_salary`/`max_salary` by
+nothing: refuse to score, never guess, and read `min_salary`/`max_salary` by
 hand. A narrow band still scores, which is the point (£110k–£200k → −20;
 £72k–£82.5k → −12).
 
@@ -185,7 +221,7 @@ before 2026-08-08 used the clip; re-score with the fetched JD before trusting it
 
 ### Role profiling — density is also blind to what KIND OF PERSON the role wants
 Added 2026-09-05. Density measures whether a JD *talks about* things they know, so
-an advert written in behaviour rather than technology scores near zero however well
+an advert written in behaviour, with no technology named, scores near zero however well
 it fits. Measured: a Forward Deployed Engineer role named **three** technologies in
 2,986 characters and scored 24, while a structurally identical role elsewhere
 scored 63 purely because its writer listed LLM vocabulary. The score was honest
@@ -196,7 +232,7 @@ arithmetic about the wrong axis.
 **`fit_score = score + level_adjust + role_adjust`**.
 
 Ten traits, matched by regex on BOTH sides: the JD (what it asks for) and the
-master profile (what it evidences). Two design rules make it a signal rather than
+master profile (what it evidences). Two design rules make it a signal and not
 a constant:
 
 1. **The taxonomy includes traits this profile does NOT evidence** —
@@ -228,7 +264,7 @@ clients", "point of contact", "coordination meetings", "eye for detail", "design
 ability", "working independently" and "guidance to less experienced members". That
 moved the Part II advert from 34 to 54 and a design consultancy from 19 to 36.
 Extend the same way when a new register under-matches: add surface forms to the
-existing traits rather than inventing traits, so the taxonomy stays comparable.
+existing traits, never inventing new ones, so the taxonomy stays comparable.
 
 `profile_traits(profile)` derives the evidenced set from the profile TEXT, so a
 profile that stops evidencing a trait stops scoring it. Passing `evidenced=None`
@@ -278,6 +314,8 @@ closed by a REPORT, deliberately not by an automatic re-weight.
 python tools/matching/calibrate_fit.py
 python tools/matching/calibrate_fit.py --dimension fit,source --dated-only --json
 python tools/matching/calibrate_fit.py --input .tmp/rows.json --min-n 10
+python tools/matching/calibrate_fit.py --dimension firm_size
+python tools/matching/calibrate_fit.py --list-unclassified
 ```
 
 Reads the tracker through the same row reader as `tools/tracker/query.py`, or a
@@ -302,7 +340,7 @@ Definitions, because each one is a way to get the number wrong:
   finds 3 rows instead of 14, because a row that passed a screen and then lost
   keeps the stage and reverts to status Rejected.
 - **Interview and rejection overlap**, so `silent` is counted directly (neither
-  happened) rather than subtracted, which would go negative on exactly the rows
+  happened) and never subtracted, which would go negative on exactly the rows
   worth studying.
 - Each dimension is an independent view, so per-dimension totals need not agree.
   The notes dimension is not a partition at all: a row can carry several signals
@@ -332,14 +370,45 @@ applied date):**
 - **Sector**: Tech converts at 6.4% against 4.0% for architecture, on 78 and 125
   applications, and carries a far higher rejection rate (43.6% vs 16.8%). The
   architecture channel mostly does not reply at all: 103 of 125 silent.
-- **The known 0-of-36 big-firm figure is NOT reproducible from the tracker.** Firm
-  size has no column, and `firm_size:big` fires on 3 rows, only because someone
-  wrote the phrase in prose. The 36 lives in `workflows/outreach.md` and in memory,
-  counted by hand. If that prior is ever to be measured rather than remembered,
-  size has to be recorded per row; a notes token written by the tailoring step is
-  enough and costs no new column. Until then, treat the strongest prior in the
-  whole system as unverifiable by this tool, and say so rather than quoting it as
-  if the report produced it.
+- **Firm size is now measurable, and is not yet measured (2026-09-17).** The
+  0-of-36 big-firm figure was counted by hand and lived only in prose, so this
+  section used to record it as unverifiable. It now has a `firm_size` dimension
+  backed by `config/firm_size.yaml` (gitignored; copy the tracked
+  `config/firm_size.sample.yaml`), keyed through the tracker's own
+  `normalise_company`. Four buckets: `big`, `mid`, `small`, and `agency` for rows
+  where the Company cell names a recruiter and the employer is therefore unknown.
+
+  Three things to know before reading that table.
+
+  1. **It needs roughly full coverage, not a quick pass at the top.** Among applied
+     rows there are about 304 distinct companies and the large majority appear
+     exactly once, so the head of a frequency-ranked list buys very little and the
+     tail IS the corpus. Worse, ranking by frequency is close to anti-correlated
+     with the thing being measured: one applies to a mega-firm once. Below
+     `FIRM_COVERAGE_FLOOR` (80%) the table prints counts but WITHHOLDS rates,
+     because an unclassified big firm is a missing zero-interview row, which biases
+     the big bucket upward and the prior downward. A half-filled list producing a
+     plausible 0.0% is the single most likely way this feature says something
+     false, since it confirms what the reader already believes.
+  2. **A zero-interview bucket is marked `0`, and `0` is not a finding.** `?` only
+     ever warns about the denominator, so a bucket that clears `--min-n` prints a
+     clean 0.0% and reads like proof. At a corpus rate near 4.7%, zero out of 36
+     happens about one time in six by chance, the 95% upper bound on that bucket's
+     true rate is 8.3% (rule of three), and it would take about 62 at zero before
+     the bucket alone cleared p<0.05. The strongest prior in this system, measured
+     honestly, is a direction and not a result. `render()` prints that
+     arithmetic next to the table so it cannot be quoted without it.
+  3. **The marker is suppressed on `status` and `furthest_stage`**, which partition
+     ON the outcome: a row whose status is `Applied` holds zero interviews by
+     construction. The first live run marked four such buckets as findings, which
+     is circular.
+
+  The prose `firm_size:big` note signal is deliberately KEPT alongside the new
+  dimension, never replaced. The two disagreeing (notes say big, the config
+  says small) is a classification error worth seeing.
+
+  This reports. It does not re-weight. A `size_adjust` in `score_job` is a separate
+  and deliberate decision, and point 2 is a strong argument for not taking it yet.
 
 ## Salary benchmark from the corpus (2026-09-08)
 
@@ -354,7 +423,7 @@ python tools/matching/salary_bench.py --inputs .tmp/*_all_*.json --tracker-json 
 It clusters every scraped job (and any tracker export) by title FAMILY, where the
 families are the `searches[].query` strings in `config/search.yaml` (falls back to
 the sample; `--families` overrides), parses the band with `score_match._salary_band`
-and refuses spanning bands with `_salary_spans_levels`, both imported rather than
+and refuses spanning bands with `_salary_spans_levels`, both imported and never
 copied, and reports p25/p50/p75 with n per family. The string that fills a blank
 cell is `£X-Yk (bench, n=N)`, tagged `bench` so it can never be confused with a
 hand `(est.)`.

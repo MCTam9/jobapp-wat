@@ -22,7 +22,7 @@ Run --dry-run first to review the plan; it touches nothing.
 Usage:
     python tools/apply/form_fill_fields.py --form-map .tmp/form_map.json \
         --answers .tmp/answers.json \
-        --cv output/pending/<Co>_<Role>/CV.pdf --cover-letter output/pending/<Co>_<Role>/CoverLetter.pdf \
+        --cv output/1_pending/<Co>_<Role>/CV.pdf --cover-letter output/1_pending/<Co>_<Role>/CoverLetter.pdf \
         --screenshot .tmp/filled.png --dry-run
 
 Env: ADSPOWER_JOBAPP_PROFILE_ID (+ ADSPOWER_API_KEY) — required for the live
@@ -210,11 +210,21 @@ def match_option(value: str, options: list[str]) -> str | None:
     for o in options:
         if v == o.strip().lower():
             return o
+    # Every ATS words "prefer not to say" differently ("Decline To Self Identify",
+    # "I don't wish to answer"), so the stored EEO default matched nothing and two
+    # Greenhouse demographic questions were left blank. Match on meaning, and do it
+    # BEFORE the substring step: "prefer NOt to say" contains "no", so the substring
+    # match would otherwise answer a decline with the option "No".
+    if _DECLINE.search(v):
+        return next((o for o in options if _DECLINE.search(o.lower())), None)
     for o in options:
         ol = o.strip().lower()
         if ol and (v in ol or ol in v):
             return o
     return None
+
+
+_DECLINE = re.compile(r"prefer not|decline|don.?t wish|do not wish|rather not|not to (say|disclose|answer)")
 
 
 def resolve_fills(form_map: dict, answers: dict, app_answers: dict, master: dict,

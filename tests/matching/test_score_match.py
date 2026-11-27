@@ -107,6 +107,79 @@ def test_level_extraction_reads_a_spelled_out_year_bar():
                          )["min_years"] is None
 
 
+def test_level_extraction_reads_n_or_more_years():
+    """Found tailoring on 2026-09-15. "Five or more years of experience in Marketing
+    Operations" parsed as NO bar, because the pattern allowed a "+" between the
+    figure and the noun but not the words that mean the same thing. The role wanted
+    five years in a profession the candidate has never worked in and scored as
+    though it were open to anyone. "5 years or more" already matched, since there
+    the figure and the noun are adjacent; the two phrasings must score alike."""
+    for text, want in [
+        ("Five or more years of experience in Marketing Operations.", 5),
+        ("5 or more years of commercial experience.", 5),
+        ("three or more years of professional experience in a similar role.", 3),
+        ("4 years or more of hands-on experience.", 4),
+        ("You will have 5+ years of relevant experience.", 5),
+    ]:
+        assert extract_level("Engineer", text)["min_years"] == want, text
+
+
+def test_n_or_more_does_not_resurrect_the_company_copy_false_positives():
+    """The two guards that cost real roles points must survive the widening."""
+    assert extract_level("Engineer", "Over the next five years or more, the industry "
+                         "is set to grow 3x.")["min_years"] is None
+    assert extract_level("Analyst", "Our product has grown a lot in the last 10 "
+                         "years of working in the UK.")["min_years"] is None
+    assert extract_level("Architect", "The practice was founded three or more years "
+                         "ago.")["min_years"] is None
+
+
+def test_a_title_that_is_itself_a_ladder_scores_neither_end():
+    """A London practice advertised "Assistant architect, architect or senior
+    architect" as ONE posting (2026-09-15). The ladder rule assumed a title is
+    unambiguous about its own vacancy, so the title took -15 for "senior" and +10
+    for "assistant" out of the same six words, netting -5 on a role whose entry
+    rung is exactly his. Two rungs from different tiers is a job family."""
+    from score_match import title_declares_a_ladder
+
+    assert title_declares_a_ladder("Assistant architect, architect or senior architect")
+    assert title_declares_a_ladder("Junior or Senior Data Engineer")
+    assert title_declares_a_ladder("Graduate / Senior Designer")
+
+    lvl = extract_level("Assistant architect, architect or senior architect",
+                        "Strong design skills and advanced 3D modelling in Rhino.")
+    assert lvl["level_ladder"] is True
+    assert lvl["senior_title"] is False
+    assert lvl["junior"] is False
+    assert lvl["level_adjust"] == 0, "neither end of a ladder is knowable"
+
+
+def test_ladder_detection_does_not_fire_on_an_ordinary_title():
+    """Measured against all 417 tracker titles when this was written: exactly one
+    fired, and it was a genuine two-rung advert. It needs a separator AND rungs
+    from two different tiers, so one seniority word on its own is untouched."""
+    from score_match import title_declares_a_ladder
+
+    for title in ["Senior Full Stack Engineer - Managed Services",
+                  "Part II Architectural Assistant",
+                  "Architect/Architectural Assistant Part 2 - London",
+                  "Senior Consultant / Consultant - Geospatial and Data Analytics",
+                  "Lead Product Designer",
+                  "AI Engineer, Biggy Engineering"]:
+        assert not title_declares_a_ladder(title), title
+
+    # And a plain senior title still takes its penalty.
+    assert extract_level("Senior AI Engineer", "Build things.")["senior_title"] is True
+
+
+def test_a_body_declared_seniority_survives_a_ladder_title():
+    """Only the TITLE half is discarded. An advert whose body says "this is a
+    senior role" is still making a claim about this posting."""
+    lvl = extract_level("Assistant architect, architect or senior architect",
+                        "We are looking for a senior architect to lead the studio.")
+    assert lvl["senior_title"] is True
+
+
 def test_level_reads_seniority_declared_only_in_the_body():
     """Aggregators rewrite titles: LinkedIn listed Geomiq's "Senior AI Automation
     Engineer" as plain "AI Automation Engineer", so a title-only check under-read the
@@ -418,3 +491,115 @@ def test_a_title_only_stub_gets_no_workflow_adjustment():
     out = score_job({"position": "AI Engineer", "description": ""},
                     build_matchers(["python"]))
     assert out["ai_adjust"] == 0 and out["ai_signals"] == []
+
+
+# --------------------------------------------------------------------------- #
+# Coverage: a score with no JD behind it is a guess off a title (2026-09-15).
+#
+# The pre-rank has four possible values, so a --top cut lands inside a tie almost
+# every time: on 2026-09-15 the top-15 boundary fell inside a 21-way tie at 33 and
+# eight roles were excluded by input order with nothing said. And a title-only row
+# sitting in the same table as a JD-backed one is indistinguishable once printed.
+# --------------------------------------------------------------------------- #
+def _run_main(tmp_path, jobs, extra_args=()):
+    """Drive main() end to end over a temp file, capturing its exit code."""
+    import json as _json
+    import sys as _sys
+    import score_match as S
+
+    src = tmp_path / "in.json"
+    src.write_text(_json.dumps(jobs), encoding="utf-8")
+    out = tmp_path / "out.json"
+    # The tracked sample profile, never the gitignored real one: a fresh clone (the
+    # public mirror) has no profile/master_profile.json, and five tests failed there.
+    sample = Path(__file__).resolve().parents[2] / "profile" / "master_profile.sample.json"
+    argv = ["score_match.py", "--input", str(src), "--output", str(out),
+            "--profile", str(sample), *extra_args]
+    old = _sys.argv
+    try:
+        _sys.argv = argv
+        code = S.main()
+    finally:
+        _sys.argv = old
+    return code, _json.loads(out.read_text(encoding="utf-8"))
+
+
+def test_a_top_cut_inside_a_tie_says_so(tmp_path, capsys):
+    jobs = [{"company": f"Acme{i}", "position": "Python Developer",
+             "link": f"https://fixture.co.uk/{i}"} for i in range(6)]
+    code, kept = _run_main(tmp_path, jobs, ("--top", "2"))
+    assert code == 0 and len(kept) == 2
+    printed = capsys.readouterr().out
+    assert "falls INSIDE a tie" in printed
+    assert "dropped for no reason the score can defend" in printed
+
+
+def test_no_tie_warning_when_the_cut_is_clean(tmp_path, capsys):
+    jobs = [{"company": "Acme", "position": "Python Developer AI Engineer",
+             "link": "https://fixture.co.uk/1"},
+            {"company": "Northgate", "position": "Chef",
+             "link": "https://fixture.co.uk/2"}]
+    _run_main(tmp_path, jobs, ("--top", "1"))
+    assert "falls INSIDE a tie" not in capsys.readouterr().out
+
+
+def test_require_jd_refuses_a_shortlist_with_title_only_rows(tmp_path, capsys):
+    from _cli import EXIT_NO
+
+    jobs = [{"company": "Acme", "position": "AI Engineer",
+             "link": "https://fixture.co.uk/1", "description": "We build agents in Python."},
+            {"company": "Northgate", "position": "Product Engineer",
+             "link": "https://fixture.co.uk/2"}]
+    code, _ = _run_main(tmp_path, jobs, ("--require-jd",))
+    assert code == EXIT_NO
+    err = capsys.readouterr().err
+    assert "REFUSING" in err and "Northgate" in err
+
+
+def test_require_jd_passes_when_every_row_has_one(tmp_path):
+    jobs = [{"company": "Acme", "position": "AI Engineer",
+             "link": "https://fixture.co.uk/1", "description": "We build agents in Python."}]
+    code, _ = _run_main(tmp_path, jobs, ("--require-jd",))
+    assert code == 0
+
+
+def test_coverage_line_names_why_each_row_has_no_jd(tmp_path, capsys):
+    jobs = [{"company": "Acme", "position": "AI Engineer",
+             "link": "https://fixture.co.uk/1", "description": "Agents in Python."},
+            {"company": "Northgate", "position": "Engineer",
+             "link": "https://fixture.co.uk/2", "_jd_blocked": True},
+            {"company": "Beacon", "position": "Engineer",
+             "link": "https://fixture.co.uk/3", "_jd_unfetched": "cap"}]
+    _run_main(tmp_path, jobs)
+    printed = capsys.readouterr().out
+    assert "coverage: 1 of 3 carry a JD; 2 are TITLE-ONLY (1 blocked, 1 past a fetch cap)" in printed
+
+
+def test_a_snippet_scores_but_is_not_a_jd():
+    """Indeed embeds ~160 chars of the advert per search card. That is evidence,
+    so a generic title is no longer scored on the title alone; it is not a JD, so
+    the row stays title-only and still gets fetched."""
+    matchers = build_matchers(["python", "react", "postgresql"])
+    bare = score_job({"company": "Acme", "position": "Product Engineer",
+                      "link": "https://fixture.co.uk/1"}, matchers, None)
+    with_snip = score_job({"company": "Acme", "position": "Product Engineer",
+                           "link": "https://fixture.co.uk/1",
+                           "snippet": "Python and React on PostgreSQL."},
+                          matchers, None)
+    assert with_snip["score"] > bare["score"], "the snippet is evidence"
+    assert with_snip["has_jd"] is False, "and it is not a JD"
+    assert with_snip["has_snippet"] is True
+    assert bare["has_snippet"] is False
+    # Level/role/ai dimensions still refuse to read 160 characters as an advert.
+    assert with_snip["fit_score"] == with_snip["score"]
+
+
+def test_a_real_jd_wins_over_a_snippet_on_the_same_row():
+    """If both are present the description is the truth; the snippet is a summary
+    of it and must not be double-counted."""
+    matchers = build_matchers(["python"])
+    r = score_job({"company": "Acme", "position": "Engineer",
+                   "link": "https://fixture.co.uk/1",
+                   "description": "Python throughout.", "snippet": "Python."},
+                  matchers, None)
+    assert r["has_jd"] is True and r["has_snippet"] is False

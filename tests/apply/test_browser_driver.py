@@ -114,3 +114,110 @@ class _FakePW:
 
 def _FakePWFactory():  # noqa: N802 — mimics sync_playwright() returning a context mgr
     return _FakeCtx()
+
+
+# --------------------------------------------------------------------------- #
+# Parallel workers and the persistent profile lock (2026-09-15).
+#
+# Two scrape workers ran concurrently, both were told to set
+# JOBAPP_BROWSER_PROFILE_DIR="" for an ephemeral context as the docstring said,
+# and under the default undetected mode that value is overridden to the shared
+# undetected dir. They collided on its single-instance lock, the handler reported
+# "real Chrome unavailable", and every call fell back to bundled Chromium, which
+# is one of the configurations patchright explicitly warns against. The stealth
+# degraded exactly when the work was scaled up and the log named the wrong cause.
+# --------------------------------------------------------------------------- #
+class _FakeChromium:
+    """Records launch attempts and fails them on demand, no browser involved."""
+
+    def __init__(self, fail_dirs, exc_message):
+        self.fail_dirs = fail_dirs
+        self.exc_message = exc_message
+        self.calls = []
+
+    def launch_persistent_context(self, profile_dir, **kwargs):
+        self.calls.append({"profile_dir": profile_dir,
+                           "channel": kwargs.get("channel")})
+        if profile_dir in self.fail_dirs:
+            raise RuntimeError(self.exc_message)
+        return f"context:{profile_dir}"
+
+
+class _FakePw:
+    def __init__(self, chromium):
+        self.chromium = chromium
+
+
+LOCK_MSG = ("Failed to create a ProcessSingleton for your profile directory. "
+            "This means that running multiple instances would start multiple "
+            "browser processes rather than opening a new window")
+
+
+def test_a_profile_lock_is_not_reported_as_a_missing_chrome_channel(capsys):
+    """The two failures need different answers, so they must not share a handler."""
+    chromium = _FakeChromium(fail_dirs={"/tmp/p"}, exc_message=LOCK_MSG)
+    with pytest.raises(_browser.ProfileLocked):
+        _browser._launch_persistent(_FakePw(chromium), "/tmp/p", headless=True,
+                                    proxy=None, args=[], use_chrome=True, kwargs={})
+    # It must NOT have retried the same locked dir with bundled Chromium, which is
+    # what silently cost the real-Chrome fingerprint.
+    assert len(chromium.calls) == 1
+    assert chromium.calls[0]["channel"] == "chrome"
+    assert "falling back to bundled Chromium" not in capsys.readouterr().out
+
+
+def test_a_genuinely_missing_chrome_channel_still_falls_back(capsys):
+    """The original behaviour has to survive: no Chrome installed is a real case
+    and bundled Chromium is the right answer to it."""
+    chromium = _FakeChromium(fail_dirs=set(), exc_message="")
+
+    calls = []
+
+    def launch(profile_dir, **kwargs):
+        calls.append(kwargs.get("channel"))
+        if kwargs.get("channel") == "chrome":
+            raise RuntimeError("Chromium distribution 'chrome' is not found")
+        return "context"
+
+    chromium.launch_persistent_context = launch
+    got = _browser._launch_persistent(_FakePw(chromium), "/tmp/p", headless=True,
+                                      proxy=None, args=[], use_chrome=True, kwargs={})
+    assert got == "context"
+    assert calls == ["chrome", None]
+    assert "falling back to bundled Chromium" in capsys.readouterr().out
+
+
+def test_a_lock_on_the_chromium_path_also_raises():
+    """use_chrome=False reaches the second launch directly; a lock there was
+    previously an unhandled raise with no explanation attached."""
+    chromium = _FakeChromium(fail_dirs={"/tmp/p"}, exc_message=LOCK_MSG)
+    with pytest.raises(_browser.ProfileLocked):
+        _browser._launch_persistent(_FakePw(chromium), "/tmp/p", headless=True,
+                                    proxy=None, args=[], use_chrome=False, kwargs={})
+
+
+def test_a_non_lock_failure_on_the_chromium_path_is_not_swallowed():
+    chromium = _FakeChromium(fail_dirs={"/tmp/p"}, exc_message="disk is full")
+    with pytest.raises(RuntimeError) as e:
+        _browser._launch_persistent(_FakePw(chromium), "/tmp/p", headless=True,
+                                    proxy=None, args=[], use_chrome=False, kwargs={})
+    assert not isinstance(e.value, _browser.ProfileLocked)
+
+
+def test_worker_profile_dir_is_private_to_this_process():
+    """Keyed on the pid, so two workers that both lose the race cannot collide
+    with each other on the way out of the collision."""
+    import os
+    got = _browser._worker_profile_dir("/tmp/pw_profile_undetected")
+    assert got == f"/tmp/pw_profile_undetected.w{os.getpid()}"
+    assert got != "/tmp/pw_profile_undetected"
+    # A trailing slash must not produce a doubled separator.
+    assert _browser._worker_profile_dir("/tmp/p/") == f"/tmp/p.w{os.getpid()}"
+
+
+def test_lock_detection_reads_the_real_chrome_message():
+    assert _browser._is_profile_lock_error(RuntimeError(LOCK_MSG))
+    assert _browser._is_profile_lock_error(RuntimeError("SingletonLock exists"))
+    assert _browser._is_profile_lock_error(RuntimeError("profile is already in use"))
+    assert not _browser._is_profile_lock_error(
+        RuntimeError("Chromium distribution 'chrome' is not found"))
